@@ -7,7 +7,8 @@
 //   - the local control API: ctl.js sends commands (POST /cmd), wait.js receives events (GET /wait)
 // Behaviour lives elsewhere:
 //   lib/reflexes.js    fight, defend players, retreat, escape lava, air, eat, wear armor
-//   lib/protection.js  never break player builds          lib/memory-manager.js  reads and saves cache/memory.json
+//   lib/protection.js  never break player builds          lib/memory-manager.js  reads and saves memory.json
+//   lib/worlds.js      one cache folder per server
 //   lib/idle.js        what to do with no order            lib/helpers.js  world and inventory queries
 //   lib/skills.js      the commands Claude can send (hot-reloadable with `reload`)
 //   optimization/      how each job is done and what to avoid (reloads by itself when edited)
@@ -36,9 +37,6 @@ const optimization = require('../optimization')
 let filter = require('./filter')
 
 const METADATA_FILE = path.join(DIR, 'metadata', 'metadata.json')
-const LOG_DIR = path.join(CACHE_DIR, 'logs')
-fs.mkdirSync(LOG_DIR, { recursive: true })
-const LOG_FILE = path.join(LOG_DIR, 'events.log')
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 function loadJson (file, fallback) {
@@ -56,6 +54,12 @@ const serverName = argPort ? `${argServer}:${argPort}` : argServer || config.def
 const server = argPort ? { host: argServer, port: Number(argPort), version: 'auto' } : config.servers[serverName]
 const username = argName || config.account.username
 if (!server) { console.error(`Unknown server "${serverName}". Known: ${Object.keys(config.servers).join(', ')}`); process.exit(1) }
+// everything the bot saves belongs to the server it is on: cache/<host>_<port>/
+const worlds = require('../lib/worlds')(CACHE_DIR)
+const worldName = worlds.folderName(server.host, server.port)
+const WORLD_DIR = worlds.dir(worldName)
+const LOG_FILE = path.join(WORLD_DIR, 'logs', 'events.log')
+fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true })
 const MSG = () => config.messages
 const ORD = () => config.orders || {}
 const opt = name => optimization.settings(name)
@@ -386,7 +390,7 @@ Object.assign(ctx, {
   setIdle: on => { idle.setEnabled(on); lastCommandAt = Date.now(); if (!on) stopMotion(); return on },
   events: n => recent.slice(-n).map(fmt).join('\n') || 'no events'
 })
-ctx.memory = memory = require('../lib/memory-manager')(path.join(CACHE_DIR, 'memory.json'))
+ctx.memory = memory = require('../lib/memory-manager')(path.join(WORLD_DIR, 'memory.json'))
 Object.assign(ctx, helpers = require('../lib/helpers')(ctx))
 Object.assign(ctx, protection = require('../lib/protection')(ctx))
 Object.assign(ctx, reflexes = require('../lib/reflexes')(ctx))
@@ -425,7 +429,22 @@ const CORE = {
   quit: () => { noReconnect = true; stopAll('quit'); if (bot) bot.quit('bye'); return 'disconnected (process keeps running; use connect)' },
   shutdown: () => { noReconnect = true; shutdown(); return 'bot stopped' }, // ends the process, on any OS
   connect: () => { if (spawned) return 'already connected'; reconnectAttempts = 0; start(); return 'connecting' },
+  worlds: () => worlds.list().map(n => n + (n === worldName ? ' (current)' : '')).join('\n') || 'none',
+  forgetworld: ({ name }) => { touchOrder(); return forgetWorld(name) },
   status: () => `${spawned ? 'connected' : 'offline'} to ${serverName} (${server.host}:${server.port})`
+}
+// Delete what is saved about one server (default: the one the bot is on, which then starts empty).
+function forgetWorld (text) {
+  const name = text === undefined ? worldName : worlds.find(text)
+  if (name !== worldName) worlds.remove(name)
+  else { // still in use: empty it instead of removing files that are open
+    memory.clear()
+    fs.truncateSync(LOG_FILE)
+    recent.length = 0
+    protection.clearProtectCache()
+  }
+  log('worlds', `saved data for ${name} deleted`)
+  return `deleted saved data for ${name}`
 }
 async function handleCommand ({ cmd, args = {}, wait }) {
   if (CORE[cmd]) return CORE[cmd](args)

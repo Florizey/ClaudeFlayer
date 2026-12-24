@@ -35,6 +35,7 @@ const BIG = [
   [/\b(build|make|construct|create)\b(?:(?!\b(?:and|then|to|at|in|near|for|from|inside)\b)[^.,])*\b(house|home|base|farm|castle|tower|village|city|mansion|bridge|pool|shelter|hut|cabin|fort)\b/i, 'building'],
   [/\b(expedition|explore|adventure)\b/i, 'expedition'],
   [/\b(find|locate|go to|travel to|enter)\b.*\b(stronghold|fortress|end portal|ancient city|mansion|monument|bastion|nether|the end)\b/i, 'long trip'],
+  [/\b(delete|remove|forget|wipe|erase|clear|reset)\b.*\b(worlds?|servers?|memory|memories|everything|all (the )?(data|info\w*))\b/i, 'delete saved world data'], // cannot be undone
   [/\b(strip\s*mine|branch\s*mine|clear (the |this )?(area|forest|chunk))\b/i, 'large job']
 ]
 

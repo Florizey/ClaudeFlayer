@@ -25,7 +25,7 @@ Flow of an order:
 | `optimization/` | one file per job: how to do it, what to avoid, its settings. **Job tuning goes here**, nowhere else |
 | `lib/` | the code: skills (commands), reflexes, protection, idle, memory, helpers |
 | `dependencies/` | `package.json`, lockfile, `install.js` |
-| `cache/` | generated, not in git: `libraries/` (npm), `memory.json`, `logs/events.log` |
+| `cache/` | generated, not in git: `libraries/` (npm) and one folder per server, `<host>_<port>/` (e.g. `localhost_8888/`), with its `memory.json` and `logs/events.log` |
 
 ## The rules (from the owner, strict)
 
@@ -128,7 +128,8 @@ Instant: `state`, `inventory`, `nearby radius=`, `findblock block= max= count=`,
 `stop`, `order` (whose order is running), `free` (order finished), `idle on=true|false`, `equip item= dest=hand|head|torso|legs|feet`, `drop item= count=`,
 `use x y z` (door/lever/button), `press keys=forward,jump face=north ms=800`,
 `playbooks` (list), `playbook name=` (one brief),
-core: `events n=`, `reload` (metadata, filter, playbooks, skills), `status`, `quit` (disconnect, stay offline), `shutdown` (end the bot process), `connect`.
+core: `events n=`, `reload` (metadata, filter, playbooks, skills), `status`, `quit` (disconnect, stay offline), `shutdown` (end the bot process),
+`worlds` (servers with saved data), `forgetworld [name=<host>:<port>]` (delete a server's saved data, default the current one; needs the player's yes), `connect`.
 
 Tasks (`wait=` seconds before replying "running"; default 60): `goto x y z | place= | player= [range=]`,
 `walk blocks= dir=`, `come player=`, `follow player= distance=`, `look player= | x y z`,
@@ -146,6 +147,6 @@ Tasks (`wait=` seconds before replying "running"; default 60): `goto x y z | pla
   Paused by `stop` / `!stop` until the next order.
 - Doors/gates: walking goes through doors and closes them behind (never through walls).
 - Protection: never digs or scaffolds at/near artificial blocks, remembered player-placed blocks, or zones.
-- Memory (cache/memory.json): places, protected zones, player-placed blocks, resources, last-seen players, notes.
+- Memory (cache/<host>_<port>/memory.json, only used on that server): places, protected zones, player-placed blocks, resources, last-seen players, notes.
 - `!stop` / `@claude stop` from any allowed player stops everything instantly (handled by the bot, wakes you with `stop`).
   `@cancel` cancels the current order. Short `yes`/`no` after a confirm question counts.

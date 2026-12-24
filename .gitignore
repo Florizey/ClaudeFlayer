@@ -17,3 +17,6 @@ Thumbs.db
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# Project README (kept out of git)
+README.md

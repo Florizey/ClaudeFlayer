@@ -1,11 +1,11 @@
 'use strict'
-// Send one command to the bot:  node ctl.js <command> key=value key=value ...
-// Example: node ctl.js goto x=10 y=64 z=-5     node ctl.js chat "text=hello"
+// Send one command to the bot:  node static-configs/ctl.js <command> key=value key=value ...
+// Example: node static-configs/ctl.js goto x=10 y=64 z=-5     node static-configs/ctl.js chat "text=hello"
 const http = require('http')
-const config = require('./metadata/metadata.json')
+const config = require('../metadata/metadata.json')
 
 const [cmd, ...rest] = process.argv.slice(2)
-if (!cmd) { console.log('usage: node ctl.js <command> key=value ...'); process.exit(1) }
+if (!cmd) { console.log('usage: node static-configs/ctl.js <command> key=value ...'); process.exit(1) }
 const args = {}
 let wait
 for (const a of rest) {

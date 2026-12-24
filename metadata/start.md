@@ -25,8 +25,8 @@ The values apply to this run only; `metadata.json` is not changed.
 
 Run `node static-configs/wait.js 1500` in the background and restart it after every event.
 The first event should be `[spawn] joined <ip>:<port> as <name>`. If it does not come, tell the user why
-(the bot's output or `node ctl.js events` shows the error).
+(the bot's output or `node static-configs/ctl.js events` shows the error).
 
 ## Stopping
 
-`node ctl.js shutdown` saves the memory, leaves the server and ends the bot process.
+`node static-configs/ctl.js shutdown` saves the memory, leaves the server and ends the bot process.

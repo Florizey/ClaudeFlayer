@@ -19,8 +19,7 @@ Flow of an order:
 |---|---|
 | `static-configs/bot.js` | connection, chat intake, order queue, task runner, control API (mechanical only) |
 | `static-configs/filter.js` | which messages are orders, rejected, or need confirmation |
-| `ctl.js` | your command tool |
-| `static-configs/wait.js` | your listener |
+| `static-configs/ctl.js`, `static-configs/wait.js` | your command and listener tools |
 | `metadata/start.md` | how to start the bot: what to ask, the command to fill in, how to listen |
 | `metadata/metadata.json` | servers, account, allowed players (`owners`, empty = everyone), prefix, message texts, API port |
 | `optimization/` | one file per job: how to do it, what to avoid, its settings. **Job tuning goes here**, nowhere else |
@@ -104,7 +103,7 @@ Listen for orders (background, ends when something needs you; restart it after e
 ```
 node static-configs/wait.js 1500
 ```
-Send a command: `node ctl.js <cmd> key=value ...` (JSON values allowed: `blocks=[[1,2,3]]`, or `blocks=@file.json`).
+Send a command: `node static-configs/ctl.js <cmd> key=value ...` (JSON values allowed: `blocks=[[1,2,3]]`, or `blocks=@file.json`).
 
 Events that wake you: `instruction`, `CONFIRM yes/no`, `cancel`, `stop`, `death`, `kicked`, `disconnected`, `hunger` (no food),
 long tasks that finished (`task X done`) or failed (`task X failed`), `spawn`. A task paused by a reflex (fight, eat,

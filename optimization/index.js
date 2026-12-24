@@ -8,7 +8,7 @@
 //   brief     "situation → what to do" lines for Claude; wait.js prints them under a matching order
 //   settings  numbers, lists and rules the bot code reads while doing the job
 //
-// Files reload automatically when edited while the bot runs (bot.js watches them); `node ctl.js reload` also works.
+// Files reload automatically when edited while the bot runs (bot.js watches them); `node static-configs/ctl.js reload` also works.
 const fs = require('fs')
 const path = require('path')
 

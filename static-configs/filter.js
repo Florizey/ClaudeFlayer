@@ -9,7 +9,7 @@
 //   confirm - big task (rule 6) → the bot asks the player first; Claude only sees it after "yes"
 //   order   - everything else → queued for Claude (wait.js), tagged with the matching optimization/ playbooks
 // Only obvious cases are decided here; anything unclear goes to Claude, who applies the rules itself.
-// Edit the lists below to tune it; `node ctl.js reload` applies the change without reconnecting.
+// Edit the lists below to tune it; `node static-configs/ctl.js reload` applies the change without reconnecting.
 const optimization = require('../optimization')
 
 // ---- rule 3: never harm players. A harm verb aimed at a person word or at a player who is online.

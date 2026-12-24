@@ -7,7 +7,7 @@
 //   - the local control API: ctl.js sends commands (POST /cmd), wait.js receives events (GET /wait)
 // Behaviour lives elsewhere:
 //   lib/reflexes.js    fight, defend players, retreat, escape lava, air, eat, wear armor
-//   lib/protection.js  never break player builds          lib/memory.js   cache/memory.json
+//   lib/protection.js  never break player builds          lib/memory-manager.js  reads and saves cache/memory.json
 //   lib/idle.js        what to do with no order            lib/helpers.js  world and inventory queries
 //   lib/skills.js      the commands Claude can send (hot-reloadable with `reload`)
 //   optimization/      how each job is done and what to avoid (reloads by itself when edited)
@@ -381,7 +381,7 @@ Object.assign(ctx, {
   setIdle: on => { idle.setEnabled(on); lastCommandAt = Date.now(); if (!on) stopMotion(); return on },
   events: n => recent.slice(-n).map(fmt).join('\n') || 'no events'
 })
-ctx.memory = memory = require('./lib/memory')(path.join(CACHE_DIR, 'memory.json'))
+ctx.memory = memory = require('./lib/memory-manager')(path.join(CACHE_DIR, 'memory.json'))
 Object.assign(ctx, helpers = require('./lib/helpers')(ctx))
 Object.assign(ctx, protection = require('./lib/protection')(ctx))
 Object.assign(ctx, reflexes = require('./lib/reflexes')(ctx))

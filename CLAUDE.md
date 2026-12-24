@@ -25,7 +25,7 @@ Flow of an order:
 | `optimization/` | one file per job: how to do it, what to avoid, its settings. **Job tuning goes here**, nowhere else |
 | `lib/` | the code: skills (commands), reflexes, protection, idle, memory, helpers |
 | `dependencies/` | `package.json`, lockfile, `install.js` |
-| `cache/` | generated, not in git: `libraries/` (npm) and one folder per server, `<host>_<port>/` (e.g. `localhost_8888/`), with its `memory.json` and `logs/events.log` |
+| `cache/` | generated, not in git: `shared/` (npm libraries, used on every server) and one folder per server, `<host>_<port>/` (e.g. `localhost_8888/`), with its `memory.json` and `logs/events.log` |
 
 ## The rules (from the owner, strict)
 

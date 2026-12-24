@@ -16,7 +16,7 @@ Ask for all three in one message. Skip any the user already gave; never guess or
 
 The commands are the same on every OS; they only need Node.js (`node -v` to check; if it is missing, ask the user to install it).
 
-1. Only if the folder `cache/libraries` does not exist: `node dependencies/install.js`
+1. Only if the folder `cache/shared` does not exist: `node dependencies/install.js`
 2. `node static-configs/bot.js <ip> <port> <name>`
 
 The values apply to this run only; `metadata.json` is not changed.

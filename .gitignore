@@ -1,6 +1,6 @@
 # Everything the bot generates: libraries (npm), memory.json, logs
 cache/
-# npm's folder while dependencies/install.js runs (moved to cache/libraries afterwards)
+# npm's folder while dependencies/install.js runs (moved to cache/shared afterwards)
 dependencies/node_modules/
 
 # OS / editor clutter

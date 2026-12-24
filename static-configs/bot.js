@@ -19,9 +19,9 @@ const http = require('http')
 
 const DIR = path.join(__dirname, '..') // the project folder
 const CACHE_DIR = path.join(DIR, 'cache')
-// The npm libraries live in cache/libraries instead of node_modules (see dependencies/install.js):
+// The npm libraries live in cache/shared instead of node_modules (see dependencies/install.js):
 // put that folder on Node's module search path before loading them.
-process.env.NODE_PATH = [path.join(CACHE_DIR, 'libraries'), process.env.NODE_PATH].filter(Boolean).join(path.delimiter)
+process.env.NODE_PATH = [path.join(CACHE_DIR, 'shared'), process.env.NODE_PATH].filter(Boolean).join(path.delimiter)
 require('module')._initPaths()
 let mineflayer, pathfinderLib, Vec3
 try {

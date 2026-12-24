@@ -21,7 +21,6 @@ Flow of an order:
 | `filter.js` | which messages are orders, rejected, or need confirmation |
 | `ctl.js`, `wait.js` | your command and listener tools |
 | `metadata/start.md` | how to start the bot: what to ask, the command to fill in, how to listen |
-| `metadata/start-bot.cmd` | Windows launcher: `start-bot.cmd <ip> <port> <name>` |
 | `metadata.json` | servers, account, allowed players (`owners`, empty = everyone), prefix, message texts, API port |
 | `optimization/` | one file per job: how to do it, what to avoid, its settings. **Job tuning goes here**, nowhere else |
 | `lib/` | the code: skills (commands), reflexes, protection, idle, memory, helpers |
@@ -91,18 +90,18 @@ Flow of an order:
 ## Running
 
 Install the libraries once (and after changing `dependencies/package.json`): `node dependencies/install.js`.
-On macOS/Linux leave out the `$env:Path` part below.
+All commands are the same on every OS (Node.js is the only requirement).
 
 **When the user asks you to start the bot / start listening, follow `metadata/start.md`:** ask for the server IP, port and
 bot's name first, then put them in the start command and start listening.
 
 Direct start (background), from this folder:
-```powershell
-$env:Path += ';C:\Program Files\nodejs'; node bot.js <ip> <port> <name>
+```
+node bot.js <ip> <port> <name>
 ```
 Listen for orders (background, ends when something needs you; restart it after every event):
-```powershell
-$env:Path += ';C:\Program Files\nodejs'; node wait.js 1500
+```
+node wait.js 1500
 ```
 Send a command: `node ctl.js <cmd> key=value ...` (JSON values allowed: `blocks=[[1,2,3]]`, or `blocks=@file.json`).
 
@@ -129,7 +128,7 @@ Instant: `state`, `inventory`, `nearby radius=`, `findblock block= max= count=`,
 `stop`, `order` (whose order is running), `free` (order finished), `idle on=true|false`, `equip item= dest=hand|head|torso|legs|feet`, `drop item= count=`,
 `use x y z` (door/lever/button), `press keys=forward,jump face=north ms=800`,
 `playbooks` (list), `playbook name=` (one brief),
-core: `events n=`, `reload` (metadata, filter, playbooks, skills), `status`, `quit` (disconnect, stay offline), `connect`.
+core: `events n=`, `reload` (metadata, filter, playbooks, skills), `status`, `quit` (disconnect, stay offline), `shutdown` (end the bot process), `connect`.
 
 Tasks (`wait=` seconds before replying "running"; default 60): `goto x y z | place= | player= [range=]`,
 `walk blocks= dir=`, `come player=`, `follow player= distance=`, `look player= | x y z`,

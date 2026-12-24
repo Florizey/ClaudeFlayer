@@ -423,6 +423,7 @@ const CORE = {
     return `metadata, filter and ${books.length} playbooks reloaded; ${loadSkills()}`
   },
   quit: () => { noReconnect = true; stopAll('quit'); if (bot) bot.quit('bye'); return 'disconnected (process keeps running; use connect)' },
+  shutdown: () => { noReconnect = true; shutdown(); return 'bot stopped' }, // ends the process, on any OS
   connect: () => { if (spawned) return 'already connected'; reconnectAttempts = 0; start(); return 'connecting' },
   status: () => `${spawned ? 'connected' : 'offline'} to ${serverName} (${server.host}:${server.port})`
 }

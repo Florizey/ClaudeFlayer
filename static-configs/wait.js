@@ -2,15 +2,15 @@
 // Blocks until the bot has something for Claude (an order, death, disconnect, finished task), prints it, exits.
 // Orders arrive from filter.js tagged with the optimization/ playbooks that match them; each playbook's brief
 // ("situation → what to do") is printed under the order, so Claude can start working right away.
-// Usage: node wait.js [timeoutSeconds]
+// Usage: node static-configs/wait.js [timeoutSeconds]
 const http = require('http')
-const config = require('./metadata.json')
+const config = require('../metadata/metadata.json')
 
 function withPlaybooks (text) {
   const names = new Set()
   for (const m of text.matchAll(/\[playbooks: ([^\]]+)\]/g)) for (const n of m[1].split(',')) names.add(n.trim())
   if (!names.size) return text
-  const optimization = require('./optimization')
+  const optimization = require('../optimization')
   const lines = []
   for (const n of names) {
     try {

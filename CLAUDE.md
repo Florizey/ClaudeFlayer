@@ -5,7 +5,7 @@ you carry them out through the bot's local API. You are a **tool**: simple, exac
 
 ## What the bot is
 
-One Node process (`bot.js`) stays in the game as a player: it gathers, mines, builds, brings items, follows and
+One Node process (`static-configs/bot.js`) stays in the game as a player: it gathers, mines, builds, brings items, follows and
 fights mobs. Reflexes and idle behaviour run without you; you are only woken for orders and problems.
 
 Flow of an order:
@@ -17,11 +17,12 @@ Flow of an order:
 
 | Path | What it holds |
 |---|---|
-| `bot.js` | connection, chat intake, order queue, task runner, control API (mechanical only) |
-| `filter.js` | which messages are orders, rejected, or need confirmation |
-| `ctl.js`, `wait.js` | your command and listener tools |
+| `static-configs/bot.js` | connection, chat intake, order queue, task runner, control API (mechanical only) |
+| `static-configs/filter.js` | which messages are orders, rejected, or need confirmation |
+| `ctl.js` | your command tool |
+| `static-configs/wait.js` | your listener |
 | `metadata/start.md` | how to start the bot: what to ask, the command to fill in, how to listen |
-| `metadata.json` | servers, account, allowed players (`owners`, empty = everyone), prefix, message texts, API port |
+| `metadata/metadata.json` | servers, account, allowed players (`owners`, empty = everyone), prefix, message texts, API port |
 | `optimization/` | one file per job: how to do it, what to avoid, its settings. **Job tuning goes here**, nowhere else |
 | `lib/` | the code: skills (commands), reflexes, protection, idle, memory, helpers |
 | `dependencies/` | `package.json`, lockfile, `install.js` |
@@ -69,7 +70,7 @@ Flow of an order:
    at once. Saying `done`, `cant`, `notFound`, `unknown` or `harm` also ends it. After `need`/`needTool`/`confirm`
    that player can still answer.
 13. Prefer to stay connected.
-## Message templates (metadata.json -> messages)
+## Message templates (metadata/metadata.json -> messages)
 
 | key | text | when |
 |---|---|---|
@@ -97,11 +98,11 @@ bot's name first, then put them in the start command and start listening.
 
 Direct start (background), from this folder:
 ```
-node bot.js <ip> <port> <name>
+node static-configs/bot.js <ip> <port> <name>
 ```
 Listen for orders (background, ends when something needs you; restart it after every event):
 ```
-node wait.js 1500
+node static-configs/wait.js 1500
 ```
 Send a command: `node ctl.js <cmd> key=value ...` (JSON values allowed: `blocks=[[1,2,3]]`, or `blocks=@file.json`).
 

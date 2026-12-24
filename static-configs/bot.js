@@ -11,12 +11,12 @@
 //   lib/idle.js        what to do with no order            lib/helpers.js  world and inventory queries
 //   lib/skills.js      the commands Claude can send (hot-reloadable with `reload`)
 //   optimization/      how each job is done and what to avoid (reloads by itself when edited)
-// Usage: node bot.js <ip> <port> <botName>   or   node bot.js [profile]   (profiles: metadata.json -> servers)
+// Usage: node static-configs/bot.js <ip> <port> <botName>   or   node static-configs/bot.js [profile]   (profiles: metadata/metadata.json -> servers)
 const fs = require('fs')
 const path = require('path')
 const http = require('http')
 
-const DIR = __dirname
+const DIR = path.join(__dirname, '..') // the project folder
 const CACHE_DIR = path.join(DIR, 'cache')
 // The npm libraries live in cache/libraries instead of node_modules (see dependencies/install.js):
 // put that folder on Node's module search path before loading them.
@@ -32,10 +32,10 @@ try {
   process.exit(1)
 }
 const { pathfinder, Movements, goals } = pathfinderLib
-const optimization = require('./optimization')
+const optimization = require('../optimization')
 let filter = require('./filter')
 
-const METADATA_FILE = path.join(DIR, 'metadata.json')
+const METADATA_FILE = path.join(DIR, 'metadata', 'metadata.json')
 const LOG_DIR = path.join(CACHE_DIR, 'logs')
 fs.mkdirSync(LOG_DIR, { recursive: true })
 const LOG_FILE = path.join(LOG_DIR, 'events.log')
@@ -50,7 +50,7 @@ function loadJson (file, fallback) {
 let config = loadJson(METADATA_FILE)
 // <ip> <port> <botName> on the command line win over the profile and account in metadata.json
 const [argServer, argPort, argName] = process.argv.slice(2)
-if (argPort !== undefined && !(/^\d+$/.test(argPort) && argPort >= 1 && argPort <= 65535)) { console.error(`Bad port "${argPort}". Usage: node bot.js <ip> <port> <botName>`); process.exit(1) }
+if (argPort !== undefined && !(/^\d+$/.test(argPort) && argPort >= 1 && argPort <= 65535)) { console.error(`Bad port "${argPort}". Usage: node static-configs/bot.js <ip> <port> <botName>`); process.exit(1) }
 if (argName !== undefined && !/^\w{3,16}$/.test(argName)) { console.error(`Bad bot name "${argName}": use 3-16 letters, digits or _`); process.exit(1) }
 const serverName = argPort ? `${argServer}:${argPort}` : argServer || config.defaultServer
 const server = argPort ? { host: argServer, port: Number(argPort), version: 'auto' } : config.servers[serverName]
@@ -386,14 +386,14 @@ Object.assign(ctx, {
   setIdle: on => { idle.setEnabled(on); lastCommandAt = Date.now(); if (!on) stopMotion(); return on },
   events: n => recent.slice(-n).map(fmt).join('\n') || 'no events'
 })
-ctx.memory = memory = require('./lib/memory-manager')(path.join(CACHE_DIR, 'memory.json'))
-Object.assign(ctx, helpers = require('./lib/helpers')(ctx))
-Object.assign(ctx, protection = require('./lib/protection')(ctx))
-Object.assign(ctx, reflexes = require('./lib/reflexes')(ctx))
-idle = require('./lib/idle')(ctx)
+ctx.memory = memory = require('../lib/memory-manager')(path.join(CACHE_DIR, 'memory.json'))
+Object.assign(ctx, helpers = require('../lib/helpers')(ctx))
+Object.assign(ctx, protection = require('../lib/protection')(ctx))
+Object.assign(ctx, reflexes = require('../lib/reflexes')(ctx))
+idle = require('../lib/idle')(ctx)
 
 function loadSkills () {
-  const file = require.resolve('./lib/skills')
+  const file = require.resolve('../lib/skills')
   delete require.cache[file]
   skills = require(file)(ctx)
   return `skills loaded: ${Object.keys(skills.tasks).length} tasks, ${Object.keys(skills.instant).length} instant`

@@ -17,13 +17,13 @@ Ask for all three in one message. Skip any the user already gave; never guess or
 The commands are the same on every OS; they only need Node.js (`node -v` to check; if it is missing, ask the user to install it).
 
 1. Only if the folder `cache/libraries` does not exist: `node dependencies/install.js`
-2. `node bot.js <ip> <port> <name>`
+2. `node static-configs/bot.js <ip> <port> <name>`
 
 The values apply to this run only; `metadata.json` is not changed.
 
 ## 3. Listen
 
-Run `node wait.js 1500` in the background and restart it after every event.
+Run `node static-configs/wait.js 1500` in the background and restart it after every event.
 The first event should be `[spawn] joined <ip>:<port> as <name>`. If it does not come, tell the user why
 (the bot's output or `node ctl.js events` shows the error).
 

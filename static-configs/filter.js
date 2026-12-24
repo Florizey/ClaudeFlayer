@@ -10,7 +10,7 @@
 //   order   - everything else → queued for Claude (wait.js), tagged with the matching optimization/ playbooks
 // Only obvious cases are decided here; anything unclear goes to Claude, who applies the rules itself.
 // Edit the lists below to tune it; `node ctl.js reload` applies the change without reconnecting.
-const optimization = require('./optimization')
+const optimization = require('../optimization')
 
 // ---- rule 3: never harm players. A harm verb aimed at a person word or at a player who is online.
 const HARM_VERB = /\b(kill|murder|attack|hurt|harm|hit|punch|shoot|slay|burn|trap|grief|damage|fight|stab|drown|explode|blow\s+up|knock\s*back)\b\s+(?:the\s+|a\s+|an\s+|that\s+|this\s+)?([\w.]+)/i

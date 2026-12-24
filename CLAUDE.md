@@ -20,6 +20,8 @@ Flow of an order:
 | `bot.js` | connection, chat intake, order queue, task runner, control API (mechanical only) |
 | `filter.js` | which messages are orders, rejected, or need confirmation |
 | `ctl.js`, `wait.js` | your command and listener tools |
+| `metadata/start.md` | how to start the bot: what to ask, the command to fill in, how to listen |
+| `metadata/start-bot.cmd` | Windows launcher: `start-bot.cmd <ip> <port> <name>` |
 | `metadata.json` | servers, account, allowed players (`owners`, empty = everyone), prefix, message texts, API port |
 | `optimization/` | one file per job: how to do it, what to avoid, its settings. **Job tuning goes here**, nowhere else |
 | `lib/` | the code: skills (commands), reflexes, protection, idle, memory, helpers |
@@ -91,9 +93,12 @@ Flow of an order:
 Install the libraries once (and after changing `dependencies/package.json`): `node dependencies/install.js`.
 On macOS/Linux leave out the `$env:Path` part below.
 
-Start (background), from this folder; add a server profile name from `metadata.json` to use another server:
+**When the user asks you to start the bot / start listening, follow `metadata/start.md`:** ask for the server IP, port and
+bot's name first, then put them in the start command and start listening.
+
+Direct start (background), from this folder:
 ```powershell
-$env:Path += ';C:\Program Files\nodejs'; node bot.js
+$env:Path += ';C:\Program Files\nodejs'; node bot.js <ip> <port> <name>
 ```
 Listen for orders (background, ends when something needs you; restart it after every event):
 ```powershell

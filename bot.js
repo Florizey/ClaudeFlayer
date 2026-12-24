@@ -11,7 +11,7 @@
 //   lib/idle.js        what to do with no order            lib/helpers.js  world and inventory queries
 //   lib/skills.js      the commands Claude can send (hot-reloadable with `reload`)
 //   optimization/      how each job is done and what to avoid (reloads by itself when edited)
-// Usage: node bot.js [serverName]      (server profiles are in metadata.json -> servers)
+// Usage: node bot.js <ip> <port> <botName>   or   node bot.js [profile]   (profiles: metadata.json -> servers)
 const fs = require('fs')
 const path = require('path')
 const http = require('http')
@@ -48,8 +48,13 @@ function loadJson (file, fallback) {
   }
 }
 let config = loadJson(METADATA_FILE)
-const serverName = process.argv[2] || config.defaultServer
-const server = config.servers[serverName]
+// <ip> <port> <botName> on the command line win over the profile and account in metadata.json
+const [argServer, argPort, argName] = process.argv.slice(2)
+if (argPort !== undefined && !(/^\d+$/.test(argPort) && argPort >= 1 && argPort <= 65535)) { console.error(`Bad port "${argPort}". Usage: node bot.js <ip> <port> <botName>`); process.exit(1) }
+if (argName !== undefined && !/^\w{3,16}$/.test(argName)) { console.error(`Bad bot name "${argName}": use 3-16 letters, digits or _`); process.exit(1) }
+const serverName = argPort ? `${argServer}:${argPort}` : argServer || config.defaultServer
+const server = argPort ? { host: argServer, port: Number(argPort), version: 'auto' } : config.servers[serverName]
+const username = argName || config.account.username
 if (!server) { console.error(`Unknown server "${serverName}". Known: ${Object.keys(config.servers).join(', ')}`); process.exit(1) }
 const MSG = () => config.messages
 const ORD = () => config.orders || {}
@@ -111,7 +116,7 @@ function start () {
     host: server.host,
     port: server.port,
     version: server.version === 'auto' ? false : server.version,
-    username: config.account.username,
+    username,
     auth: config.account.auth
   })
   bot.loadPlugin(pathfinder)

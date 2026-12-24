@@ -1,6 +1,6 @@
 'use strict'
 // Blocks until the bot has something for Claude (an order, death, disconnect, finished task), prints it, exits.
-// Orders arrive from filter.js tagged with the optimization/ playbooks that match them; each playbook's brief
+// Orders arrive from filter.js tagged with the optimization/ folders that match them; each folder's guide.md
 // ("situation → what to do") is printed under the order, so Claude can start working right away.
 // Usage: node static-configs/wait.js [timeoutSeconds]
 const http = require('http')
@@ -14,9 +14,8 @@ function withPlaybooks (text) {
   const lines = []
   for (const n of names) {
     try {
-      const b = optimization.get(n)
-      lines.push(`-- optimization/${n}.js: ${b.about}`, ...(b.brief || []).map(l => `   ${l}`))
-    } catch (e) { lines.push(`-- ${e.message}`) }
+      lines.push('', optimization.get(n).guide)
+    } catch (e) { lines.push('', e.message) }
   }
   return `${text}\n${lines.join('\n')}`
 }

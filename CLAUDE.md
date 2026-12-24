@@ -12,8 +12,8 @@ Flow of an order:
 1. A player types `@claude <order>`; `bot.js` passes the line to `filter.js`.
 2. `filter.js` accepts it, rejects it (harm, off-topic, vague: the bot answers by itself) or has the bot ask for
    confirmation (big tasks). You never see rejected or declined orders.
-3. `wait.js` prints the accepted order, tagged `[playbooks: ...]`, with the brief of each matching `optimization/` file.
-4. You carry it out with `ctl.js`, following those briefs. Open `optimization/<name>.js` only if you need its settings.
+3. `wait.js` prints the accepted order, tagged `[playbooks: ...]`, with the guide of each matching task under it.
+4. You carry it out with `ctl.js`, following those guides.
 
 | Path | What it holds |
 |---|---|
@@ -22,9 +22,9 @@ Flow of an order:
 | `static-configs/ctl.js`, `static-configs/wait.js` | your command and listener tools |
 | `metadata/start.md` | how to start the bot: what to ask, the command to fill in, how to listen |
 | `metadata/metadata.json` | servers, account, allowed players (`owners`, empty = everyone), prefix, message texts, API port |
-| `optimization/` | one file per job: how to do it, what to avoid, its settings. **Job tuning goes here**, nowhere else |
-| `lib/` | the code: skills (commands), reflexes, protection, idle, memory, helpers |
-| `dependencies/` | `package.json`, lockfile, `install.js` |
+| `optimization/` | one folder per task (`guide.md`, `settings.js`, `commands.js`), see "Tasks and commands". **Task tuning goes here**, nowhere else |
+| `lib/` | code that runs by itself or is shared: reflexes, protection, idle, memory, worlds, walking (`actions.js`), helpers |
+| `dependencies/` | `package.json`, lockfile, `install.js`, `check.js` (run after changing code) |
 | `cache/` | generated, not in git: `shared/` (npm libraries, used on every server) and one folder per server, `<host>_<port>/` (e.g. `localhost_8888/`), with its `memory.json` and `logs/events.log` |
 
 ## The rules (from the owner, strict)
@@ -111,7 +111,7 @@ lava) resumes by itself and reports its real result; you never need to restart i
 
 ## Workflow per instruction
 
-1. Read it and the playbook briefs under it. `filter.js` only catches obvious cases, so still decide:
+1. Read it and the task guides under it. `filter.js` only catches obvious cases, so still decide:
    harm → `harm`; off-topic → `unknown`; big task not marked `(confirmed)` → `confirm`; else accept.
 2. `say msg=ok`, then do it with the fewest commands. "Bring me N <block>" → one `bring` command
    (`bring player= block= count= [item=]`), not `mine` + `give`. Use `memory` before searching
@@ -119,31 +119,41 @@ lava) resumes by itself and reports its real result; you never need to restart i
 3. Severe problem only → one short template message. Otherwise silence.
 4. When the order is complete, `free`. Restart `wait.js`.
 
-## Commands
+## Tasks and commands
 
-Instant: `state`, `inventory`, `nearby radius=`, `findblock block= max= count=`, `block x y z`,
-`check x y z` (protected?), `tool block=` (tool needed / carried?), `findsite player=|x z size=`, `places`, `zones`,
-`remember name= [x y z | player=] [owner= note=] [x2 y2 z2 → protected zone]`, `forget name=`,
-`protect name= x y z x2 y2 z2 owner=`, `note text=`, `notes`, `say msg=|text= [to=] [item=]`,
-`stop`, `order` (whose order is running), `free` (order finished), `idle on=true|false`, `equip item= dest=hand|head|torso|legs|feet`, `drop item= count=`,
-`use x y z` (door/lever/button), `press keys=forward,jump face=north ms=800`,
-`playbooks` (list), `playbook name=` (one brief),
-core: `events n=`, `reload` (metadata, filter, playbooks, skills), `status`, `quit` (disconnect, stay offline), `shutdown` (end the bot process),
-`worlds` (servers with saved data), `forgetworld [name=<host>:<port>]` (delete a server's saved data, default the current one; needs the player's yes), `connect`.
+Every task has its own folder with the same files. **Do not search the project:** the guides that match an order are
+printed under it by `wait.js`. If you need another one, read `optimization/<task>/guide.md` directly.
 
-Tasks (`wait=` seconds before replying "running"; default 60): `goto x y z | place= | player= [range=]`,
-`walk blocks= dir=`, `come player=`, `follow player= distance=`, `look player= | x y z`,
-`give player= item= count=`, `bring player= block= count= [item=] [max=]` (mine what is missing, then give; the dropped item is known),
-`collect item= radius=`, `dig x y z [force=true]`, `mine block= count= max=`,
-`place item= x y z`, `build blocks=[[x,y,z,item]] name= owner=`, `house x y z size= height= wall= roof= door= doorSide= name= owner=`,
-`attack target=<mob>`, `craft item= count=`, `deposit x y z|place= item= count=`, `withdraw x y z|place= item= count=`.
+- `guide.md`: the commands with their arguments, and what to do in which situation. Usually all you need.
+- `settings.js`: numbers and lists (distances, limits, drops). Open it only to tune how the bot does the job.
+- `commands.js`: the code. Open it only to change what a command does.
+
+| Task | For | Commands |
+|---|---|---|
+| `basics` | talking, current order, looking around | `say` `state` `nearby` `order` `free` `stop` `use` `press` `playbooks` `playbook` |
+| `movement` | go, come, follow | `goto` `come` `follow` `walk` `look` |
+| `mining` | dig, gather, bring blocks | `bring` `mine` `dig` `findblock` `tool` `block` |
+| `wood` | trees, logs, planks | (mining commands) |
+| `building` | place blocks, houses | `findsite` `house` `build` `place` |
+| `items` | give, collect, chests, crafting | `give` `collect` `inventory` `deposit` `withdraw` `craft` `drop` |
+| `combat` | fight mobs | `attack` |
+| `equipment` | hold and wear items | `equip` |
+| `food` | eating (automatic) | |
+| `idle` | behaviour without an order | `idle` |
+| `protection` | player builds, protected zones | `check` `zones` `protect` |
+| `memory` | places, notes, saved server data | `places` `remember` `forget` `note` `notes` `worlds` `forgetworld` |
+
+Bot process: `events n=`, `status`, `reload` (metadata, filter, guides, settings, commands), `quit` (disconnect, stay offline),
+`connect`, `shutdown` (end the process).
+
+Any command that takes time accepts `wait=<seconds>` before it answers "running" (default 60; the result then comes as an event).
 
 ## Built in (no command needed)
 
 - Reflexes: defends players: attacks a hostile mob hurting a player it can clearly see (≤16 blocks, line of
   sight), never retreating; fights hostile mobs that hit it; at low health runs to the nearest player; escapes lava/fire;
   swims up when out of air; eats when hungry; wears the best armor it carries. **Ignores players hitting it.**
-- Idle (optimization/idle.js): after 5 s with nothing to do, walks to the nearest player and stays ~7 blocks away. Never talks.
+- Idle (optimization/idle/settings.js): after 5 s with nothing to do, walks to the nearest player and stays ~7 blocks away. Never talks.
   Paused by `stop` / `!stop` until the next order.
 - Doors/gates: walking goes through doors and closes them behind (never through walls).
 - Protection: never digs or scaffolds at/near artificial blocks, remembered player-placed blocks, or zones.

@@ -2,14 +2,7 @@
 // Rule 2: never break anything players built, or anything near it.
 // Used by every dig, mine, place and walk (the pathfinder never digs or scaffolds where this says no).
 module.exports = {
-  about: 'What the bot must never break or build against (player builds).',
   triggers: /\b(dig|break|destroy|remove|tear down|clear|tunnel|demolish)\b/i,
-  brief: [
-    'A command fails with "protected: ..." → ask first: `say msg=protected to=<player>`; on "CONFIRM yes" retry with `force=true` (dig only).',
-    'Never pass force=true without that yes.',
-    'Unsure whether a spot is safe → `check x y z` ("free" or the reason it is protected).',
-    'A player says "this is my house/base" → `remember name=<name> x y z x2 y2 z2 owner=<player>` makes it a protected zone.'
-  ],
   settings: {
     margin: 3, // blocks around anything player-built that are off-limits for digging
     zoneMargin: 6, // blocks around a remembered protected zone that are off-limits

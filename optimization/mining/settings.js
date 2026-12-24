@@ -1,17 +1,8 @@
 'use strict'
-// Mining and gathering blocks. These are the defaults for every block; another playbook with a `blocks`
-// regex (wood.js for logs) overrides them for its blocks.
+// Mining and gathering blocks. These are the defaults for every block; another task with a `blocks`
+// regex (optimization/wood for logs) overrides them for its blocks.
 module.exports = {
-  about: 'Mining and gathering blocks, bringing them to players.',
   triggers: /\b(mine|dig|gather|get|bring|fetch|collect|stone|cobble(stone)?|dirt|sand|gravel|clay|ores?|coal|iron|gold|copper|diamonds?|redstone|lapis|emerald|stacks?)\b/i,
-  brief: [
-    '"bring me N <block>" → one command: `bring player= block= count=` (it mines what is missing, then gives). Never mine + give.',
-    'The dropped item is picked automatically (stone → cobblestone, iron_ore → raw_iron, see settings.drops); pass item= only for other cases.',
-    'A stack (64) or more → `tool block=<name>` first; no right tool → `say msg=needTool item=<axe|pickaxe|shovel>` and wait.',
-    'Under a stack and no tool → do it by hand, unless `tool` says "required" (stone, ores) → ask for the tool.',
-    'Block type unclear ("wood", "stone") → `findblock block=<guess>`; it also falls back to remembered spots.',
-    'Some blocks unreachable → `bring` still hands over what it got and reports "gave X of N"; a plain `mine` does not give anything.'
-  ],
   settings: {
     searchRadius: 32, // look for blocks this far away (max= on the command overrides)
     candidates: 80, // how many found blocks to consider per step

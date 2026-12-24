@@ -7,7 +7,7 @@
   "scripts": {
     "setup": "node install.js",
     "start": "node ../static-configs/bot.js",
-    "check": "node --check ../static-configs/bot.js && node --check ../static-configs/filter.js && node --check ../static-configs/wait.js && node --check ../static-configs/ctl.js && node --check ../lib/skills.js && node --check ../lib/reflexes.js && node --check ../lib/protection.js && node --check ../lib/memory-manager.js && node --check ../lib/worlds.js && node --check ../lib/idle.js && node --check ../lib/helpers.js"
+    "check": "node check.js"
   },
   "dependencies": {
     "mineflayer": "^4.39.1",

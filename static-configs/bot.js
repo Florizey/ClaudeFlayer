@@ -10,8 +10,8 @@
 //   lib/protection.js  never break player builds          lib/memory-manager.js  reads and saves memory.json
 //   lib/worlds.js      one cache folder per server
 //   lib/idle.js        what to do with no order            lib/helpers.js  world and inventory queries
-//   lib/skills.js      the commands Claude can send (hot-reloadable with `reload`)
-//   optimization/      how each job is done and what to avoid (reloads by itself when edited)
+//   lib/actions.js     walking and finding targets, shared by the commands
+//   optimization/      one folder per task: guide.md (for Claude), settings.js, commands.js (hot-reloadable)
 // Usage: node static-configs/bot.js <ip> <port> <botName>   or   node static-configs/bot.js [profile]   (profiles: metadata/metadata.json -> servers)
 const fs = require('fs')
 const path = require('path')
@@ -96,7 +96,7 @@ function makeMoves ({ dig = false, scaffold = false } = {}) {
   const m = new Movements(bot)
   m.allowSprinting = s.sprint
   m.allowParkour = s.parkour
-  m.canOpenDoors = false // pathfinder's own door logic is unreliable; skills.passDoor handles doors
+  m.canOpenDoors = false // pathfinder's own door logic is unreliable; lib/actions.js handles doors
   m.canDig = dig
   if (!scaffold) { m.scafoldingBlocks = []; m.allow1by1towers = false }
   m.exclusionAreasBreak = [b => protection.protectedCached(b.position) ? 1000 : 0]
@@ -204,7 +204,7 @@ function orderBusy () {
   endOrder('finished'); return false
 }
 
-// hand an order to Claude (wait.js); playbooks = optimization/ files that match it
+// hand an order to Claude (wait.js); playbooks = optimization/ folders that match it
 function queueInstruction (username, text, { whisper = false, answering = false, playbooks = [] } = {}) {
   const tags = `${whisper ? ' (whisper)' : ''}`
   log('instruction', `${username}${tags}: ${text}${answering ? ' (answer)' : ''}${playbooks.length ? ` [playbooks: ${playbooks.join(', ')}]` : ''}`, true)
@@ -397,20 +397,18 @@ Object.assign(ctx, reflexes = require('../lib/reflexes')(ctx))
 idle = require('../lib/idle')(ctx)
 
 function loadSkills () {
-  const file = require.resolve('../lib/skills')
-  delete require.cache[file]
-  skills = require(file)(ctx)
-  return `skills loaded: ${Object.keys(skills.tasks).length} tasks, ${Object.keys(skills.instant).length} instant`
+  skills = optimization.loadCommands(ctx)
+  return `commands loaded: ${Object.keys(skills.tasks).length} tasks, ${Object.keys(skills.instant).length} instant`
 }
 loadSkills()
 
 // playbooks reload by themselves when edited
 function onPlaybookChange (name, err) {
-  if (err) return log('error', `optimization/${name}.js not reloaded: ${err.message}`)
+  if (err) return log('error', `optimization/${name} not reloaded: ${err.message}`)
   protection.clearProtectCache()
   if (name === 'idle') idle.reset()
   if (name === 'movement' && spawned) { setMoves(movesOpts); bot.pathfinder.thinkTimeout = opt('movement').thinkTimeoutMs }
-  log('optimization', `${name}.js reloaded`)
+  log('optimization', `${name} reloaded`)
 }
 optimization.watch(onPlaybookChange)
 
@@ -424,7 +422,7 @@ const CORE = {
     const books = optimization.reload()
     protection.clearProtectCache()
     idle.reset()
-    return `metadata, filter and ${books.length} playbooks reloaded; ${loadSkills()}`
+    return `metadata, filter and ${books.length} task folders reloaded; ${loadSkills()}`
   },
   quit: () => { noReconnect = true; stopAll('quit'); if (bot) bot.quit('bye'); return 'disconnected (process keeps running; use connect)' },
   shutdown: () => { noReconnect = true; shutdown(); return 'bot stopped' }, // ends the process, on any OS

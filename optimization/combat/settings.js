@@ -1,14 +1,7 @@
 'use strict'
 // Fighting: the defend/retreat reflexes and the `attack` command. Rule 3: players are never attacked.
 module.exports = {
-  about: 'Fighting mobs, defending players, retreating at low health.',
   triggers: /\b(kill|attack|fight|hunt|slay|defend|protect|zombies?|skeletons?|creepers?|spiders?|endermen|enderman|phantoms?|witch|slimes?|pigs?|cows?|sheep|chickens?|mobs?|monsters?)\b/i,
-  brief: [
-    'Kill/attack a mob → `attack target=<mob name>` (e.g. zombie, pig). Never a player: the bot refuses anyway.',
-    'A player says a mob is attacking them and the bot is not fighting → `attack target=<mob>`.',
-    '"bring me its meat" after killing an animal → `collect item=<beef|porkchop|mutton|chicken>` then `give`.',
-    'Defending players, fighting back and retreating are automatic; never restart a task paused by a fight.'
-  ],
   settings: {
     onMobAttack: 'fight', // 'fight' back when a hostile mob hits the bot, or 'ignore'
     helpPlayers: true, // attack a hostile mob hurting a player the bot can clearly see

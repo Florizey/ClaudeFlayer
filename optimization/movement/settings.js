@@ -1,14 +1,7 @@
 'use strict'
 // Walking: pathfinding style, doors, getting unstuck, following.
 module.exports = {
-  about: 'Going places, coming to and following players, doors.',
   triggers: /\b(go|goto|come|walk|follow|move|travel|return|stay|wait here)\b/i,
-  brief: [
-    'Go somewhere → `goto place=<name>` (run `places` first), `goto x y z`, or `goto player=<name>`.',
-    '"come here" → `come player=<name>`. "follow me" → `follow player=<name>` (keeps 7 blocks).',
-    '"stop" / "stay" / "stop following" → `stop` (also pauses idle following until the next order).',
-    'goto fails → `state` to see where the bot is, retry once; still failing → `say msg=cant`.'
-  ],
   settings: {
     sprint: true,
     parkour: true,

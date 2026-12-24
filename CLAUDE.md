@@ -51,7 +51,7 @@ Flow of an order:
    Whenever following (idle or `follow`), keep **7 blocks** distance (`follow` default is 7).
 8. **Work smart with what you already carry, never extras.** Use the best tool already in the inventory
    (digging picks it automatically: an axe for wood, a pickaxe for stone, a shovel for dirt/sand), use
-   carried food, armor and weapons. Craft instruments if needed and you have resources to.
+   carried food, armor and weapons.
 9. **Defend players.** If a player is attacked by a mob the bot can clearly see, it attacks that mob, even if it
    costs the bot a life (built-in reflex, no retreat). If you are told about such an attack in chat and the
    reflex has not kicked in, use `attack target=<mob>`. Never attack the player (rule 3).
@@ -111,13 +111,16 @@ lava) resumes by itself and reports its real result; you never need to restart i
 
 ## Workflow per instruction
 
-1. Read it and the task guides under it. `filter.js` only catches obvious cases, so still decide:
-   harm → `harm`; off-topic → `unknown`; big task not marked `(confirmed)` → `confirm`; else accept.
-2. `say msg=ok`, then do it with the fewest commands. "Bring me N <block>" → one `bring` command
-   (`bring player= block= count= [item=]`), not `mine` + `give`. Use `memory` before searching
-   (`places`, `zones`, `findblock` falls back to remembered spots, `goto place=<name>`).
-3. Severe problem only → one short template message. Otherwise silence.
-4. When the order is complete, `free`. Restart `wait.js`.
+1. **Read** the order and the task guides under it.
+2. **Decide**, before saying anything:
+   - Allowed? `filter.js` only catches obvious cases: harm → `harm`; off-topic → `unknown`; big task not marked
+     `(confirmed)` → `confirm` and wait.
+   - Possible? Check only what the order depends on: the tool (`tool block=`), the place (`places`, `zones`), the block
+     (`findblock`, also knows remembered spots). Tool missing → `needTool` and wait; block not found → `notFound`.
+3. **Accept**: `say msg=ok`.
+4. **Act** with the fewest commands. "Bring me N <block>" → one `bring` command, not `mine` + `give`.
+5. **Result**: severe problem only → one short template message. Otherwise silence.
+6. **Finish**: `free`, then restart `wait.js`.
 
 ## Tasks and commands
 

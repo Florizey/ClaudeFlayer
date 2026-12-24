@@ -1,0 +1,16 @@
+{
+  "name": "claudebot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lightweight Minecraft helper bot controlled by Claude through a local API",
+  "main": "bot.js",
+  "scripts": {
+    "start": "node bot.js",
+    "check": "node --check bot.js && node --check lib/skills.js && node --check ctl.js && node --check wait.js"
+  },
+  "dependencies": {
+    "mineflayer": "^4.39.1",
+    "mineflayer-pathfinder": "^2.4.5",
+    "vec3": "^0.1.10"
+  }
+}

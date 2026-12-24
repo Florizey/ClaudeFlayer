@@ -1,0 +1,45 @@
+{
+  "defaultServer": "lan",
+  "servers": {
+    "lan": { "host": "192.168.88.254", "port": 8888, "version": "auto" }
+  },
+  "account": { "username": "ClaudeBot", "auth": "offline" },
+  "owners": [],
+  "prefix": "@claude",
+  "chat": {
+    "autoAck": false,
+    "minIntervalMs": 1100,
+    "confirmWindowSec": 120
+  },
+  "messages": {
+    "ok": "OK",
+    "understood": "Understood",
+    "done": "Done",
+    "harm": "Sorry, I can't harm players.",
+    "unknown": "Sorry, I don't know.",
+    "confirm": "This task requires additional confirmation and will burn tokens, are you sure you want to continue?",
+    "protected": "That would break a player build. Continue?",
+    "need": "I need {item}.",
+    "needTool": "I need a {item} for this.",
+    "askFood": "sorry ma boyz, you got something to eat?",
+    "cant": "Can't do that.",
+    "notFound": "Can't find {item}.",
+    "busy": "Currently I'm working with {player}'s task, sorry."
+  },
+  "orders": { "graceSec": 30, "replyWindowSec": 300 },
+  "reflexes": {
+    "onMobAttack": "fight",
+    "helpPlayers": true,
+    "helpRange": 16,
+    "retreatHealthBelow": 6,
+    "retreatPlayerRange": 64,
+    "eatWhenFoodBelow": 14,
+    "askFoodBelow": 6,
+    "askFoodEverySec": 120
+  },
+  "protection": { "margin": 3, "zoneMargin": 6 },
+  "closeDoorsBehind": true,
+  "autoArmor": true,
+  "reconnect": { "onKick": false, "maxAttempts": 5 },
+  "control": { "host": "127.0.0.1", "port": 3000, "allowEval": false }
+}

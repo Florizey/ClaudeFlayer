@@ -1,0 +1,6 @@
+{
+  "startAfterSeconds": 5,
+  "actions": [
+    { "type": "followNearestPlayer", "distance": 7, "range": 48 }
+  ]
+}

@@ -1,0 +1,19 @@
+# Dependencies (installed by `npm install` / start-bot.cmd)
+node_modules/
+
+# Runtime output written by bot.js
+logs/
+*.log
+
+# Bot's live memory cache (world-specific, rewritten every few seconds while running)
+memory.json
+memory.json.tmp
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local Claude Code settings
+.claude/settings.local.json

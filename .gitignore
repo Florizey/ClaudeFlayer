@@ -1,13 +1,7 @@
-# Dependencies (installed by `npm install` / start-bot.cmd)
-node_modules/
-
-# Runtime output written by bot.js
-logs/
-*.log
-
-# Bot's live memory cache (world-specific, rewritten every few seconds while running)
-memory.json
-memory.json.tmp
+# Everything the bot generates: libraries (npm), memory.json, logs
+cache/
+# npm's folder while dependencies/install.js runs (moved to cache/libraries afterwards)
+dependencies/node_modules/
 
 # OS / editor clutter
 .DS_Store

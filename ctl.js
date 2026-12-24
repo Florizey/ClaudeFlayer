@@ -2,7 +2,7 @@
 // Send one command to the bot:  node ctl.js <command> key=value key=value ...
 // Example: node ctl.js goto x=10 y=64 z=-5     node ctl.js chat "text=hello"
 const http = require('http')
-const config = require('./config.json')
+const config = require('./metadata.json')
 
 const [cmd, ...rest] = process.argv.slice(2)
 if (!cmd) { console.log('usage: node ctl.js <command> key=value ...'); process.exit(1) }

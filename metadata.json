@@ -1,7 +1,8 @@
 {
   "defaultServer": "lan",
   "servers": {
-    "lan": { "host": "192.168.88.254", "port": 8888, "version": "auto" }
+    "lan": { "host": "192.168.88.254", "port": 8888, "version": "auto" },
+    "local": { "host": "localhost", "port": 8888, "version": "auto" }
   },
   "account": { "username": "ClaudeBot", "auth": "offline" },
   "owners": [],
@@ -27,19 +28,6 @@
     "busy": "Currently I'm working with {player}'s task, sorry."
   },
   "orders": { "graceSec": 30, "replyWindowSec": 300 },
-  "reflexes": {
-    "onMobAttack": "fight",
-    "helpPlayers": true,
-    "helpRange": 16,
-    "retreatHealthBelow": 6,
-    "retreatPlayerRange": 64,
-    "eatWhenFoodBelow": 14,
-    "askFoodBelow": 6,
-    "askFoodEverySec": 120
-  },
-  "protection": { "margin": 3, "zoneMargin": 6 },
-  "closeDoorsBehind": true,
-  "autoArmor": true,
   "reconnect": { "onKick": false, "maxAttempts": 5 },
   "control": { "host": "127.0.0.1", "port": 3000, "allowEval": false }
 }

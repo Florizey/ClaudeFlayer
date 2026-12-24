@@ -1,22 +1,42 @@
 'use strict'
-// ClaudeBot core: connection, safety reflexes, idle behaviour, build protection, memory cache,
-// chat intake and the local control API. Skills (what Claude can order) live in lib/skills.js
-// and can be hot-reloaded with the `reload` command, so code changes never need a reconnect.
-//
-// Priority: danger reflexes > Claude's commands > idle actions (idle.json).
-// Usage: node bot.js [serverName]      (server profiles are in config.json -> servers)
+// ClaudeBot core: the mechanical layer only.
+//   - Mineflayer connection, reconnects, the movement profile handed to the pathfinder
+//   - chat intake: every message goes through filter.js (order / confirm / reject / stop / cancel)
+//   - order bookkeeping: one player's order at a time, "busy" replies, confirmation questions
+//   - the task runner: one task at a time; a reflex pauses it and resumes it afterwards
+//   - the local control API: ctl.js sends commands (POST /cmd), wait.js receives events (GET /wait)
+// Behaviour lives elsewhere:
+//   lib/reflexes.js    fight, defend players, retreat, escape lava, air, eat, wear armor
+//   lib/protection.js  never break player builds          lib/memory.js   cache/memory.json
+//   lib/idle.js        what to do with no order            lib/helpers.js  world and inventory queries
+//   lib/skills.js      the commands Claude can send (hot-reloadable with `reload`)
+//   optimization/      how each job is done and what to avoid (reloads by itself when edited)
+// Usage: node bot.js [serverName]      (server profiles are in metadata.json -> servers)
 const fs = require('fs')
 const path = require('path')
 const http = require('http')
-const mineflayer = require('mineflayer')
-const { pathfinder, Movements, goals } = require('mineflayer-pathfinder')
-const { Vec3 } = require('vec3')
 
 const DIR = __dirname
-const CONFIG_FILE = path.join(DIR, 'config.json')
-const IDLE_FILE = path.join(DIR, 'idle.json')
-const MEMORY_FILE = path.join(DIR, 'memory.json')
-const LOG_DIR = path.join(DIR, 'logs')
+const CACHE_DIR = path.join(DIR, 'cache')
+// The npm libraries live in cache/libraries instead of node_modules (see dependencies/install.js):
+// put that folder on Node's module search path before loading them.
+process.env.NODE_PATH = [path.join(CACHE_DIR, 'libraries'), process.env.NODE_PATH].filter(Boolean).join(path.delimiter)
+require('module')._initPaths()
+let mineflayer, pathfinderLib, Vec3
+try {
+  mineflayer = require('mineflayer')
+  pathfinderLib = require('mineflayer-pathfinder')
+  Vec3 = require('vec3').Vec3
+} catch (e) {
+  console.error(`Libraries missing (${String(e.message).split('\n')[0]}). Install them with: node dependencies/install.js`)
+  process.exit(1)
+}
+const { pathfinder, Movements, goals } = pathfinderLib
+const optimization = require('./optimization')
+let filter = require('./filter')
+
+const METADATA_FILE = path.join(DIR, 'metadata.json')
+const LOG_DIR = path.join(CACHE_DIR, 'logs')
 fs.mkdirSync(LOG_DIR, { recursive: true })
 const LOG_FILE = path.join(LOG_DIR, 'events.log')
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -27,12 +47,13 @@ function loadJson (file, fallback) {
     throw new Error(`${path.basename(file)}: ${e.message}`)
   }
 }
-let config = loadJson(CONFIG_FILE)
+let config = loadJson(METADATA_FILE)
 const serverName = process.argv[2] || config.defaultServer
 const server = config.servers[serverName]
 if (!server) { console.error(`Unknown server "${serverName}". Known: ${Object.keys(config.servers).join(', ')}`); process.exit(1) }
-const R = () => config.reflexes
 const MSG = () => config.messages
+const ORD = () => config.orders || {}
+const opt = name => optimization.settings(name)
 
 // ================================================================ events (what wakes Claude)
 const pending = []
@@ -53,116 +74,30 @@ function flushWaiters () {
   for (const w of waiters.splice(0)) { clearTimeout(w.timer); w.res.end(text) }
 }
 
-// ================================================================ memory cache (memory.json)
-const memory = (() => {
-  const d = loadJson(MEMORY_FILE, {})
-  const m = {
-    places: d.places || {}, // name -> { x, y, z, owner, note }
-    zones: d.zones || [], // { name, owner, min:[x,y,z], max:[x,y,z] } never dig/place inside (+margin)
-    resources: d.resources || {}, // block name -> [[x,y,z], ...] last seen
-    players: d.players || {}, // name -> { pos:[x,y,z], seen: iso }
-    playerBlocks: new Set(d.playerBlocks || []), // "x,y,z" blocks players placed while the bot watched
-    notes: d.notes || []
-  }
-  let timer = null
-  m.flush = () => {
-    clearTimeout(timer); timer = null
-    const out = { places: m.places, zones: m.zones, resources: m.resources, players: m.players, notes: m.notes, playerBlocks: [...m.playerBlocks].slice(-20000) }
-    const text = JSON.stringify(out, null, 1).replace(/\[\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)\s*\]/g, '[$1, $2, $3]')
-    fs.writeFileSync(MEMORY_FILE + '.tmp', text)
-    fs.renameSync(MEMORY_FILE + '.tmp', MEMORY_FILE)
-  }
-  m.save = () => { if (!timer) timer = setTimeout(m.flush, 3000) }
-  m.addZone = z => { m.zones = m.zones.filter(o => o.name !== z.name); m.zones.push(z); m.save() }
-  m.zoneAt = (p, margin = 0) => m.zones.find(z =>
-    p.x >= z.min[0] - margin && p.x <= z.max[0] + margin &&
-    p.y >= z.min[1] - margin && p.y <= z.max[1] + margin &&
-    p.z >= z.min[2] - margin && p.z <= z.max[2] + margin)
-  m.addResource = (name, positions) => {
-    const keep = new Map((m.resources[name] || []).map(p => [p.join(','), p]))
-    for (const p of positions) keep.set(`${p.x},${p.y},${p.z}`, [p.x, p.y, p.z])
-    m.resources[name] = [...keep.values()].slice(-30)
-    m.save()
-  }
-  return m
-})()
-function shutdown () { try { memory.flush() } catch {} try { bot && bot.quit() } catch {} setTimeout(() => process.exit(0), 300) }
-process.on('SIGINT', shutdown)
-process.on('SIGTERM', shutdown)
+// modules (created in "wiring" below)
+let memory, protection, helpers, reflexes, idle, skills
+// getters stay live (Object.assign would copy their value once)
+const ctx = { get bot () { return bot }, get config () { return config } }
 
-// ================================================================ build protection (rule: never break player builds)
-const ARTIFICIAL = /planks|_slab$|_stairs$|_fence|_wall$|_door$|trapdoor|glass|wool|carpet|bricks|brick_|concrete|terracotta|torch|lantern|chest|barrel|furnace|smoker|crafting_table|_bed$|ladder|_sign$|_hanging_sign|banner|bookshelf|lectern|anvil|hopper|dispenser|dropper|piston|observer|redstone|repeater|comparator|lever|_button$|pressure_plate|rail$|smooth_|polished_|chiseled_|cut_|stripped_|quartz|_block$|bell$|campfire|composter|cauldron|loom|cartography|fletching|smithing|stonecutter|grindstone|enchanting|brewing|beacon|flower_pot|candle|scaffolding|^target$|^tnt$|^cobblestone$|^sponge$|^jukebox$|note_block|^bed$|shulker_box|ender_chest|respawn_anchor|lodestone|crafter|decorated_pot|chain$|iron_bars|^glowstone$|sea_lantern|^bricks$|daylight_detector/
-const NATURAL = /^(grass_block|snow_block|brown_mushroom_block|red_mushroom_block|mushroom_stem|magma_block|moss_block|packed_ice|blue_ice|dripstone_block|amethyst_block|budding_amethyst|bone_block|slime_block|honey_block|sculk|sculk_catalyst|nether_wart_block|warped_wart_block|dried_kelp_block|terracotta|(white|orange|yellow|red|brown|light_gray)_terracotta|raw_\w+_block|mud|packed_mud|calcite|tuff|basalt|polished_basalt|smooth_basalt|quartz_ore|nether_quartz_ore)$/
-function isArtificial (b) {
-  if (!b || b.boundingBox === 'empty' && !/torch|rail|button|lever|pressure_plate|sign|carpet|redstone|flower_pot|candle/.test(b.name)) return false
-  if (/_log$|_wood$|_stem$|_hyphae$/.test(b.name) && !/^stripped_/.test(b.name)) {
-    const axis = b.getProperties && b.getProperties().axis
-    return axis === 'x' || axis === 'z' // sideways logs are almost always built
-  }
-  return ARTIFICIAL.test(b.name) && !NATURAL.test(b.name)
-}
-// Returns a reason string if digging/placing at p would touch or come near a player build, else null.
-function isProtected (p, margin = config.protection.margin, zoneMargin = Math.max(margin, config.protection.zoneMargin ?? margin)) {
-  p = new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))
-  const z = memory.zoneAt(p, margin === 0 ? 0 : zoneMargin)
-  if (z) return `near ${z.name}`
-  for (let dx = -margin; dx <= margin; dx++) {
-    for (let dy = -margin; dy <= margin; dy++) {
-      for (let dz = -margin; dz <= margin; dz++) {
-        const q = p.offset(dx, dy, dz)
-        if (memory.playerBlocks.has(`${q.x},${q.y},${q.z}`)) return `near a player-placed block at ${q.x},${q.y},${q.z}`
-        const b = bot.blockAt(q)
-        if (isArtificial(b)) return `near ${b.name} at ${q.x},${q.y},${q.z}`
-      }
-    }
-  }
-  return null
-}
-const protectCache = new Map()
-setInterval(() => protectCache.clear(), 10000)
-function protectedCached (p) { // breaking: full margins
-  const k = `b${p.x},${p.y},${p.z}`
-  if (!protectCache.has(k)) protectCache.set(k, isProtected(p))
-  return protectCache.get(k)
-}
-function placeBlockedCached (p) { // placing step blocks: only not inside a build or touching it
-  const k = `p${p.x},${p.y},${p.z}`
-  if (!protectCache.has(k)) protectCache.set(k, isProtected(p, 1, 0))
-  return protectCache.get(k)
-}
-let botPlacingUntil = 0
-function onBlockUpdate (oldB, newB) { // remember blocks that players place
-  if (!newB || !oldB || oldB.type === newB.type || Date.now() < botPlacingUntil) return
-  if (newB.boundingBox === 'empty' || /water|lava|fire|snow|vine|leaves|sand$|gravel|powder|bubble/.test(newB.name)) return
-  if (oldB.boundingBox !== 'empty' && !/water|lava/.test(oldB.name)) return
-  const p = newB.position
-  const c = p.offset(0.5, 0.5, 0.5)
-  const others = Object.values(bot.players).filter(pl => pl.entity && pl.username !== bot.username).map(pl => pl.entity.position.distanceTo(c))
-  if (!others.length || Math.min(...others) >= 7) return
-  if (bot.entity && bot.entity.position.distanceTo(c) <= Math.min(...others)) return // the bot is closer: its own step block
-  memory.playerBlocks.add(`${p.x},${p.y},${p.z}`)
-  protectCache.clear()
-  memory.save()
-}
-
-// ================================================================ movement profiles
+// ================================================================ movement profiles (Mineflayer pathfinder)
 // default: never break or place blocks while walking (no tunnelling through houses, no pillars).
 // mining: may dig and scaffold, but never at or near protected blocks.
 function makeMoves ({ dig = false, scaffold = false } = {}) {
+  const s = opt('movement')
   const m = new Movements(bot)
-  m.allowSprinting = true
-  m.allowParkour = true
+  m.allowSprinting = s.sprint
+  m.allowParkour = s.parkour
   m.canOpenDoors = false // pathfinder's own door logic is unreliable; skills.passDoor handles doors
   m.canDig = dig
   if (!scaffold) { m.scafoldingBlocks = []; m.allow1by1towers = false }
-  m.exclusionAreasBreak = [b => protectedCached(b.position) ? 1000 : 0]
-  m.exclusionAreasPlace = [b => placeBlockedCached(b.position) ? 1000 : 0]
+  m.exclusionAreasBreak = [b => protection.protectedCached(b.position) ? 1000 : 0]
+  m.exclusionAreasPlace = [b => protection.placeBlockedCached(b.position) ? 1000 : 0]
   return m
 }
 let movesOpts = {}
 function setMoves (opts = {}) { movesOpts = opts; bot.pathfinder.setMovements(makeMoves(opts)) }
 
-// ================================================================ bot lifecycle
+// ================================================================ connection
 let bot = null
 let spawned = false
 let timers = []
@@ -183,10 +118,10 @@ function start () {
   bot.once('spawn', onFirstSpawn)
   bot.on('chat', (u, m) => onChat(u, m, false))
   bot.on('whisper', (u, m) => onChat(u, m, true))
-  bot.on('entityHurt', onHurt)
-  bot.on('blockUpdate', onBlockUpdate)
-  bot.on('playerCollect', collector => { if (collector === bot.entity) scheduleArmor() })
-  bot.on('death', () => { log('death', `died at ${pos()}`, true); stopAll('died') })
+  bot.on('entityHurt', e => reflexes.onHurt(e))
+  bot.on('blockUpdate', (a, b) => protection.onBlockUpdate(a, b))
+  bot.on('playerCollect', collector => { if (collector === bot.entity) reflexes.scheduleArmor() })
+  bot.on('death', () => { log('death', `died at ${helpers.pos()}`, true); stopAll('died') })
   bot.on('kicked', r => {
     if (!config.reconnect.onKick) noReconnect = true
     log('kicked', typeof r === 'string' ? r : JSON.stringify(r), true)
@@ -207,25 +142,20 @@ function start () {
 function onFirstSpawn () {
   spawned = true; reconnectDelay = 5000; reconnectAttempts = 0
   setMoves()
-  bot.pathfinder.thinkTimeout = 5000
+  bot.pathfinder.thinkTimeout = opt('movement').thinkTimeoutMs
   lastCommandAt = Date.now()
-  timers.push(setInterval(() => safe(dangerTick), 250))
-  timers.push(setInterval(() => safe(idleTick), 500))
-  timers.push(setInterval(() => safe(rememberPlayers), 10000))
+  timers.push(setInterval(() => safe(reflexes.dangerTick), 250))
+  timers.push(setInterval(() => safe(idle.tick), 500))
+  timers.push(setInterval(() => safe(() => memory.rememberPlayers(bot)), 10000))
   timers.push(setInterval(pumpChat, config.chat.minIntervalMs))
-  setTimeout(scheduleArmor, 2000)
-  log('spawn', `joined ${serverName} as ${bot.username} (MC ${bot.version}) at ${pos()}`, true)
+  setTimeout(reflexes.scheduleArmor, 2000)
+  log('spawn', `joined ${serverName} as ${bot.username} (MC ${bot.version}) at ${helpers.pos()}`, true)
 }
 const safe = fn => { try { const p = fn(); if (p && p.catch) p.catch(e => log('error', e.message)) } catch (e) { log('error', e.message) } }
 
-function rememberPlayers () {
-  for (const p of Object.values(bot.players)) {
-    if (!p.entity || p.username === bot.username) continue
-    const e = p.entity.position
-    memory.players[p.username] = { pos: [Math.floor(e.x), Math.floor(e.y), Math.floor(e.z)], seen: new Date().toISOString() }
-  }
-  memory.save()
-}
+function shutdown () { try { memory.flush() } catch {} try { bot && bot.quit() } catch {} setTimeout(() => process.exit(0), 300) }
+process.on('SIGINT', shutdown)
+process.on('SIGTERM', shutdown)
 
 // ================================================================ chat out: short, rate-limited, no repeats
 const chatQueue = []
@@ -243,30 +173,19 @@ function template (key, vars = {}) {
   return t.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '')
 }
 
-// ================================================================ chat in
-let awaitConfirm = null // { player, until }
-const HARM_VERB = /\b(kill|murder|attack|hurt|harm|hit|punch|shoot|slay|burn|trap|grief|damage|fight|stab|drown|explode|blow\s+up|knock\s*back)\b\s+(?:the\s+|a\s+|an\s+|that\s+|this\s+)?([\w.]+)/i
-const PEOPLE = new Set(['me', 'him', 'her', 'them', 'us', 'player', 'players', 'everyone', 'everybody', 'people', 'someone', 'somebody', 'anyone', 'all', 'human', 'humans'])
-function isHarmRequest (text) {
-  const m = text.match(HARM_VERB)
-  if (!m) return false
-  const target = m[2].toLowerCase()
-  if (PEOPLE.has(target)) return true
-  return Object.keys(bot.players).some(n => n.toLowerCase() === target && n !== bot.username)
-}
-
-// ---- orders: who the bot is working for right now (one player at a time)
+// ================================================================ orders: one player at a time
 // An order starts when an @claude instruction is accepted and lasts while a task runs or is paused by a
 // reflex, while the bot waits for that player's answer, and for orders.graceSec after the last activity
 // (Claude thinking between commands). `free`, @cancel, !stop and stop end it at once.
 let order = null // { player, text, at, last }
 let awaitReply = null // { player, until }  the bot asked this player something (need / confirm ...)
-const ORD = () => config.orders || {}
+let awaitConfirm = null // { player, until, fromFilter, text, playbooks, whisper }  a yes/no question is open
 function touchOrder () { if (order) order.last = Date.now() }
 function endOrder (why) {
   if (order) log('order', `${order.player}'s order ended: ${why}`)
   order = null; awaitReply = null; awaitConfirm = null
 }
+const replyUntil = () => Date.now() + (ORD().replyWindowSec ?? 300) * 1000
 const waitingFor = p => (awaitReply && awaitReply.player === p && Date.now() < awaitReply.until) ||
   (awaitConfirm && awaitConfirm.player === p && Date.now() < awaitConfirm.until)
 function orderBusy () {
@@ -276,51 +195,63 @@ function orderBusy () {
   endOrder('finished'); return false
 }
 
-const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+// hand an order to Claude (wait.js); playbooks = optimization/ files that match it
+function queueInstruction (username, text, { whisper = false, answering = false, playbooks = [] } = {}) {
+  const tags = `${whisper ? ' (whisper)' : ''}`
+  log('instruction', `${username}${tags}: ${text}${answering ? ' (answer)' : ''}${playbooks.length ? ` [playbooks: ${playbooks.join(', ')}]` : ''}`, true)
+  if (config.chat.autoAck) say(MSG().ok)
+}
+
+// ================================================================ chat in (classified by filter.js)
 function onChat (username, message, whisper) {
   if (!bot || username === bot.username) return
   const msg = String(message).trim()
-  const lower = msg.toLowerCase()
   log('chat', `${username}${whisper ? ' (whisper)' : ''}: ${msg}`)
   if (config.owners.length && !config.owners.includes(username)) return
-  if (lower === '!stop') return playerStop(username, '!stop')
+  const players = Object.keys(bot.players).filter(n => n !== bot.username)
+  const r = filter.classify(msg, { prefix: config.prefix, players })
+  if (r.kind === 'stop' && r.how === '!stop') return playerStop(username, '!stop')
 
   // a bare yes/no right after the bot asked this player for confirmation
   if (awaitConfirm && awaitConfirm.player === username && Date.now() < awaitConfirm.until) {
-    const yes = /^(yes|y|yeah|yep|sure|ok|okay|continue|go|do it)[.!]*$/i.test(msg)
-    const no = /^(no|n|nope|cancel|stop|don'?t)[.!]*$/i.test(msg)
-    if (yes || no) {
-      awaitConfirm = null; awaitReply = null
-      log('instruction', `${username}: CONFIRM ${yes ? 'yes' : 'no'}`, true)
-      if (no) endOrder('declined'); else touchOrder()
-      return
-    }
+    const a = filter.answer(msg)
+    if (a) return onConfirmAnswer(username, a)
   }
 
-  // @cancel (also "@cancle", "@claude cancel"): drop the current order so another one can be given
-  if (/^@(cancel|cancle)\b/i.test(msg)) return playerCancel(username)
-
-  // Only messages that START with the prefix (default "@claude") are orders. No bare "claude ...",
-  // no bot name, no plain whispers: anything else is ordinary chat and is ignored.
-  const m = msg.match(new RegExp(`^${esc(config.prefix)}(?![\\w])[\\s,:]*`, 'i'))
-  if (!m) return
-  const text = msg.slice(m[0].length).trim()
-  if (!text) return
-  if (/^(cancel|cancle)\b/i.test(text)) return playerCancel(username)
-  if (/^(stop|stay|stop following( me)?)[.!]*$/i.test(text)) return playerStop(username, `${config.prefix} ${text}`)
-
-  if (isHarmRequest(text)) { say(MSG().harm); log('denied', `${username}: ${text}`); return } // rule 3, no tokens spent
+  if (r.kind === 'ignore') return
+  if (r.kind === 'cancel') return playerCancel(username)
+  if (r.kind === 'stop') return playerStop(username, r.how)
+  if (r.kind === 'reject') { say(template(r.reply)); log('denied', `${username}: ${r.text} (${r.reason})`); return } // no tokens spent
 
   // busy with someone's order: answer locally (no tokens), unless this player is answering the bot's question
-  const answering = order && order.player === username && waitingFor(username)
+  const answering = !!(order && order.player === username && waitingFor(username))
   if (orderBusy() && !answering) {
     say(template('busy', { player: order.player }) || `Currently I'm working with ${order.player}'s task, sorry.`)
-    log('busy', `${username}: ${text} (working on ${order.player}'s order: ${order.text})`)
+    log('busy', `${username}: ${r.text} (working on ${order.player}'s order: ${order.text})`)
     return
   }
-  if (answering) { awaitReply = null; touchOrder() } else order = { player: username, text, at: Date.now(), last: Date.now() }
-  log('instruction', `${username}${whisper ? ' (whisper)' : ''}: ${text}${answering ? ' (answer)' : ''}`, true)
-  if (config.chat.autoAck) say(MSG().ok)
+  if (answering) { awaitReply = null; touchOrder(); return queueInstruction(username, r.text, { whisper, answering, playbooks: r.playbooks }) }
+
+  order = { player: username, text: r.text, at: Date.now(), last: Date.now() }
+  if (r.kind === 'confirm') { // rule 6: ask first, wake Claude only on "yes"
+    awaitConfirm = { player: username, until: Date.now() + config.chat.confirmWindowSec * 1000, fromFilter: true, text: r.text, playbooks: r.playbooks, whisper }
+    awaitReply = { player: username, until: awaitConfirm.until }
+    say(MSG().confirm)
+    log('confirm', `${username}: ${r.text} (${r.reason}); asked for confirmation`)
+    return
+  }
+  queueInstruction(username, r.text, { whisper, playbooks: r.playbooks })
+}
+function onConfirmAnswer (username, a) {
+  const c = awaitConfirm
+  awaitConfirm = null; awaitReply = null
+  if (c.fromFilter) { // the bot asked on its own: "no" never reaches Claude
+    if (a === 'no') { log('confirm', `${username} declined: ${c.text}`); return endOrder('declined') }
+    touchOrder()
+    return queueInstruction(username, `${c.text} (confirmed)`, { whisper: c.whisper, playbooks: c.playbooks })
+  }
+  log('instruction', `${username}: CONFIRM ${a}`, true) // Claude asked (protected / confirm)
+  if (a === 'no') endOrder('declined'); else touchOrder()
 }
 function playerStop (username, how) {
   stopAll(`${how} from ${username}`, true)
@@ -339,9 +270,11 @@ function playerCancel (username) {
   log('cancel', `${username} cancelled ${whose}. Do not continue it.`, true)
 }
 
-// ================================================================ tasks (Claude's commands)
-let task = null
-let suspended = null
+// ================================================================ task runner
+let task = null // { name, fn, args, token }
+let suspended = null // a task paused by a reflex
+let reflex = null // { name, id, ... }
+let reflexSeq = 0
 let lastCommandAt = Date.now()
 
 function check (token) { if (token.cancelled) throw new Error(`cancelled (${token.reason})`) }
@@ -358,7 +291,7 @@ function cancelTask (reason) {
 }
 // pauseIdle: a player said stop, so stay put (no idle following) until the next order.
 function stopAll (reason, pauseIdle = false) {
-  if (pauseIdle) idlePaused = true
+  if (pauseIdle) idle.pause()
   cancelTask(reason)
   dropSuspended(reason); reflex = null
   stopMotion(); setMoves()
@@ -385,7 +318,7 @@ async function runTask (name, fn, args) {
   const token = { cancelled: false, reason: '' }
   task = { name, fn, args, token }
   touchOrder()
-  lastCommandAt = Date.now(); idleActive = false; idlePaused = false // a new order ends a stop-pause
+  lastCommandAt = Date.now(); idle.onOrder() // a new order ends a stop-pause
   try {
     return await fn(args, token)
   } catch (e) {
@@ -393,17 +326,14 @@ async function runTask (name, fn, args) {
     throw e
   } finally {
     if (isCurrent(token)) task = null
-    // Only reset movements if nothing else has taken over. Before, a cancelled task finishing late
-    // reset the movements of the task that had replaced it (the resumed `mine` lost dig/scaffold).
+    // Only reset movements if nothing else has taken over (a cancelled task finishing late must not
+    // reset the movements of the task that replaced it).
     if (!task && !reflex) setMoves()
     touchOrder()
     lastCommandAt = Date.now()
   }
 }
-
-// ================================================================ reflexes (the only self-started actions)
-let reflex = null
-let reflexSeq = 0
+// reflexes (lib/reflexes.js) pause the current task and resume it when they end
 function beginReflex (name, text) {
   if (task) {
     if (!suspended) suspended = makeSuspension(task)
@@ -428,270 +358,35 @@ function endReflex (why) {
     runTask(s.name, s.fn, s.args).then(s.resolve, s.reject) // reported by the /cmd call that started it
   }
 }
-const active = id => reflex && reflex.id === id
-function isHostile (e) { return e.type === 'hostile' || e.kind === 'Hostile mobs' }
-const RANGED = /skeleton|stray|bogged|pillager|blaze|ghast|witch|drowned|breeze/
-function label (e) { return e.username || e.name || 'entity' }
-function dist (e) { return e.position.distanceTo(bot.entity.position) }
 
-// Can the bot clearly see this entity? (in range and no solid block between its eyes and the target)
-function canSee (e, range) {
-  if (!e || !e.position || dist(e) > range) return false
-  const eye = bot.entity.position.offset(0, bot.entity.eyeHeight || 1.62, 0)
-  const target = e.position.offset(0, (e.height || 1) * 0.6, 0)
-  const d = eye.distanceTo(target)
-  const hit = bot.world.raycast(eye, target.minus(eye).normalize(), d, b => b.boundingBox === 'block')
-  return !hit || hit.position.offset(0.5, 0.5, 0.5).distanceTo(eye) >= d - 0.7
-}
-// A player got hurt: if a hostile mob is next to them and the bot can clearly see it, fight it. No retreat.
-function onPlayerHurt (player) {
-  if (!R().helpPlayers || player.username === bot.username) return
-  if (reflex && (reflex.name === 'escape' || (reflex.name === 'defend' && reflex.guarding))) return
-  let mob = null
-  for (const e of Object.values(bot.entities)) {
-    if (!e.position || !isHostile(e)) continue
-    const d = e.position.distanceTo(player.position)
-    if (d < (RANGED.test(e.name) ? 20 : 5) && (!mob || d < mob.position.distanceTo(player.position))) mob = e
-  }
-  if (!mob || !canSee(mob, R().helpRange)) return
-  defend(mob, player.username)
-}
-
-function onHurt (entity) {
-  if (!spawned || !bot.entity) return
-  if (entity.type === 'player' && entity.id !== bot.entity.id) return onPlayerHurt(entity)
-  if (entity.id !== bot.entity.id) return
-  if (reflex && ['escape', 'retreat'].includes(reflex.name)) return
-  if (reflex && reflex.guarding) return // defending a player: keep fighting whatever it costs
-  // Players hitting the bot are ignored. Only hostile mobs trigger a reaction.
-  let mob = null
-  for (const e of Object.values(bot.entities)) {
-    if (e === bot.entity || !e.position || !isHostile(e)) continue
-    const d = dist(e)
-    if (d < (RANGED.test(e.name) ? 20 : 6) && (!mob || d < dist(mob))) mob = e
-  }
-  if (!mob || R().onMobAttack !== 'fight') return
-  if (bot.health <= R().retreatHealthBelow && retreatToPlayer(mob)) return
-  defend(mob)
-}
-function nearestPlayer (range) {
-  return bot.nearestEntity(e => e.type === 'player' && e.username !== bot.username && dist(e) <= range)
-}
-// guarding = name of the player being defended: then it never retreats.
-async function defend (target, guarding = null) {
-  if (reflex && reflex.name === 'defend' && reflex.target === target.id) return
-  const id = beginReflex('defend', guarding ? `defending ${guarding} from ${label(target)}` : `fighting ${label(target)}`)
-  reflex.target = target.id
-  reflex.guarding = guarding
-  await equipWeapon()
-  bot.pathfinder.setGoal(new goals.GoalFollow(target, 2), true)
-  const started = Date.now()
-  while (active(id)) {
-    const e = bot.entities[target.id]
-    if (!e || !e.isValid) return endReflex(`${label(target)} gone`)
-    if (dist(e) > (guarding ? 24 : 16) || Date.now() - started > (guarding ? 60000 : 30000)) return endReflex('target out of range')
-    if (!guarding && bot.health <= R().retreatHealthBelow && retreatToPlayer(e)) return
-    if (dist(e) < 3.5) { await bot.lookAt(e.position.offset(0, e.height * 0.8, 0), true); bot.attack(e) }
-    await sleep(600)
-  }
-}
-// Low health: run to the nearest player instead of running away. Returns false if nobody is in range.
-function retreatToPlayer (mob) {
-  const p = nearestPlayer(R().retreatPlayerRange)
-  if (!p) return false
-  const id = beginReflex('retreat', `low health (${Math.round(bot.health)}), going to ${p.username}`)
-  bot.pathfinder.setGoal(new goals.GoalFollow(p, 2), true)
-  const started = Date.now()
-  ;(async () => {
-    while (active(id)) {
-      const pl = bot.entities[p.id]
-      if (!pl) return endReflex(`${p.username} out of sight`)
-      if (dist(pl) < 3.5 || Date.now() - started > 20000) return endReflex(`with ${p.username}`)
-      await sleep(400)
-    }
-  })().catch(e => log('error', e.message))
-  return true
-}
-const hazardAt = p => { const b = bot.blockAt(p); return !!b && /lava|fire/.test(b.name) }
-function inHazard () { return bot.entity.isInLava || hazardAt(bot.entity.position) }
-function findSafeSpot (radius) {
-  const spots = bot.findBlocks({ matching: b => b.boundingBox === 'block' && !/magma|cactus|lava|fire/.test(b.name), useExtraInfo: true, maxDistance: radius, count: 200 })
-  return spots
-    .filter(p => [1, 2].every(dy => { const b = bot.blockAt(p.offset(0, dy, 0)); return b && b.boundingBox === 'empty' && !/lava|fire/.test(b.name) }))
-    .sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position))[0]
-}
-async function escapeHazard () {
-  const id = beginReflex('escape', 'in lava/fire, getting out')
-  const spot = findSafeSpot(8)
-  const started = Date.now()
-  while (active(id)) {
-    const elapsed = Date.now() - started
-    if (!inHazard() && elapsed > 400) { bot.clearControlStates(); return endReflex('safe') }
-    if (elapsed > 10000) { bot.clearControlStates(); return endReflex('no way out found') }
-    if (spot) await bot.lookAt(spot.offset(0.5, 1.6, 0.5), true)
-    for (const c of ['forward', 'jump', 'sprint']) bot.setControlState(c, true)
-    await sleep(150)
-  }
-}
-const BAD_FOOD = new Set(['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'suspicious_stew', 'chorus_fruit'])
-let eating = false
-let lastFoodAsk = 0
-async function maybeEat () {
-  if (eating || (reflex && reflex.name !== 'surface')) return
-  if (!(bot.food <= R().eatWhenFoodBelow || (bot.health < 14 && bot.food < 20))) return
-  const foods = bot.registry.foodsByName
-  const food = bot.inventory.items().filter(i => foods[i.name] && !BAD_FOOD.has(i.name)).sort((a, b) => foods[b.name].foodPoints - foods[a.name].foodPoints)[0]
-  if (!food) {
-    // really hungry and nothing to eat: ask the players (no Claude needed), at most every askFoodEverySec
-    if (bot.food < R().askFoodBelow && Date.now() - lastFoodAsk > R().askFoodEverySec * 1000) {
-      lastFoodAsk = Date.now()
-      say(MSG().askFood)
-      log('hunger', `food ${bot.food}, no food: asked players`)
-    }
-    return
-  }
-  lastFoodAsk = 0
-  eating = true
-  const held = bot.heldItem && bot.heldItem.name
-  try { await bot.equip(food, 'hand'); await bot.consume(); log('eat', `ate ${food.name}`) } catch (e) { log('eat', `could not eat: ${e.message}`) } finally {
-    eating = false
-    const back = held && bot.inventory.items().find(i => i.name === held)
-    if (back) bot.equip(back, 'hand').catch(() => {})
-  }
-}
-async function dangerTick () {
-  if (!spawned || !bot.entity) return
-  if (inHazard()) { if (!reflex || reflex.name !== 'escape') escapeHazard().catch(e => log('error', e.message)); return }
-  const air = bot.oxygenLevel
-  if (bot.entity.isInWater && air !== undefined && air < 8 && !reflex) { beginReflex('surface', `low air (${air})`); bot.setControlState('jump', true) }
-  if (reflex && reflex.name === 'surface' && (air >= 18 || !bot.entity.isInWater)) endReflex('breathing')
-  await maybeEat()
-}
-
-// ================================================================ armor (equip the best armor it carries)
-const ARMOR_TIERS = ['netherite', 'diamond', 'iron', 'chainmail', 'turtle', 'golden', 'leather']
-const ARMOR_SLOTS = { head: [5, /_helmet$|turtle_helmet/], torso: [6, /_chestplate$/], legs: [7, /_leggings$/], feet: [8, /_boots$/] }
-let armorTimer = null
-function scheduleArmor () { if (!config.autoArmor) return; clearTimeout(armorTimer); armorTimer = setTimeout(() => safe(equipBestArmor), 800) }
-async function equipBestArmor () {
-  if (!spawned || reflex || task) return
-  const tier = n => { const i = ARMOR_TIERS.findIndex(t => n.startsWith(t)); return i < 0 ? 99 : i }
-  for (const [dest, [slot, re]] of Object.entries(ARMOR_SLOTS)) {
-    const worn = bot.inventory.slots[slot]
-    const best = bot.inventory.items().filter(i => re.test(i.name)).sort((a, b) => tier(a.name) - tier(b.name))[0]
-    if (best && (!worn || tier(best.name) < tier(worn.name))) { await bot.equip(best, dest); log('armor', `wearing ${best.name}`) }
-  }
-}
-
-// ================================================================ idle (idle.json)
-let idleCfg = loadJson(IDLE_FILE, null)
-let idleEnabled = true
-let idlePaused = false
-let idleActive = false
-let idleBusy = false
-let idleFollowing = null
-let patrolIndex = 0
-fs.watchFile(IDLE_FILE, { interval: 2000 }, () => { idleCfg = loadJson(IDLE_FILE, idleCfg); patrolIndex = 0; idleFollowing = null; log('idle', 'idle.json reloaded') })
-async function idleTick () {
-  if (!spawned || !idleEnabled || idlePaused || !idleCfg || task || reflex || eating) { idleActive = false; idleFollowing = null; return }
-  if (Date.now() - lastCommandAt < (idleCfg.startAfterSeconds || 30) * 1000) return
-  if (!idleActive) { idleActive = true; log('idle', 'idle actions started') }
-  if (idleBusy) return
-  idleBusy = true
-  try {
-    let moved = false
-    for (const a of idleCfg.actions || []) {
-      if (a.type === 'followNearestPlayer' && !moved) {
-        moved = true
-        const p = nearestPlayer(a.range || 48)
-        if (!p) { idleFollowing = null; continue }
-        if (idleFollowing !== p.id) { idleFollowing = p.id; bot.pathfinder.setGoal(new goals.GoalFollow(p, a.distance || 3), true) }
-      } else if (a.type === 'lookAtNearestPlayer' && !bot.pathfinder.isMoving()) {
-        const p = nearestPlayer(a.range || 16)
-        if (p) await bot.lookAt(p.position.offset(0, p.height, 0))
-      } else if (a.type === 'stayNear' && !moved) {
-        moved = true
-        const p = bot.players[a.player] && bot.players[a.player].entity
-        if (p && dist(p) > (a.distance || 5) && !bot.pathfinder.isMoving()) bot.pathfinder.setGoal(new goals.GoalNear(p.position.x, p.position.y, p.position.z, Math.max(1, (a.distance || 5) - 2)))
-      } else if (a.type === 'patrol' && !moved && Array.isArray(a.points) && a.points.length) {
-        moved = true
-        if (!bot.pathfinder.isMoving()) {
-          const [x, y, z] = a.points[patrolIndex % a.points.length]
-          if (bot.entity.position.distanceTo(new Vec3(x, y, z)) < 2) patrolIndex++
-          const [nx, ny, nz] = a.points[patrolIndex % a.points.length]
-          bot.pathfinder.setGoal(new goals.GoalNear(nx, ny, nz, 1))
-        }
-      } else if (a.type === 'standStill') moved = true
-    }
-  } finally { idleBusy = false }
-}
-
-// ================================================================ shared helpers (also used by skills)
-const pos = () => { const p = bot.entity.position; return `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}` }
-const DIRS = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }
-function facing () {
-  const dx = -Math.sin(bot.entity.yaw); const dz = -Math.cos(bot.entity.yaw)
-  return Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'east' : 'west') : (dz > 0 ? 'south' : 'north')
-}
-function countItem (name) { return bot.inventory.items().filter(i => i.name === name).reduce((n, i) => n + i.count, 0) }
-function invText () {
-  const totals = {}
-  for (const i of bot.inventory.items()) totals[i.name] = (totals[i.name] || 0) + i.count
-  return 'inv: ' + (Object.entries(totals).map(([n, c]) => `${c} ${n}`).join(', ') || 'empty')
-}
-function nearbyText (radius = 16) {
-  const list = Object.values(bot.entities).filter(e => e !== bot.entity && e.position && dist(e) <= radius)
-    .sort((a, b) => dist(a) - dist(b)).slice(0, 15).map(e => `${label(e)}${isHostile(e) ? '(hostile)' : ''} ${dist(e).toFixed(0)}m`)
-  return 'nearby: ' + (list.join(', ') || 'nothing')
-}
-function stateText () {
-  const dim = String(bot.game.dimension || '').replace('minecraft:', '')
-  const zone = memory.zoneAt(bot.entity.position.floored())
-  const worn = [5, 6, 7, 8].map(s => bot.inventory.slots[s]).filter(Boolean).map(i => i.name.split('_')[0])
-  return [
-    `pos ${pos()} ${dim} facing ${facing()}${zone ? ` in "${zone.name}"` : ''} | hp ${bot.health === undefined ? '?' : Math.round(bot.health)} food ${bot.food ?? '?'} | time ${bot.time.timeOfDay}`,
-    `hand: ${bot.heldItem ? bot.heldItem.name : 'empty'} | armor: ${worn.join(',') || 'none'} | task: ${task ? task.name : suspended ? suspended.name + ' (paused by reflex)' : 'none'} | reflex: ${reflex ? reflex.name : 'none'} | idle: ${idleActive ? 'running' : !idleEnabled ? 'off' : idlePaused ? 'paused (stopped by player)' : 'waiting'}`,
-    `order: ${order ? `${order.player}: ${order.text}` : 'none'}`,
-    nearbyText(24),
-    invText()
-  ].join('\n')
-}
-function playerEntity (name) {
-  const p = bot.players[name]
-  if (!p || !p.entity) throw new Error(`player ${name} is not in view`)
-  return p.entity
-}
-function blockId (name) { const b = bot.registry.blocksByName[name]; if (!b) throw new Error(`unknown block ${name}`); return b.id }
-function invItem (name) { const it = bot.inventory.items().find(i => i.name === name); if (!it) throw new Error(`no ${name} in inventory`); return it }
-async function equipWeapon () {
-  const tiers = ['netherite', 'diamond', 'iron', 'stone', 'golden', 'wooden']
-  const score = i => { const t = tiers.findIndex(m => i.name.startsWith(m)); return (t < 0 ? 9 : t) * 2 + (i.name.endsWith('_sword') ? 0 : 1) }
-  const w = bot.inventory.items().filter(i => /_sword$|_axe$/.test(i.name)).sort((a, b) => score(a) - score(b))[0]
-  if (w) await bot.equip(w, 'hand').catch(() => {})
-}
-
-// ================================================================ skills (hot-reloadable)
-const ctx = {
-  get bot () { return bot },
-  goals, Vec3, sleep, log, memory, DIRS,
-  get config () { return config },
-  isProtected, isArtificial, check, say, template, stopMotion, stopAll,
+// ================================================================ wiring: the shared context the modules see
+Object.assign(ctx, {
+  goals, Vec3, sleep, log, optimization, opt,
+  spawned: () => spawned,
+  task: () => task,
+  reflex: () => reflex,
+  lastCommandAt: () => lastCommandAt,
+  taskText: () => task ? task.name : suspended ? `${suspended.name} (paused by reflex)` : 'none',
+  idleStatus: () => idle.status(),
+  beginReflex, endReflex, check, say, template, stopMotion, stopAll,
   // with a token, only the task that owns it may change movements (a cancelled task can't clobber a newer one)
   setMoves: (opts = {}, token) => { if (token && !isCurrent(token)) return; setMoves(opts) },
   getMoves: () => movesOpts,
   orderText: () => order ? `${order.player}: ${order.text}` : 'none',
   orderPlayer: () => order && order.player,
   endOrder,
-  setAwaitReply: player => { awaitReply = { player, until: Date.now() + (ORD().replyWindowSec ?? 300) * 1000 } },
-  isEating: () => eating,
-  markPlacing: (ms = 2000) => { botPlacingUntil = Date.now() + ms },
-  touch: () => { lastCommandAt = Date.now() },
+  setAwaitReply: player => { awaitReply = { player, until: replyUntil() } },
   setAwaitConfirm: player => { awaitConfirm = { player, until: Date.now() + config.chat.confirmWindowSec * 1000 } },
-  setIdle: on => { idleEnabled = on; idlePaused = false; lastCommandAt = Date.now(); if (!on) stopMotion(); return idleEnabled },
-  pos, facing, countItem, invText, nearbyText, stateText, playerEntity, blockId, invItem, equipWeapon, label, dist, isHostile, nearestPlayer,
+  touch: () => { lastCommandAt = Date.now() },
+  setIdle: on => { idle.setEnabled(on); lastCommandAt = Date.now(); if (!on) stopMotion(); return on },
   events: n => recent.slice(-n).map(fmt).join('\n') || 'no events'
-}
-let skills = null
+})
+ctx.memory = memory = require('./lib/memory')(path.join(CACHE_DIR, 'memory.json'))
+Object.assign(ctx, helpers = require('./lib/helpers')(ctx))
+Object.assign(ctx, protection = require('./lib/protection')(ctx))
+Object.assign(ctx, reflexes = require('./lib/reflexes')(ctx))
+idle = require('./lib/idle')(ctx)
+
 function loadSkills () {
   const file = require.resolve('./lib/skills')
   delete require.cache[file]
@@ -700,13 +395,27 @@ function loadSkills () {
 }
 loadSkills()
 
+// playbooks reload by themselves when edited
+function onPlaybookChange (name, err) {
+  if (err) return log('error', `optimization/${name}.js not reloaded: ${err.message}`)
+  protection.clearProtectCache()
+  if (name === 'idle') idle.reset()
+  if (name === 'movement' && spawned) { setMoves(movesOpts); bot.pathfinder.thinkTimeout = opt('movement').thinkTimeoutMs }
+  log('optimization', `${name}.js reloaded`)
+}
+optimization.watch(onPlaybookChange)
+
 // ================================================================ command dispatch
 const CORE = {
   events: ({ n = 30 }) => ctx.events(n),
   reload: () => {
-    config = loadJson(CONFIG_FILE, config)
-    protectCache.clear()
-    return `config reloaded; ${loadSkills()}`
+    config = loadJson(METADATA_FILE, config)
+    delete require.cache[require.resolve('./filter')]
+    filter = require('./filter')
+    const books = optimization.reload()
+    protection.clearProtectCache()
+    idle.reset()
+    return `metadata, filter and ${books.length} playbooks reloaded; ${loadSkills()}`
   },
   quit: () => { noReconnect = true; stopAll('quit'); if (bot) bot.quit('bye'); return 'disconnected (process keeps running; use connect)' },
   connect: () => { if (spawned) return 'already connected'; reconnectAttempts = 0; start(); return 'connecting' },
@@ -725,7 +434,7 @@ async function handleCommand ({ cmd, args = {}, wait }) {
   let replied = false
   const cancelled = e => /^cancelled \(/.test(e.message) // replaced by a newer command, stop, @cancel: not a failure
   const p = runTask(cmd, fn, args).then(
-    r => { if (replied) log('task', `${cmd} done: ${r}`, true); return r }, // background task finished: wake Claude for the next step
+    r => { if (replied) log('task', `${cmd} done: ${r}`, true); return r }, // background task finished: wake Claude
     e => {
       if (replied) log('task', `${cmd} ${cancelled(e) ? 'ended' : 'failed'}: ${e.message}`, !cancelled(e))
       throw e

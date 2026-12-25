@@ -1,11 +1,32 @@
 'use strict'
 // Digging, mining and bringing blocks (also used for wood).
-// What each command does for Claude: guide.md. Tuning: settings.js. Apply edits with `ctl.js reload`.
+// Help and tuning: settings.js. Apply edits with `ctl.js reload`.
 module.exports = function (ctx, actions, tasks) {
   const { goals, sleep, memory, check } = ctx
-  const { B, v, key, S, smartGoto } = actions
+  const { B, v, key, S, smartGoto, explore } = actions
 
   // ---------------------------------------------------------------- digging (protected)
+  // `wood` and `log` mean any kind: see settings.js groups
+  const blockIds = name => {
+    const g = S('mining').groups[name]
+    return g ? Object.values(B().registry.blocksByName).filter(b => g.test(b.name)).map(b => b.id) : [ctx.blockId(name)]
+  }
+  const toolFor = b => { // some ores only list the items that can harvest them
+    const m = /mineable\/(axe|pickaxe|shovel|hoe)/.exec(b.material || '')
+    if (m) return m[1]
+    const item = B().registry.items[Object.keys(b.harvestTools || {})[0]]
+    return item && item.name.split('_').pop()
+  }
+  // rule 10: in: block, how many → throws "I need a <tool>" when the block drops nothing without it, or the job is heavy
+  function needTool (name, count) {
+    const b = B().registry.blocksArray.find(x => x.id === blockIds(name)[0])
+    const items = B().inventory.items()
+    const tool = toolFor(b)
+    if (!tool) return
+    const have = items.some(i => i.name.endsWith('_' + tool))
+    if (b.harvestTools && !items.some(i => b.harvestTools[i.type])) throw ctx.fail(`${name} needs a ${have ? 'better ' : ''}${tool}`, { reply: { msg: 'needTool', item: `${have ? 'better ' : ''}${tool}` } })
+    if (count >= S('mining').heavy && !have && tool !== 'hoe') throw ctx.fail(`${count} ${name} without a ${tool}`, { reply: { msg: 'needTool', item: tool } })
+  }
   async function digAt (block, token, force = false) {
     const bot = B()
     if (!force) { const why = ctx.isProtected(block.position); if (why) throw new Error(`protected: ${why}`) }
@@ -29,37 +50,93 @@ module.exports = function (ctx, actions, tasks) {
   // movement profile for one task; ignored (and not reset) once the task is no longer the current one
   function withMoves (opts, token, fn) { ctx.setMoves(opts, token); return fn().finally(() => ctx.setMoves({}, token)) }
 
+  const dropOf = block => S('mining').drops[block] || block
+  // planks: logs → planks (1 log = 4) → player. `planks` alone = whatever wood is near.
+  async function bringPlanks (args, token) {
+    const { player, block, count = 1 } = args
+    const kind = block.replace(/_?planks$/, '')
+    const carried = kind ? block : (B().inventory.items().find(i => /_planks$/.test(i.name)) || {}).name
+    if (!args.giveArgs) {
+      if (!args.mineArgs) {
+        const log = kind ? `${kind}${/^(crimson|warped)$/.test(kind) ? '_stem' : '_log'}` : 'wood'
+        const missing = Math.max(0, count - (carried ? ctx.countItem(carried) : 0))
+        args.mineArgs = { block: log, max: args.max, count: Math.max(0, Math.ceil(missing / 4) - (kind ? ctx.countItem(log) : 0)) }
+        args.planks = missing ? null : carried
+      }
+      if (args.mineArgs.count > 0) await tasks.mine(args.mineArgs, token)
+      const planks = args.planks || args.mineArgs.block.replace(/_(log|stem)$/, '_planks')
+      const logs = Math.min(Math.ceil((count - ctx.countItem(planks)) / 4), ctx.countItem(args.mineArgs.block))
+      if (logs > 0) await tasks.craft({ item: planks, count: logs }, token)
+      check(token)
+      if (!ctx.countItem(planks)) throw new Error(`no ${planks} to bring`)
+      args.giveArgs = { player, item: planks, count: Math.min(count, ctx.countItem(planks)) }
+    }
+    return `${await tasks.give(args.giveArgs, token)} of ${count} asked`
+  }
+  const allowed = new WeakSet() // args of the dig commands a player said yes to
+  const answers = new WeakMap() // args of a mine command → may it take protected blocks? (the player's answer)
+
   return {
     // may take time; cancelled by stop, paused by reflexes
     tasks: {
-      async dig ({ x, y, z, force = false }, token) {
-        const b = B().blockAt(v(x, y, z))
+      // rule 2: part of a player build → the player is asked first; only their yes (never an argument) allows it
+      async dig (args, token) {
+        const b = B().blockAt(v(args.x, args.y, args.z))
         if (!b || b.boundingBox === 'empty') throw new Error('no block there')
-        await withMoves({ dig: true }, token, () => digAt(b, token, force))
+        const why = ctx.isProtected(b.position)
+        if (why && !allowed.has(args)) {
+          if (!ctx.hasOrder()) throw new Error(`protected: ${why}`)
+          if (!await ctx.ask('protected', token)) throw ctx.fail(`protected: ${why}; the player did not allow it`, { ends: true })
+          allowed.add(args)
+        }
+        await withMoves({ dig: true }, token, () => digAt(b, token, allowed.has(args)))
         await pickUpDrops(b.position, token)
         return `dug ${b.name}`
       },
-      // mine natural blocks only; never at or near player builds; never crafts tools on its own.
+      // mine natural blocks only; at or near player builds only after the player's yes; never crafts tools on its own.
       // Tuning per block: settings.js, overridden by the task whose `blocks` matches (optimization/wood for logs).
       async mine (args, token) {
         return withMoves({ dig: true, scaffold: true }, token, async () => {
           const bot = B()
-          const id = ctx.blockId(args.block)
-          const s = ctx.optimization.forBlock(args.block)
+          let id = blockIds(args.block)
+          const s = ctx.optimization.forBlock(args.block === 'wood' ? 'oak_log' : args.block)
           const radius = args.max || s.searchRadius
           if (args.done === undefined) args.done = 0
           const total = args.count || 1
           if (!args.skip) args.skip = new Set()
+          if (args.done < total) needTool(args.block, total - args.done)
           while (args.done < total) {
             check(token)
-            let found = bot.findBlocks({ matching: id, maxDistance: radius, count: s.candidates })
+            const look = count => bot.findBlocks({ matching: id, maxDistance: radius, count }).filter(p => !args.skip.has(key(p)))
+            const free = list => list.map(p => bot.blockAt(p)).find(bl => bl && !ctx.isProtected(bl.position))
+            let found = look(s.candidates + args.skip.size)
             if (found.length) memory.addResource(args.block, found.slice(0, 10))
             // finish the tree / vein it is on before walking to the next one
             if (s.nextNearLast && args.last) found = found.slice().sort((a, b) => a.distanceTo(args.last) - b.distanceTo(args.last))
-            const b = found.map(p => bot.blockAt(p)).find(bl => bl && !args.skip.has(key(bl.position)) && !ctx.isProtected(bl.position))
+            let b = free(found)
+            if (!b && found.length >= s.candidates) b = free(look(s.candidatesMax))
+            if (!b && found.length) {
+              args.protectedAt = args.protectedAt || found[0]
+              if (answers.get(args)) b = bot.blockAt(found[0])
+            }
+            if (!b && await explore(args, args.block, token)) continue
+            // rule 2: only protected ones exist → the player decides, once per command
+            if (!b && args.protectedAt && ctx.hasOrder() && !answers.has(args)) {
+              answers.set(args, await ctx.ask('protected', token))
+              if (answers.get(args)) {
+                if (!found.length) await smartGoto(new goals.GoalNear(args.protectedAt.x, args.protectedAt.y, args.protectedAt.z, 6), token)
+                continue
+              }
+            }
+            if (!b && !args.done && args.protectedAt) {
+              const text = `the only ${args.block} is protected (${key(args.protectedAt)}: ${ctx.isProtected(args.protectedAt) || 'near a build'})`
+              throw ctx.hasOrder() ? ctx.fail(`${text}; the player did not allow it`, { ends: true }) : new Error(text)
+            }
+            if (!b && !args.done) throw ctx.fail(`no unprotected ${args.block} within ${radius}, also further away`, { reply: { msg: 'notFound', item: args.block } })
+            if (b && S('mining').groups[args.block]) { args.block = b.name; id = blockIds(b.name) } // stay with the kind that is near
             if (!b) return `mined ${args.done}/${total} ${args.block}; no more unprotected ${args.block} within ${radius}`
-            if (b.harvestTools && !bot.inventory.items().some(i => b.harvestTools[i.type])) throw new Error(`need a tool for ${args.block}`)
-            try { await digAt(b, token) } catch (e) {
+            needTool(b.name, 1)
+            try { await digAt(b, token, answers.get(args) === true) } catch (e) {
               if (token.cancelled) throw e
               args.skip.add(key(b.position))
               if (args.skip.size > s.maxUnreachable) throw new Error(`${s.maxUnreachable} ${args.block} unreachable; mined ${args.done}/${total}`)
@@ -78,28 +155,33 @@ module.exports = function (ctx, actions, tasks) {
       async bring (args, token) {
         const { player, block, count = 1 } = args
         if (!player || !block) throw new Error('need player= and block=')
-        const item = args.item || S('mining').drops[block] || block
-        if (!args.mineArgs) args.mineArgs = { block, max: args.max, count: Math.max(0, count - ctx.countItem(item)) }
-        let note = ''
-        if (args.mineArgs.count > 0) {
+        if (/(^|_)planks$/.test(block)) return bringPlanks(args, token)
+        if (!args.mineArgs) args.mineArgs = { block, max: args.max, count: Math.max(0, count - ctx.countItem(args.item || dropOf(block))) }
+        let note = ''; let refused = null
+        if (!args.giveArgs && args.mineArgs.count > 0) {
           try { await tasks.mine(args.mineArgs, token) } catch (e) {
-            if (token.cancelled) throw e
+            if (token.cancelled || (e.reply && e.reply.msg === 'needTool')) throw e
+            if (e.ends) refused = e
             note = `; mining stopped early: ${e.message}`
           }
         }
         check(token)
-        const have = Math.min(count, ctx.countItem(item))
-        if (!have) throw new Error(`no ${item} to bring${note}`)
-        const r = await tasks.give({ player, item, count: have }, token)
+        const item = args.item || dropOf(args.mineArgs.block)
+        if (!args.giveArgs) { // kept in args: a give paused by a reflex goes on where it was
+          const have = Math.min(count, ctx.countItem(item))
+          if (!have) throw refused || ctx.fail(`no ${item} to bring${note}`, { reply: { msg: 'notFound', item: block } })
+          args.giveArgs = { player, item, count: have }
+        }
+        const r = await tasks.give(args.giveArgs, token)
         return `${r} of ${count} asked${note}`
       }
     },
     // answer immediately
     instant: {
       // nearest blocks of a type; falls back to remembered positions when none are loaded nearby
-      findblock: ({ block, max = 64, count = 1 }) => {
+      findblock: ({ block, max = ctx.optimization.forBlock(block === 'wood' ? 'oak_log' : block).searchRadius, count = 1 }) => {
         const bot = B()
-        const list = bot.findBlocks({ matching: ctx.blockId(block), maxDistance: max, count: Math.max(count, 10) })
+        const list = bot.findBlocks({ matching: blockIds(block), maxDistance: max, count: Math.max(count, 10) })
         if (list.length) { memory.addResource(block, list); return list.slice(0, count).map(key).join(' ') }
         const known = memory.resources[block]
         return known && known.length ? `none loaded; remembered: ${known.slice(-count).map(p => p.join(',')).join(' ')}` : `no ${block} within ${max}`
@@ -113,10 +195,10 @@ module.exports = function (ctx, actions, tasks) {
         const bot = B()
         const b = bot.registry.blocksByName[block]
         if (!b) throw new Error(`unknown block ${block}`)
-        const m = /mineable\/(axe|pickaxe|shovel|hoe)/.exec(b.material || '')
-        if (!m) return `${block}: no tool needed`
-        const have = bot.inventory.items().filter(i => i.name.endsWith('_' + m[1])).map(i => i.name)
-        return `${block}: ${m[1]}${b.harvestTools ? ' (required, no drop by hand)' : ''}; have: ${have.join(',') || 'none'}`
+        const t = toolFor(b)
+        if (!t) return `${block}: no tool needed`
+        const have = bot.inventory.items().filter(i => i.name.endsWith('_' + t)).map(i => i.name)
+        return `${block}: ${t}${b.harvestTools ? ' (required, no drop by hand)' : ''}; have: ${have.join(',') || 'none'}`
       }
     },
     // seconds before the caller hears "running" (the result comes as an event)

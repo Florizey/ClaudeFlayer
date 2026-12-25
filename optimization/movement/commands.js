@@ -1,18 +1,22 @@
 'use strict'
 // Going places, coming to and following players.
-// What each command does for Claude: guide.md. Tuning: settings.js. Apply edits with `ctl.js reload`.
+// Help and tuning: settings.js. Apply edits with `ctl.js reload`.
 module.exports = function (ctx, actions) {
   const { goals, sleep, check } = ctx
-  const { B, v, S, smartGoto, resolveTarget } = actions
+  const { B, v, S, smartGoto, resolveTarget, reachPlayer } = actions
+
+  // a walk that fails is tried once more before it is reported
+  const twice = async (walk, token) => { try { return await walk() } catch (e) { check(token); if (e.final) throw e; await sleep(500); return walk() } }
 
   return {
     // may take time; cancelled by stop, paused by reflexes
     tasks: {
       async goto (args, token) {
+        if (args.player) { await twice(() => reachPlayer(args.player, args.range ?? S('movement').comeRange, token, args.reach = args.reach || {}), token); return `at ${args.player}: ${ctx.pos()}` }
         const { pos, what } = resolveTarget(args)
-        const range = args.range ?? (args.player ? S('movement').comeRange : S('movement').gotoRange)
-        const goal = args.y === undefined && !args.place && !args.player ? new goals.GoalNearXZ(pos.x, pos.z, range) : new goals.GoalNear(pos.x, pos.y, pos.z, range)
-        await smartGoto(goal, token)
+        const range = args.range ?? S('movement').gotoRange
+        const goal = args.y === undefined && !args.place ? new goals.GoalNearXZ(pos.x, pos.z, range) : new goals.GoalNear(pos.x, pos.y, pos.z, range)
+        await twice(() => smartGoto(goal, token), token)
         return `at ${what}: ${ctx.pos()}`
       },
       async walk ({ blocks = 5, dir }, token) {
@@ -24,14 +28,15 @@ module.exports = function (ctx, actions) {
         await smartGoto(new goals.GoalNearXZ(Math.floor(p.x + dx * blocks) + 0.5, Math.floor(p.z + dz * blocks) + 0.5, 1), token)
         return `at ${ctx.pos()}`
       },
-      async come ({ player, range = S('movement').comeRange }, token) {
-        const { pos } = resolveTarget({ player })
-        await smartGoto(new goals.GoalNear(pos.x, pos.y, pos.z, range), token)
+      async come (args, token) {
+        const { player, range = S('movement').comeRange } = args
+        await twice(() => reachPlayer(player, range, token, args.reach = args.reach || {}), token)
         return `at ${player}`
       },
-      async follow ({ player, distance = S('movement').followDistance }, token) {
+      async follow (args, token) {
+        const { player, distance = S('movement').followDistance } = args
         const bot = B()
-        const e = ctx.playerEntity(player)
+        const e = bot.players[player] && bot.players[player].entity ? ctx.playerEntity(player) : await reachPlayer(player, distance, token, args.reach = args.reach || {})
         bot.pathfinder.setGoal(new goals.GoalFollow(e, distance), true)
         while (true) {
           check(token) // stop / replaced: ends as "cancelled", which does not wake Claude

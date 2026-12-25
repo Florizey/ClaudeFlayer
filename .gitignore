@@ -9,6 +9,9 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Development context for Claude (local only)
+Development/
+
 # Local Claude Code settings
 .claude/settings.local.json
 

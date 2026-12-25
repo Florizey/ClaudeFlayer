@@ -1,6 +1,6 @@
 'use strict'
 // Named places and notes. `worlds` and `forgetworld` are core commands in static-configs/bot.js.
-// What each command does for Claude: guide.md. Tuning: settings.js. Apply edits with `ctl.js reload`.
+// Help and tuning: settings.js. Apply edits with `ctl.js reload`.
 module.exports = function (ctx, actions) {
   const { memory } = ctx
   const { B, v, key } = actions
@@ -16,10 +16,11 @@ module.exports = function (ctx, actions) {
         memory.places[name] = { x: p.x, y: p.y, z: p.z, owner, note }
         if (x2 !== undefined) memory.addZone({ name, owner, min: [Math.min(p.x, x2), Math.min(p.y, y2), Math.min(p.z, z2)], max: [Math.max(p.x, x2), Math.max(p.y, y2), Math.max(p.z, z2)] })
         memory.save()
+        ctx.understood()
         return `remembered ${name} at ${key(p)}${x2 !== undefined ? ' (protected zone)' : ''}`
       },
-      forget: ({ name }) => { delete memory.places[name]; memory.zones = memory.zones.filter(z => z.name !== name); memory.save(); return `forgot ${name}` },
-      note: ({ text }) => { memory.notes.push(`${new Date().toISOString().slice(0, 16)} ${text}`); memory.notes = memory.notes.slice(-100); memory.save(); return 'noted' },
+      forget: ({ name }) => { delete memory.places[name]; memory.zones = memory.zones.filter(z => z.name !== name); memory.save(); ctx.understood(); return `forgot ${name}` },
+      note: ({ text }) => { memory.notes.push(`${new Date().toISOString().slice(0, 16)} ${text}`); memory.notes = memory.notes.slice(-100); memory.save(); ctx.understood(); return 'noted' },
       notes: () => memory.notes.slice(-20).join('\n') || 'no notes'
     }
   }

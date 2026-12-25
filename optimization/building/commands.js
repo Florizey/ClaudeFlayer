@@ -1,6 +1,6 @@
 'use strict'
 // Placing blocks and building.
-// What each command does for Claude: guide.md. Tuning: settings.js. Apply edits with `ctl.js reload`.
+// Help and tuning: settings.js. Apply edits with `ctl.js reload`.
 module.exports = function (ctx, actions) {
   const { goals, Vec3, sleep, log, memory, check } = ctx
   const { B, v, key, S, smartGoto } = actions
@@ -59,7 +59,42 @@ module.exports = function (ctx, actions) {
     }
     return null
   }
+  // in: [{ pos, item }] → throws "I need 12 cobblestone" when the inventory does not cover what is still to place
+  function needBlocks (list) {
+    const need = {}
+    for (const b of list) { const at = B().blockAt(b.pos); if (!at || at.name !== b.item) need[b.item] = (need[b.item] || 0) + 1 }
+    const missing = Object.entries(need).map(([item, n]) => [item, n - ctx.countItem(item)]).filter(([, n]) => n > 0).map(([item, n]) => `${n} ${item}`).join(', ')
+    if (missing) throw ctx.fail(`missing ${missing}`, { reply: { msg: 'need', item: missing } })
+  }
   const isClear = b => b && b.boundingBox === 'empty' && !/water|lava/.test(b.name)
+
+  // a flat, free square near the player or x,z
+  function findSite (args) {
+    const { player, x, z, size, height, radius, minDist } = { ...S('building').site, ...args }
+    const bot = B()
+    let c
+    if (player) { const p = ctx.playerEntity(player).position; c = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } } else c = { x, y: Math.floor(bot.entity.position.y), z }
+    const cands = []
+    for (let dx = -radius; dx <= radius; dx++) for (let dz = -radius; dz <= radius; dz++) cands.push([c.x + dx, c.z + dz])
+    const ctr = ([cx, cz]) => Math.hypot(cx + size / 2 - c.x, cz + size / 2 - c.z)
+    cands.sort((a, b) => ctr(a) - ctr(b))
+    for (const [cx, cz] of cands) {
+      if (ctr([cx, cz]) < size / 2 + minDist) continue
+      const h = groundY(cx, cz, c.y)
+      if (h === null) continue
+      let ok = true
+      for (let dx = -1; dx <= size && ok; dx++) {
+        for (let dz = -1; dz <= size && ok; dz++) {
+          const inside = dx >= 0 && dz >= 0 && dx < size && dz < size
+          if (inside && groundY(cx + dx, cz + dz, h) !== h) { ok = false; break }
+          for (let dy = 1; dy <= height && ok; dy++) if (!isClear(bot.blockAt(v(cx + dx, h + dy, cz + dz)))) ok = false
+          if (ok && memory.zoneAt(v(cx + dx, h + 1, cz + dz), 2)) ok = false
+        }
+      }
+      if (ok) return { x: cx, y: h + 1, z: cz }
+    }
+    return null
+  }
 
   return {
     // may take time; cancelled by stop, paused by reflexes
@@ -74,6 +109,8 @@ module.exports = function (ctx, actions) {
       async build ({ blocks, item, name, owner }, token) {
         if (!Array.isArray(blocks)) throw new Error('blocks must be [[x,y,z,item?], ...]')
         const list = blocks.map(b => ({ pos: v(b[0], b[1], b[2]), item: b[3] || item }))
+        if (list.length >= S('building').confirmBlocks) await ctx.requireConfirm(token)
+        needBlocks(list)
         const out = await buildList(list, token)
         if (name) {
           const xs = list.map(b => b.pos.x); const ys = list.map(b => b.pos.y); const zs = list.map(b => b.pos.z)
@@ -83,7 +120,14 @@ module.exports = function (ctx, actions) {
       },
       // simple box house; x,y,z = floor-level corner (lowest x and z). Registered as a protected zone + place.
       async house (args, token) {
-        const { x, y, z, size, height, wall, door, doorSide, owner } = { ...S('building').house, ...args }
+        await ctx.requireConfirm(token)
+        if (args.x === undefined) { // no spot given: a flat one near the player
+          args.owner = args.owner || args.player || ctx.orderPlayer()
+          const site = findSite({ player: args.player || ctx.orderPlayer(), size: args.size || S('building').house.size })
+          if (!site) throw new Error('no flat spot near the player')
+          Object.assign(args, site)
+        }
+        const { x, y, z, size, height, wall, door, doorSide, owner = args.player || ctx.orderPlayer() } = { ...S('building').house, ...args }
         let { roof, name } = args
         roof = roof || wall
         const n = size - 1; const mid = Math.floor(n / 2)
@@ -103,6 +147,7 @@ module.exports = function (ctx, actions) {
         for (let dx = 0; dx <= n; dx++) for (let dz = 0; dz <= n; dz++) roofTiles.push({ ring: Math.min(dx, dz, n - dx, n - dz), pos: v(x + dx, y + height, z + dz), item: roof })
         roofTiles.sort((a, b) => a.ring - b.ring)
         list.push(...roofTiles)
+        needBlocks(list)
         const out = await buildList(list, token)
         // the door goes in from outside, facing into the house, so it sits flush with the wall
         if (door && door !== 'none' && ctx.countItem(door)) {
@@ -124,32 +169,7 @@ module.exports = function (ctx, actions) {
     },
     // answer immediately
     instant: {
-      findsite: (args) => {
-        const { player, x, z, size, height, radius, minDist } = { ...S('building').site, ...args }
-        const bot = B()
-        let c
-        if (player) { const p = ctx.playerEntity(player).position; c = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } } else c = { x, y: Math.floor(bot.entity.position.y), z }
-        const cands = []
-        for (let dx = -radius; dx <= radius; dx++) for (let dz = -radius; dz <= radius; dz++) cands.push([c.x + dx, c.z + dz])
-        const ctr = ([cx, cz]) => Math.hypot(cx + size / 2 - c.x, cz + size / 2 - c.z)
-        cands.sort((a, b) => ctr(a) - ctr(b))
-        for (const [cx, cz] of cands) {
-          if (ctr([cx, cz]) < size / 2 + minDist) continue
-          const h = groundY(cx, cz, c.y)
-          if (h === null) continue
-          let ok = true
-          for (let dx = -1; dx <= size && ok; dx++) {
-            for (let dz = -1; dz <= size && ok; dz++) {
-              const inside = dx >= 0 && dz >= 0 && dx < size && dz < size
-              if (inside && groundY(cx + dx, cz + dz, h) !== h) { ok = false; break }
-              for (let dy = 1; dy <= height && ok; dy++) if (!isClear(bot.blockAt(v(cx + dx, h + dy, cz + dz)))) ok = false
-              if (ok && memory.zoneAt(v(cx + dx, h + 1, cz + dz), 2)) ok = false
-            }
-          }
-          if (ok) return `site ${cx},${h + 1},${cz}`
-        }
-        return `no flat ${size}x${size} spot within ${radius}`
-      }
+      findsite: args => { const s = findSite(args); return s ? `site ${s.x},${s.y},${s.z}` : `no flat ${args.size || S('building').site.size} blocks wide spot nearby` }
     }
   }
 }

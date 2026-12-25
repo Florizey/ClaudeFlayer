@@ -1,9 +1,12 @@
 {
-  "name": "claudebot",
+  "name": "claudeflayer",
   "version": "1.0.0",
   "private": true,
   "description": "Lightweight Minecraft helper bot controlled by Claude through a local API",
   "main": "../static-configs/bot.js",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "setup": "node install.js",
     "start": "node ../static-configs/bot.js",

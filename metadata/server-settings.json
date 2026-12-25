@@ -1,0 +1,9 @@
+{
+  "combat": { "attackSearchRange": "max", "retreatPlayerRange": "max", "helpRange": 32 },
+  "mining": { "searchRadius": "max" },
+  "wood": { "searchRadius": "max" },
+  "idle": { "followRange": "max" },
+  "basics": { "nearbyRadius": 32 },
+  "movement": { "doorSearchRadius": 12 },
+  "items": { "collectRadius": 8 }
+}

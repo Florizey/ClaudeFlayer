@@ -4,7 +4,7 @@
     "lan": { "host": "192.168.88.254", "port": 8888, "version": "auto" },
     "local": { "host": "localhost", "port": 8888, "version": "auto" }
   },
-  "account": { "username": "ClaudeBot", "auth": "offline" },
+  "account": { "username": "ClaudeFlayer", "auth": "offline" },
   "owners": [],
   "prefix": "@claude",
   "chat": {
@@ -25,6 +25,8 @@
     "askFood": "sorry ma boyz, you got something to eat?",
     "cant": "Can't do that.",
     "notFound": "Can't find {item}.",
+    "lost": "I'm a little lost, please come closer to me so that I can find you",
+    "notReceived": "I dropped your items at {coordinates} but you haven't received them",
     "busy": "Currently I'm working with {player}'s task, sorry."
   },
   "orders": { "graceSec": 30, "replyWindowSec": 300 },

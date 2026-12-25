@@ -1,8 +1,22 @@
 'use strict'
 // Handling items: giving, collecting drops, chests, crafting.
 module.exports = {
+  about: 'giving, collecting, chests, crafting',
+  help: {
+    give: ['player= item= count=', 'hand over something it carries; checks that it was picked up'],
+    collect: ['[item=] [radius=]', 'pick up items lying around'],
+    inventory: ['', 'what it carries'],
+    drops: ['', 'items it dropped that nobody took, with coordinates'],
+    deposit: ['place=|x= y= z= item=<name|all> [count=]', 'put into a chest (all keeps tools and food)'],
+    withdraw: ['place=|x= y= z= item= count=', 'take from a chest'],
+    craft: ['item= count=', 'asks for missing ingredients'],
+    drop: ['item=<name|all> [count=]', 'drop on the spot']
+  },
   triggers: /\b(give|drop|collect|pick up|chest|barrel|store|deposit|withdraw|take|craft|make|inventory)\b/i,
   settings: {
+    // give: how long the player has to pick the items up after each drop. Too late → the bot takes them back and drops
+    // them again; after the last one it says `notReceived` with the coordinates. One number per drop.
+    handover: { waitsMs: [3000, 5000, 5000, 5000], retryRange: 1, trackRadius: 6 },
     collectRadius: 8,
     collectMax: 30, // drops picked up per collect
     containers: /^(chest|trapped_chest|barrel)$/,

@@ -1,6 +1,6 @@
 'use strict'
 // Talking to players, the order itself, looking around, raw controls.
-// What each command does for Claude: guide.md. Apply edits with `ctl.js reload`.
+// Help: settings.js. Apply edits with `ctl.js reload`.
 module.exports = function (ctx, actions) {
   const { goals, Vec3, sleep } = ctx
   const { B, v } = actions
@@ -23,8 +23,9 @@ module.exports = function (ctx, actions) {
         const out = args.msg ? ctx.template(args.msg, args) : args.text
         if (out == null) throw new Error(`unknown message key "${args.msg}". Keys: ${Object.keys(ctx.config.messages).join(', ')}`)
         ctx.say(out)
+        if (['ok', 'understood'].includes(args.msg)) ctx.acked()
         const to = args.to || ctx.orderPlayer()
-        if (to && ['confirm', 'protected'].includes(args.msg)) ctx.setAwaitConfirm(to)
+        if (to && ['confirm', 'protected'].includes(args.msg)) ctx.setAwaitConfirm(to, args.msg)
         // a question to the player: keep the order and let that player answer without being told "busy"
         if (to && ['confirm', 'protected', 'need', 'needTool'].includes(args.msg)) ctx.setAwaitReply(to)
         // the order is over: free the bot for other players at once

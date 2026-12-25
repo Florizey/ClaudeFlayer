@@ -1,6 +1,7 @@
 'use strict'
 // Cutting trees. Overrides the settings of optimization/mining for every log/stem block.
 module.exports = {
+  about: 'trees, logs, planks: use the mining commands with block=wood, oak_log, planks ...',
   triggers: /\b(wood|woods|logs?|trees?|timber|lumber|planks?)\b/i,
   blocks: /_log$|_wood$|_stem$|_hyphae$/,
   settings: {

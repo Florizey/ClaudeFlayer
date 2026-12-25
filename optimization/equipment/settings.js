@@ -1,6 +1,10 @@
 'use strict'
 // Armor and weapons: what the bot wears and holds (rule 8: best of what it already carries).
 module.exports = {
+  about: 'armor, weapons, held items (best ones are used automatically)',
+  help: {
+    equip: ['item= [dest=hand|head|torso|legs|feet]', 'hold or wear it']
+  },
   triggers: /\b(armor|armour|helmet|chestplate|leggings|boots|sword|weapon|equip|wear|hold)\b/i,
   settings: {
     autoArmor: true,

@@ -2,6 +2,12 @@
 // Rule 2: never break anything players built, or anything near it.
 // Used by every dig, mine, place and walk (the pathfinder never digs or scaffolds where this says no).
 module.exports = {
+  about: 'never break what players built',
+  help: {
+    check: ['x= y= z=', 'free, or why it is protected'],
+    zones: ['', 'list'],
+    protect: ['name= x= y= z= x2= y2= z2= owner=', 'protect a box']
+  },
   triggers: /\b(dig|break|destroy|remove|tear down|clear|tunnel|demolish)\b/i,
   settings: {
     margin: 3, // blocks around anything player-built that are off-limits for digging
@@ -17,6 +23,9 @@ module.exports = {
     builtNonSolid: /torch|rail|button|lever|pressure_plate|sign|carpet|redstone|flower_pot|candle/,
     // logs are natural when upright; lying sideways (axis x or z) they are almost always part of a build
     logs: /_log$|_wood$|_stem$|_hyphae$/,
+
+    // a sapling turning into a log = a growing tree: logs of that kind this close, at that moment, are not a build
+    grown: { sapling: /_sapling$|_propagule$|_fungus$|azalea$/, reach: 5, withinMs: 1000 },
 
     // remembering blocks that players place while the bot watches
     playerPlaced: {

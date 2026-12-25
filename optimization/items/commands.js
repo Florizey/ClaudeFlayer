@@ -1,9 +1,9 @@
 'use strict'
 // Giving, collecting, chests and crafting.
-// What each command does for Claude: guide.md. Tuning: settings.js. Apply edits with `ctl.js reload`.
+// Help and tuning: settings.js. Apply edits with `ctl.js reload`.
 module.exports = function (ctx, actions) {
-  const { goals, sleep, check } = ctx
-  const { B, S, smartGoto, resolveTarget } = actions
+  const { goals, sleep, check, memory } = ctx
+  const { B, S, smartGoto, resolveTarget, reachPlayer } = actions
 
   function chestAt (args) {
     const bot = B()
@@ -31,17 +31,97 @@ module.exports = function (ctx, actions) {
     return want - left
   }
 
+  // throws "I need 2 stick" with what the closest recipe still lacks
+  function needIngredients (it, count) {
+    const bot = B()
+    const recipes = bot.recipesAll(it.id, null, true)
+    if (!recipes.length) throw new Error(`${it.name} cannot be crafted`)
+    const lacks = recipes.map(r => r.delta.filter(d => d.count < 0)
+      .map(d => ({ name: bot.registry.items[d.id].name, n: -d.count * count - ctx.countItem(bot.registry.items[d.id].name) })).filter(d => d.n > 0))
+      .sort((a, b) => a.reduce((n, d) => n + d.n, 0) - b.reduce((n, d) => n + d.n, 0))[0]
+    if (lacks.length) { const item = lacks.map(d => `${d.n} ${d.name}`).join(', '); throw ctx.fail(`missing ${item}`, { reply: { msg: 'need', item } }) }
+  }
+  // ---------------------------------------------------------------- handing over, checked
+  // Other players' inventories are not visible, but the server announces every pickup (who, which item).
+  const onGround = st => [...st.ids].map(id => B().entities[id]).filter(Boolean)
+  // how many of the dropped items the player does not have: still on the ground, or back with the bot
+  function missing (st, item) {
+    const ground = onGround(st).reduce((n, e) => n + ((e.getDroppedItem() || {}).count || 1), 0)
+    return ground + Math.max(0, ctx.countItem(item) - st.base)
+  }
+  // drop `count`, then wait until the player has them all or `waitMs` is over; sets st.left
+  async function handOver (st, playerEntity, item, count, waitMs, token) {
+    const bot = B()
+    const before = new Set(Object.keys(bot.entities))
+    let taker = null
+    const track = () => {
+      for (const e of Object.values(bot.entities)) {
+        if (before.has(String(e.id)) || e.name !== 'item' || e.position.distanceTo(bot.entity.position) > S('items').handover.trackRadius) continue
+        const d = e.getDroppedItem()
+        if (d && d.name === item) st.ids.add(e.id)
+      }
+    }
+    const onCollect = (who, what) => { track(); if (who && what && st.ids.has(what.id)) taker = who }
+    ctx.invItem(item)
+    const have = ctx.countItem(item)
+    const n = Math.min(count || Infinity, have)
+    if (!st.tries) st.total = n
+    st.ids.clear(); st.base = have - n; st.left = n; st.tries++
+    st.at = ctx.pos()
+    memory.removeDrop(st.drop)
+    st.drop = memory.addDrop({ item, count: n, player: playerEntity.username, pos: st.at.split(',').map(Number), at: new Date().toISOString() })
+    bot.on('playerCollect', onCollect)
+    try {
+      await tossItems(item, n)
+      for (const end = Date.now() + waitMs; Date.now() < end;) {
+        await sleep(100)
+        check(token)
+        track()
+        const ground = onGround(st)[0]
+        if (ground) { const p = ground.position.floored(); st.at = `${p.x},${p.y},${p.z}` }
+        st.left = missing(st, item)
+        if (!st.left && taker && taker.id === playerEntity.id) return
+      }
+    } finally {
+      track()
+      const ground = onGround(st) // the memory keeps what is still lying there
+      memory.removeDrop(st.drop)
+      if (ground.length) st.drop = memory.addDrop({ ...st.drop, count: ground.reduce((n, e) => n + ((e.getDroppedItem() || {}).count || 1), 0), pos: st.at.split(',').map(Number) })
+      bot.removeListener('playerCollect', onCollect)
+    }
+    if (!st.left && !(taker && taker.id === playerEntity.id)) {
+      throw new Error(`${item} is gone from ${st.at}, but not to that player${taker ? ` (${ctx.label(taker)} took it)` : ''}`)
+    }
+  }
+  async function takeBack (st, token) {
+    for (const e of onGround(st)) {
+      check(token)
+      await B().pathfinder.goto(new goals.GoalNear(e.position.x, e.position.y, e.position.z, 0)).catch(() => {})
+      await sleep(300)
+    }
+  }
+
   return {
     // may take time; cancelled by stop, paused by reflexes
     tasks: {
-      // bring items to a player: walk over, face them, drop
-      async give ({ player, item, count }, token) {
-        const { pos } = resolveTarget({ player })
-        await smartGoto(new goals.GoalNear(pos.x, pos.y, pos.z, S('movement').giveRange), token)
-        const e = ctx.playerEntity(player)
-        await B().lookAt(e.position.offset(0, e.height * 0.5, 0), true)
-        const n = await tossItems(item, count)
-        return `gave ${n} ${item}`
+      // in: { player, item, count } → out: "gave N item" once the player picked them up. Not picked up: take the
+      // items back and drop them again (settings.js handover), then tell the player where they are.
+      // Progress is kept in args.state: a reflex restarts the task with the same args, and nothing is given twice.
+      async give (args, token) {
+        const { player, item, count } = args
+        const h = S('items').handover
+        const st = args.state || (args.state = { total: 0, left: 0, tries: 0, ids: new Set(), base: 0, at: '' })
+        if (st.tries) st.left = missing(st, item) // resumed after a reflex
+        while (!st.tries || (st.left > 0 && st.tries < h.waitsMs.length)) {
+          if (st.tries) await takeBack(st, token)
+          const e = await reachPlayer(player, st.tries ? h.retryRange : S('movement').giveRange, token, st.reach = st.reach || {})
+          await B().lookAt(e.position.offset(0, e.height * 0.5, 0), true)
+          check(token)
+          await handOver(st, e, item, st.tries ? st.left : count, h.waitsMs[st.tries], token)
+        }
+        if (!st.left) return `gave ${st.total} ${item}`
+        ctx.say(ctx.template('notReceived', { coordinates: st.at }))
+        throw ctx.fail(`gave ${st.total - st.left} ${item}; ${player} did not pick up ${st.left}, left at ${st.at}`, { told: true })
       },
       // pick up dropped items lying around
       async collect ({ item, radius = S('items').collectRadius }, token) {
@@ -66,7 +146,8 @@ module.exports = function (ctx, actions) {
         if (!recipe) {
           const radius = S('items').craftingTableSearch
           table = bot.findBlock({ matching: ctx.blockId('crafting_table'), maxDistance: radius })
-          if (!table) throw new Error(`missing ingredients, or needs a crafting table (none within ${radius})`)
+          needIngredients(it, count)
+          if (!table) throw ctx.fail(`no crafting table within ${radius}`, { reply: { msg: 'need', item: 'crafting table' } })
           recipe = bot.recipesFor(it.id, null, 1, table)[0]
           if (!recipe) throw new Error(`missing ingredients for ${item}`)
           await smartGoto(new goals.GoalNear(table.position.x, table.position.y, table.position.z, 2), token)
@@ -106,9 +187,13 @@ module.exports = function (ctx, actions) {
     // answer immediately
     instant: {
       inventory: () => ctx.invText(),
+      drops: () => memory.dropped.map(d => `${d.count} ${d.item} at ${d.pos.join(',')}${d.player ? ` for ${d.player}` : ''}, ${Math.round((Date.now() - new Date(d.at)) / 60000)} min ago`).join('\n') || 'no drops',
       drop: async ({ item, count }) => {
-        if (item === 'all') { for (const i of B().inventory.items()) await B().tossStack(i); return 'dropped all' }
-        return `dropped ${await tossItems(item, count)} ${item}`
+        const note = (name, n) => memory.addDrop({ item: name, count: n, pos: ctx.pos().split(',').map(Number), at: new Date().toISOString() })
+        if (item === 'all') { for (const i of B().inventory.items()) { await B().tossStack(i); note(i.name, i.count) } return 'dropped all' }
+        const n = await tossItems(item, count)
+        note(item, n)
+        return `dropped ${n} ${item}`
       }
     }
   }

@@ -1,5 +1,5 @@
 'use strict'
-// ClaudeBot core: the mechanical layer only.
+// ClaudeFlayer core: the mechanical layer only.
 //   - Mineflayer connection, reconnects, the movement profile handed to the pathfinder
 //   - chat intake: every message goes through filter.js (order / confirm / reject / stop / cancel)
 //   - order bookkeeping: one player's order at a time, "busy" replies, confirmation questions
@@ -8,10 +8,10 @@
 // Behaviour lives elsewhere:
 //   lib/reflexes.js    fight, defend players, retreat, escape lava, air, eat, wear armor
 //   lib/protection.js  never break player builds          lib/memory-manager.js  reads and saves memory.json
-//   lib/worlds.js      one cache folder per server
+//   lib/worlds.js      one cache folder per server    lib/server-settings.js  settings of that server
 //   lib/idle.js        what to do with no order            lib/helpers.js  world and inventory queries
 //   lib/actions.js     walking and finding targets, shared by the commands
-//   optimization/      one folder per task: guide.md (for Claude), settings.js, commands.js (hot-reloadable)
+//   optimization/      one folder per task: settings.js (values + help for Claude), commands.js (hot-reloadable)
 // Usage: node static-configs/bot.js <ip> <port> <botName>   or   node static-configs/bot.js [profile]   (profiles: metadata/metadata.json -> servers)
 const fs = require('fs')
 const path = require('path')
@@ -60,6 +60,8 @@ const worldName = worlds.folderName(server.host, server.port)
 const WORLD_DIR = worlds.dir(worldName)
 const LOG_FILE = path.join(WORLD_DIR, 'logs', 'events.log')
 fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true })
+const serverSettings = require('../lib/server-settings')(path.join(WORLD_DIR, 'settings.json'), path.join(DIR, 'metadata', 'server-settings.json'))
+const VIEW_CHUNKS = 32 // ask for the most Minecraft allows; the server sends what it permits
 const MSG = () => config.messages
 const ORD = () => config.orders || {}
 const opt = name => optimization.settings(name)
@@ -112,6 +114,7 @@ let spawned = false
 let timers = []
 let reconnectDelay = 5000
 let reconnectAttempts = 0
+let joins = 0
 let noReconnect = false
 
 function start () {
@@ -121,7 +124,8 @@ function start () {
     port: server.port,
     version: server.version === 'auto' ? false : server.version,
     username,
-    auth: config.account.auth
+    auth: config.account.auth,
+    viewDistance: VIEW_CHUNKS
   })
   bot.loadPlugin(pathfinder)
   bot.once('spawn', onFirstSpawn)
@@ -129,7 +133,11 @@ function start () {
   bot.on('whisper', (u, m) => onChat(u, m, true))
   bot.on('entityHurt', e => reflexes.onHurt(e))
   bot.on('blockUpdate', (a, b) => protection.onBlockUpdate(a, b))
-  bot.on('playerCollect', collector => { if (collector === bot.entity) reflexes.scheduleArmor() })
+  bot.on('playerCollect', (collector, what) => {
+    if (collector === bot.entity) reflexes.scheduleArmor()
+    const it = what && what.getDroppedItem && what.getDroppedItem()
+    if (it) memory.pickedUp(it.name, what.position)
+  })
   bot.on('death', () => { log('death', `died at ${helpers.pos()}`, true); stopAll('died') })
   bot.on('kicked', r => {
     if (!config.reconnect.onKick) noReconnect = true
@@ -148,17 +156,27 @@ function start () {
   })
 }
 
+// this server's own settings; "max" becomes its view distance in blocks
+function applyServerSettings () {
+  const maxBlocks = Math.min(bot.game.serverViewDistance || 10, VIEW_CHUNKS) * 16
+  try {
+    const { created, values } = serverSettings.load(maxBlocks)
+    optimization.setOverrides(values)
+    log('settings', `${created ? 'created' : 'loaded'} settings.json of ${worldName}; max = ${maxBlocks} blocks`)
+  } catch (e) { log('error', `settings.json of ${worldName} not applied: ${e.message}`) }
+}
 function onFirstSpawn () {
   spawned = true; reconnectDelay = 5000; reconnectAttempts = 0
+  applyServerSettings()
   setMoves()
   bot.pathfinder.thinkTimeout = opt('movement').thinkTimeoutMs
   lastCommandAt = Date.now()
   timers.push(setInterval(() => safe(reflexes.dangerTick), 250))
   timers.push(setInterval(() => safe(idle.tick), 500))
-  timers.push(setInterval(() => safe(() => memory.rememberPlayers(bot)), 10000))
+  timers.push(setInterval(() => safe(() => memory.rememberPlayers(bot)), 2000))
   timers.push(setInterval(pumpChat, config.chat.minIntervalMs))
   setTimeout(reflexes.scheduleArmor, 2000)
-  log('spawn', `joined ${serverName} as ${bot.username} (MC ${bot.version}) at ${helpers.pos()}`, true)
+  log('spawn', `joined ${serverName} as ${bot.username} (MC ${bot.version}) at ${helpers.pos()}`, joins++ > 0) // the first join is reported by start.js
 }
 const safe = fn => { try { const p = fn(); if (p && p.catch) p.catch(e => log('error', e.message)) } catch (e) { log('error', e.message) } }
 
@@ -186,13 +204,57 @@ function template (key, vars = {}) {
 // An order starts when an @claude instruction is accepted and lasts while a task runs or is paused by a
 // reflex, while the bot waits for that player's answer, and for orders.graceSec after the last activity
 // (Claude thinking between commands). `free`, @cancel, !stop and stop end it at once.
-let order = null // { player, text, at, last }
+let order = null // { player, text, at, last, acked, understood, confirmed }
+let blockedUntil = 0 // after a player's stop/cancel: late commands of the dropped order are refused
+let lastOrderPlayer = null // whom the bot goes back to when it is free
 let awaitReply = null // { player, until }  the bot asked this player something (need / confirm ...)
-let awaitConfirm = null // { player, until, fromFilter, text, playbooks, whisper }  a yes/no question is open
+let awaitConfirm = null // { player, until, fromFilter, text, playbooks, whisper, asked, msg }  a yes/no question is open
 function touchOrder () { if (order) order.last = Date.now() }
 function endOrder (why) {
   if (order) log('order', `${order.player}'s order ended: ${why}`)
   order = null; awaitReply = null; awaitConfirm = null
+}
+// "OK" once per order, as soon as work on it really starts
+function acknowledge (o) {
+  if (!o || o !== order || o.acked || awaitConfirm) return
+  o.acked = true; say(MSG().ok)
+}
+// in: message key → out: true when the player of the current order says yes (no answer in time = no)
+async function ask (msg, token) {
+  const o = order
+  if (!o) return false
+  const q = { player: o.player, until: Date.now() + config.chat.confirmWindowSec * 1000, asked: true, msg, answer: null }
+  awaitConfirm = q; awaitReply = { player: o.player, until: q.until }
+  say(MSG()[msg])
+  log('confirm', `asked ${o.player}: ${msg}`)
+  while (order === o && Date.now() < q.until && !q.answer) { await sleep(100); if (token) check(token) }
+  if (awaitConfirm === q) { awaitConfirm = null; awaitReply = null }
+  if (order !== o || q.answer !== 'yes') return false
+  if (msg === 'confirm') o.confirmed = true
+  acknowledge(o)
+  return true
+}
+// rule 6: a big job needs the player's yes, unless this order already has it
+async function requireConfirm (token) {
+  if (order && !order.confirmed && !await ask('confirm', token)) throw fail('the player did not confirm', { ends: true })
+}
+// An error that already knows what to tell the player: reply = { msg, item } → said by itself when an order runs;
+// told = the player knows; ends = the order is over.
+const fail = (text, { reply, told, ends } = {}) => Object.assign(new Error(text), { reply, told, ends })
+function finishOrder (o) { // last=true and it worked
+  if (!o || o !== order) return
+  if (!o.understood) say(MSG().done)
+  endOrder('finished')
+}
+// → true when the player has been told, so Claude does not need to
+function reportFailure (e, o, last) {
+  if (!o || o !== order || !(e.reply || e.told || e.ends)) return false
+  if (e.reply) {
+    say(template(e.reply.msg, e.reply))
+    if (['need', 'needTool'].includes(e.reply.msg)) awaitReply = { player: o.player, until: replyUntil() }
+    else endOrder(`said ${e.reply.msg}`)
+  } else if (e.ends || last) endOrder(e.message)
+  return true
 }
 const replyUntil = () => Date.now() + (ORD().replyWindowSec ?? 300) * 1000
 const waitingFor = p => (awaitReply && awaitReply.player === p && Date.now() < awaitReply.until) ||
@@ -223,7 +285,7 @@ function onChat (username, message, whisper) {
 
   // a bare yes/no right after the bot asked this player for confirmation
   if (awaitConfirm && awaitConfirm.player === username && Date.now() < awaitConfirm.until) {
-    const a = filter.answer(msg)
+    const a = filter.answer(msg) || (['order', 'ignore'].includes(r.kind) && r.text ? filter.answer(r.text) : null) // "yes" or "@claude yes"
     if (a) return onConfirmAnswer(username, a)
   }
 
@@ -242,6 +304,8 @@ function onChat (username, message, whisper) {
   if (answering) { awaitReply = null; touchOrder(); return queueInstruction(username, r.text, { whisper, answering, playbooks: r.playbooks }) }
 
   order = { player: username, text: r.text, at: Date.now(), last: Date.now() }
+  lastOrderPlayer = username
+  blockedUntil = 0
   if (r.kind === 'confirm') { // rule 6: ask first, wake Claude only on "yes"
     awaitConfirm = { player: username, until: Date.now() + config.chat.confirmWindowSec * 1000, fromFilter: true, text: r.text, playbooks: r.playbooks, whisper }
     awaitReply = { player: username, until: awaitConfirm.until }
@@ -254,6 +318,8 @@ function onChat (username, message, whisper) {
 function onConfirmAnswer (username, a) {
   const c = awaitConfirm
   awaitConfirm = null; awaitReply = null
+  if (c.asked) { c.answer = a; touchOrder(); return } // a running command waits for it (ask)
+  if (a === 'yes' && order && c.msg !== 'protected') order.confirmed = true
   if (c.fromFilter) { // the bot asked on its own: "no" never reaches Claude
     if (a === 'no') { log('confirm', `${username} declined: ${c.text}`); return endOrder('declined') }
     touchOrder()
@@ -263,13 +329,16 @@ function onConfirmAnswer (username, a) {
   if (a === 'no') endOrder('declined'); else touchOrder()
 }
 function playerStop (username, how) {
+  const working = !!(order || task || suspended)
+  if (working) blockedUntil = Date.now() + 20000
   stopAll(`${how} from ${username}`, true)
   endOrder(`${how} from ${username}`)
   say(MSG().ok)
-  log('stop', `${how} from ${username}: everything stopped, idle paused`, true)
+  log('stop', `${how} from ${username}: everything stopped, idle paused`, working) // Claude only needs to know when it was working
 }
 function playerCancel (username) {
   if (!order && !task && !suspended) { log('cancel', `${username}: nothing to cancel`); return }
+  blockedUntil = Date.now() + 20000
   const whose = order ? `${order.player}'s order (${order.text})` : 'the current task'
   cancelTask(`cancelled by ${username}`)
   dropSuspended(`cancelled by ${username}`)
@@ -381,11 +450,16 @@ Object.assign(ctx, {
   // with a token, only the task that owns it may change movements (a cancelled task can't clobber a newer one)
   setMoves: (opts = {}, token) => { if (token && !isCurrent(token)) return; setMoves(opts) },
   getMoves: () => movesOpts,
+  fail, ask, requireConfirm,
+  hasOrder: () => !!order,
+  acked: () => { if (order) order.acked = true },
+  understood: () => { if (order) { order.acked = order.understood = true; say(MSG().understood) } },
   orderText: () => order ? `${order.player}: ${order.text}` : 'none',
   orderPlayer: () => order && order.player,
+  lastOrderPlayer: () => lastOrderPlayer,
   endOrder,
   setAwaitReply: player => { awaitReply = { player, until: replyUntil() } },
-  setAwaitConfirm: player => { awaitConfirm = { player, until: Date.now() + config.chat.confirmWindowSec * 1000 } },
+  setAwaitConfirm: (player, msg) => { awaitConfirm = { player, msg, until: Date.now() + config.chat.confirmWindowSec * 1000 } },
   touch: () => { lastCommandAt = Date.now() },
   setIdle: on => { idle.setEnabled(on); lastCommandAt = Date.now(); if (!on) stopMotion(); return on },
   events: n => recent.slice(-n).map(fmt).join('\n') || 'no events'
@@ -420,6 +494,7 @@ const CORE = {
     delete require.cache[require.resolve('./filter')]
     filter = require('./filter')
     const books = optimization.reload()
+    if (spawned) applyServerSettings()
     protection.clearProtectCache()
     idle.reset()
     return `metadata, filter and ${books.length} task folders reloaded; ${loadSkills()}`
@@ -428,7 +503,12 @@ const CORE = {
   shutdown: () => { noReconnect = true; shutdown(); return 'bot stopped' }, // ends the process, on any OS
   connect: () => { if (spawned) return 'already connected'; reconnectAttempts = 0; start(); return 'connecting' },
   worlds: () => worlds.list().map(n => n + (n === worldName ? ' (current)' : '')).join('\n') || 'none',
-  forgetworld: ({ name }) => { touchOrder(); return forgetWorld(name) },
+  forgetworld: async ({ name }) => { // cannot be undone
+    touchOrder()
+    const folder = name === undefined ? worldName : worlds.find(name) // unknown name: fails before asking
+    await requireConfirm()
+    return forgetWorld(folder)
+  },
   status: () => `${spawned ? 'connected' : 'offline'} to ${serverName} (${server.host}:${server.port})`
 }
 // Delete what is saved about one server (default: the one the bot is on, which then starts empty).
@@ -445,21 +525,43 @@ function forgetWorld (text) {
   return `deleted saved data for ${name}`
 }
 async function handleCommand ({ cmd, args = {}, wait }) {
-  if (CORE[cmd]) return CORE[cmd](args)
+  const o = order
+  const last = args.last === true // last step of the order: say done and end it when it worked
+  delete args.last
+  if (args.stacks !== undefined) { args.count = args.stacks * 64; delete args.stacks }
+  const told = e => { e.message += ' [player told]'; return e }
+  if (CORE[cmd]) {
+    try {
+      const r = await CORE[cmd](args)
+      if (last) finishOrder(o)
+      return r
+    } catch (e) { throw reportFailure(e, o, last) ? told(e) : e }
+  }
   if (!spawned) throw new Error('bot is not connected to the server')
   touchOrder() // Claude is still working on the order
-  if (skills.instant[cmd]) return skills.instant[cmd](args)
+  if (skills.instant[cmd]) { const r = await skills.instant[cmd](args); if (last) finishOrder(o); return r }
   const fn = skills.tasks[cmd]
   if (!fn) throw new Error(`unknown command ${cmd}. Commands: ${[...Object.keys(CORE), ...Object.keys(skills.instant), ...Object.keys(skills.tasks)].join(', ')}`)
+  if (!order && Date.now() < blockedUntil) throw new Error('refused: the player just stopped or cancelled this order; do not continue it')
   // A reflex (fight, eat, escape) is short: wait for it instead of failing the command.
   for (let t = 0; reflex && t < 120; t++) await sleep(500)
   if (reflex) throw new Error(`busy with reflex "${reflex.name}" for over a minute; retry later`)
   let replied = false
   const cancelled = e => /^cancelled \(/.test(e.message) // replaced by a newer command, stop, @cancel: not a failure
+  const ackTimer = setTimeout(() => acknowledge(o), 700) // not when it fails at once (missing tool ...)
   const p = runTask(cmd, fn, args).then(
-    r => { if (replied) log('task', `${cmd} done: ${r}`, true); return r }, // background task finished: wake Claude
+    r => {
+      clearTimeout(ackTimer)
+      const ended = last && o && o === order
+      if (last) finishOrder(o); else acknowledge(o)
+      if (replied) log('task', `${cmd} done: ${r}`, !ended) // background task finished: wake Claude if there is more to do
+      return r
+    },
     e => {
-      if (replied) log('task', `${cmd} ${cancelled(e) ? 'ended' : 'failed'}: ${e.message}`, !cancelled(e))
+      clearTimeout(ackTimer)
+      const known = !cancelled(e) && reportFailure(e, o, last)
+      if (known) told(e)
+      if (replied) log('task', `${cmd} ${cancelled(e) ? 'ended' : 'failed'}: ${e.message}`, !cancelled(e) && !known)
       throw e
     })
   const seconds = wait ?? (skills.quickWait || {})[cmd] ?? 60

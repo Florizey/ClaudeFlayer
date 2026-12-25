@@ -46,6 +46,8 @@ function loadJson (file, fallback) {
   }
 }
 let config = loadJson(METADATA_FILE)
+// CLAUDEFLAYER_OWNERS=a,b: only these players give orders to this bot process (several bots at once); default: metadata owners
+const OWNERS_ENV = process.env.CLAUDEFLAYER_OWNERS ? process.env.CLAUDEFLAYER_OWNERS.split(',').map(s => s.trim()).filter(Boolean) : null
 // <ip> <port> <botName> on the command line win over the profile and account in metadata.json
 const [argServer, argPort, argName] = process.argv.slice(2)
 if (argPort !== undefined && !(/^\d+$/.test(argPort) && argPort >= 1 && argPort <= 65535)) { console.error(`Bad port "${argPort}". Usage: node static-configs/bot.js <ip> <port> <botName>`); process.exit(1) }
@@ -279,7 +281,8 @@ function onChat (username, message, whisper) {
   if (!bot || username === bot.username) return
   const msg = String(message).trim()
   log('chat', `${username}${whisper ? ' (whisper)' : ''}: ${msg}`)
-  if (config.owners.length && !config.owners.includes(username)) return
+  const owners = OWNERS_ENV || config.owners
+  if (owners.length && !owners.includes(username)) return
   const players = Object.keys(bot.players).filter(n => n !== bot.username)
   const r = filter.classify(msg, { prefix: config.prefix, players })
   if (r.kind === 'stop' && r.how === '!stop') return playerStop(username, '!stop')
@@ -598,5 +601,5 @@ api.on('error', e => { console.error(`control API: ${e.message} (is another bot 
 const CONTROL_PORT = Number(process.env.CLAUDEFLAYER_PORT) || config.control.port // CLAUDEFLAYER_PORT: several bots at once
 api.listen(CONTROL_PORT, config.control.host, () => log('control', `API on http://${config.control.host}:${CONTROL_PORT}, server profile "${serverName}"`))
 
-if (!config.owners.length) log('warning', 'owners is empty: any player can give instructions')
+if (!(OWNERS_ENV || config.owners).length) log('warning', 'owners is empty: any player can give instructions')
 start()

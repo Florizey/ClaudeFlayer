@@ -7,14 +7,15 @@ const load = Module._load
 let lib
 const real = name => load(name, module, false)
 const world = {}
+const MC = process.env.TEST_MC || '1.21.11' // the game data of this version
 
 function createBot () {
   const { Vec3 } = real('vec3')
-  const registry = real('prismarine-registry')('1.21.11')
+  const registry = real('prismarine-registry')(MC)
   const { Recipe } = real('prismarine-recipe')(registry)
   const bot = new EventEmitter()
   const blocks = new Map()
-  let ids = 100; let inv = {}; let takes = true; let failWalks = 0; let digMs = 1; let goal = null
+  let ids = 100; let inv = {}; let takes = true; let failWalks = 0; let digMs = 1; let loseDrops = 0; let goal = null
   const K = p => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`
   const drops = require('../optimization/mining/settings').settings.drops
   const add = (n, c) => { inv[n] = (inv[n] || 0) + c; if (inv[n] <= 0) delete inv[n] }
@@ -40,7 +41,7 @@ function createBot () {
     },
     findBlock: o => { const p = bot.findBlocks({ ...o, count: 1 })[0]; return p ? bot.blockAt(p) : null },
     nearestEntity: f => Object.values(bot.entities).filter(f).sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0] || null,
-    dig: async b => { await new Promise(resolve => setTimeout(resolve, digMs)); blocks.set(K(b.position), 'air'); add(drops[b.name] || b.name, 1) },
+    dig: async b => { await new Promise(resolve => setTimeout(resolve, digMs)); blocks.set(K(b.position), 'air'); if (loseDrops > 0) { loseDrops--; return } add(registry.itemsByName[drops[b.name]] ? drops[b.name] : b.name, 1) },
     placeBlock: async (ref, d) => { const h = world.held; blocks.set(K(ref.position.plus(d)), h); add(h, -1) },
     attack: e => { if (--e.hp <= 0) { remove(e); if (e.drop) spawnItem(e.drop, 2, e.position) } },
     recipesAll: (id, m, table) => Recipe.find(id, null).filter(r => !r.requiresTable || table),
@@ -60,15 +61,15 @@ function createBot () {
     goto: async g => { await new Promise(resolve => setTimeout(resolve, 2)); if (failWalks > 0) { failWalks--; throw new Error('No path to the goal!') } moveTo(g) }
   }
   process.on('message', m => {
-    if (m.reset) { blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 1; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
+    if (m.reset) { blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 1; loseDrops = 0; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
     if (m.chat) bot.emit('chat', m.chat[0], m.chat[1])
     if (m.inv) inv = { ...m.inv }
     if (m.blocks) for (const [x, y, z, n] of m.blocks) blocks.set(`${x},${y},${z}`, n)
     // blocks that change while the bot watches: [x, y, z, new name], in the order the server sends them
     if (m.change) for (const [x, y, z, n] of m.change) { const p = new Vec3(x, y, z); const old = bot.blockAt(p); blocks.set(K(p), n); bot.emit('blockUpdate', old, bot.blockAt(p)) }
-    if (m.mobs) for (const [n, x, drop, type] of m.mobs) { const e = { id: ++ids, type: type || 'animal', name: n, position: new Vec3(x, 64, 0), height: 1, isValid: true, hp: 1, drop }; bot.entities[e.id] = e }
+    if (m.mobs) for (const [n, x, drop] of m.mobs) { const known = registry.entitiesByName[n]; const e = { id: ++ids, type: known.type, kind: known.category, name: n, position: new Vec3(x, 64, 0), height: 1, isValid: true, hp: 1, drop }; bot.entities[e.id] = e }
     if (m.item) spawnItem(m.item[0], m.item[1], bot.entity.position.offset(4, 0, 0))
-    if (m.set) { if ('inWater' in m.set) bot.entity.isInWater = m.set.inWater; if ('onGround' in m.set) bot.entity.onGround = m.set.onGround; if (m.set.pos) bot.entity.position = new Vec3(...m.set.pos); if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('digMs' in m.set) digMs = m.set.digMs }
+    if (m.set) { if ('inWater' in m.set) bot.entity.isInWater = m.set.inWater; if ('onGround' in m.set) bot.entity.onGround = m.set.onGround; if (m.set.pos) bot.entity.position = new Vec3(...m.set.pos); if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('digMs' in m.set) digMs = m.set.digMs }
     if (m.hurt) bot.emit('entityHurt', bot.entity)
     if (m.ask) {
       const mv = world.moves
@@ -83,6 +84,7 @@ function createBot () {
 
 Module._load = function (request, ...rest) {
   if (request === 'mineflayer') return { createBot }
+  if (request === '../lib/versions') return { detect: async () => ({ version: MC, name: MC }) } // tested on its own
   if (request !== 'mineflayer-pathfinder') return load.call(this, request, ...rest)
   if (lib) return lib
   const { Vec3 } = real('vec3')

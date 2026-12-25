@@ -10,23 +10,28 @@
   "chat": {
     "autoAck": false,
     "minIntervalMs": 1100,
-    "confirmWindowSec": 120
+    "confirmWindowSec": 20
   },
   "messages": {
     "ok": "OK",
     "understood": "Understood",
     "done": "Done",
     "harm": "Sorry, I can't harm players.",
-    "unknown": "Sorry, I don't know.",
-    "confirm": "This task requires additional confirmation and will burn tokens, are you sure you want to continue?",
+    "hello": "Hello {player} :3",
+    "unknown": "I don't know",
+    "outOfContext": "Sorry, your message is out of context",
+    "confirm": "A little too complex for me, you sure?",
     "protected": "That would break a player build. Continue?",
     "need": "I need {item}.",
     "needTool": "I need a {item} for this.",
     "askFood": "sorry ma boyz, you got something to eat?",
-    "cant": "Can't do that.",
+    "cant": ["Can't do that. Blocky hands.", "Can't do that. Physics won.", "Can't do that, even with diamonds."],
     "notFound": "Can't find {item}.",
+    "partial": "I could only get {got} of {total}.",
     "lost": "I'm a little lost, please come closer to me so that I can find you",
     "notReceived": "I dropped your items at {coordinates} but you haven't received them",
+    "stillWorking": "I'm still working on your previous order, you sure?",
+    "noConfirmation": "I haven't received any confirmation, cancelling the task",
     "busy": "Currently I'm working with {player}'s task, sorry.",
     "swim": "I'm a really bad swimmer, are you sure you want to continue?"
   },

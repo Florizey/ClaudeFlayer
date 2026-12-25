@@ -47,6 +47,7 @@ module.exports = function (ctx, actions, tasks) {
         while (!args.giveArgs && args.done < count) {
           try { await killOne(args, token) } catch (e) {
             if (!args.done || !e.reply) throw e
+            args.result = { got: args.done, total: count }
             note = `; only ${args.done} of ${count} ${target} found`; break
           }
           args.done++

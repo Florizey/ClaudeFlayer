@@ -27,5 +27,12 @@ if (!problems.length) {
   for (const c of Object.keys(help)) if (!tasks[c] && !instant[c] && !core.includes(c)) problems.push(`help for a command that does not exist: ${c}`)
   console.log(`${optimization.names().length} tasks, ${Object.keys(tasks).length + Object.keys(instant).length} commands`)
 }
+const talk = require('../static-configs/smalltalk')
+for (const l of talk.lines()) if (talk.words(l) > talk.MAX_WORDS) problems.push(`smalltalk.js: more than ${talk.MAX_WORDS} words: "${l}"`)
+// both launchers must say the same
+const text = f => fs.readFileSync(path.join(ROOT, 'static-configs', f), 'utf8')
+for (const line of ['Hello, to start using the bot please specify:', '1. Server IP', '2. Server port', "3. Bot's name? (3-16 letters, digits or _)", "I'm missing the following dependencies", 'Should I go forward and install them myself?']) {
+  for (const f of ['start.sh', 'start.cmd']) if (!text(f).includes(line)) problems.push(`static-configs/${f}: missing "${line}"`)
+}
 console.log(problems.length ? problems.join('\n') : 'all good')
 process.exitCode = problems.length ? 1 : 0

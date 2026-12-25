@@ -8,6 +8,7 @@
 // Behaviour lives elsewhere:
 //   lib/reflexes.js    fight, defend players, retreat, escape lava, air, eat, wear armor
 //   lib/protection.js  never break player builds          lib/memory-manager.js  reads and saves memory.json
+//   lib/versions.js    which Minecraft version the server runs
 //   lib/worlds.js      one cache folder per server    lib/server-settings.js  settings of that server
 //   lib/idle.js        what to do with no order            lib/helpers.js  world and inventory queries
 //   lib/actions.js     walking and finding targets, shared by the commands
@@ -53,7 +54,9 @@ const [argServer, argPort, argName] = process.argv.slice(2)
 if (argPort !== undefined && !(/^\d+$/.test(argPort) && argPort >= 1 && argPort <= 65535)) { console.error(`Bad port "${argPort}". Usage: node static-configs/bot.js <ip> <port> <botName>`); process.exit(1) }
 if (argName !== undefined && !/^\w{3,16}$/.test(argName)) { console.error(`Bad bot name "${argName}": use 3-16 letters, digits or _`); process.exit(1) }
 const serverName = argPort ? `${argServer}:${argPort}` : argServer || config.defaultServer
-const server = argPort ? { host: argServer, port: Number(argPort), version: 'auto' } : config.servers[serverName]
+// a version set for this address in metadata.json counts, for servers that do not tell theirs
+const known = argPort && Object.values(config.servers).find(s => s.host === argServer && s.port === Number(argPort))
+const server = argPort ? { host: argServer, port: Number(argPort), version: known ? known.version : 'auto' } : config.servers[serverName]
 const username = argName || config.account.username
 if (!server) { console.error(`Unknown server "${serverName}". Known: ${Object.keys(config.servers).join(', ')}`); process.exit(1) }
 // everything the bot saves belongs to the server it is on: cache/<host>_<port>/
@@ -65,6 +68,7 @@ const LOG_FILE = path.join(WORLD_DIR, 'logs', 'events.log')
 fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true })
 const serverSettings = require('../lib/server-settings')(path.join(WORLD_DIR, 'settings.json'), path.join(DIR, 'metadata', 'server-settings.json'))
 const VIEW_CHUNKS = 32 // ask for the most Minecraft allows; the server sends what it permits
+const versions = require('../lib/versions')
 const MSG = () => config.messages
 const ORD = () => config.orders || {}
 const opt = name => optimization.settings(name)
@@ -120,12 +124,25 @@ let reconnectAttempts = 0
 let joins = 0
 let noReconnect = false
 
-function start () {
+async function start () {
   noReconnect = false
+  let version = server.version
+  if (!version || version === 'auto') { // asked on every connect: the server may have been updated
+    try {
+      const found = await versions.detect(server)
+      version = found.version
+      log('version', `the server runs ${found.name}, joining with ${version}`)
+    } catch (e) {
+      if (e.unsupported) noReconnect = true // trying again cannot help
+      log(e.unsupported ? 'unsupported' : 'error', e.message || e.code || String(e), !!e.unsupported)
+      return onEnd(e.unsupported ? 'unsupported version' : 'no connection')
+    }
+    if (noReconnect) return // quit was used meanwhile
+  }
   bot = mineflayer.createBot({
     host: server.host,
     port: server.port,
-    version: server.version === 'auto' ? false : server.version,
+    version,
     username,
     auth: config.account.auth,
     viewDistance: VIEW_CHUNKS
@@ -147,16 +164,17 @@ function start () {
     log('kicked', typeof r === 'string' ? r : JSON.stringify(r), true)
   })
   bot.on('error', e => log('error', e.message, spawned))
-  bot.on('end', reason => {
-    timers.forEach(clearInterval); timers = []
-    const was = spawned
-    spawned = false; task = null; reflex = null; dropSuspended('disconnected'); order = null; awaitReply = null; awaitConfirm = null
-    if (noReconnect) { log('disconnected', `${reason}; staying offline (use the connect command)`, was); return }
-    if (++reconnectAttempts > config.reconnect.maxAttempts) { log('disconnected', `${reason}; gave up after ${config.reconnect.maxAttempts} attempts`, true); return }
-    log('disconnected', `${reason}; reconnecting in ${reconnectDelay / 1000}s`, was)
-    setTimeout(start, reconnectDelay)
-    reconnectDelay = Math.min(reconnectDelay * 2, 60000)
-  })
+  bot.on('end', onEnd)
+}
+function onEnd (reason) {
+  timers.forEach(clearInterval); timers = []
+  const was = spawned
+  spawned = false; task = null; reflex = null; dropSuspended('disconnected'); order = null; awaitReply = null; awaitConfirm = null; awaitSwitch = null
+  if (noReconnect) { log('disconnected', `${reason}; staying offline (use the connect command)`, was); return }
+  if (++reconnectAttempts > config.reconnect.maxAttempts) { log('disconnected', `${reason}; gave up after ${config.reconnect.maxAttempts} attempts`, true); return }
+  log('disconnected', `${reason}; reconnecting in ${reconnectDelay / 1000}s`, was)
+  setTimeout(start, reconnectDelay)
+  reconnectDelay = Math.min(reconnectDelay * 2, 60000)
 }
 
 // this server's own settings; "max" becomes its view distance in blocks
@@ -198,7 +216,8 @@ function say (text) {
 }
 function pumpChat () { if (spawned && chatQueue.length) bot.chat(chatQueue.shift()) }
 function template (key, vars = {}) {
-  const t = MSG()[key]
+  let t = MSG()[key]
+  if (Array.isArray(t)) t = t[Math.floor(Math.random() * t.length)] // several wordings
   if (t === undefined) return null
   return t.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '')
 }
@@ -212,26 +231,55 @@ let blockedUntil = 0 // after a player's stop/cancel: late commands of the dropp
 let lastOrderPlayer = null // whom the bot goes back to when it is free
 let awaitReply = null // { player, until }  the bot asked this player something (need / confirm ...)
 let awaitConfirm = null // { player, until, fromFilter, text, playbooks, whisper, asked, msg }  a yes/no question is open
+let awaitSwitch = null // { player, until, r, whisper }  a new order of the same player waits for "you sure?"
 function touchOrder () { if (order) order.last = Date.now() }
 function endOrder (why) {
   if (order) log('order', `${order.player}'s order ended: ${why}`)
-  order = null; awaitReply = null; awaitConfirm = null
+  const next = awaitSwitch
+  order = null; awaitReply = null; awaitConfirm = null; awaitSwitch = null
+  if (next) setTimeout(() => { if (spawned && !order) startOrder(next.player, next.r, next.whisper) }, 0) // nothing in its way anymore
 }
+const confirmUntil = () => Date.now() + config.chat.confirmWindowSec * 1000
+// drop the current order and everything it was doing
+function dropWork (why) {
+  cancelTask(why); dropSuspended(why)
+  stopMotion(); setMoves()
+  endOrder(why)
+}
+// no yes or no in time → the player is told and what waited for the answer is cancelled (questions of a running command: ask)
+setInterval(() => {
+  const now = Date.now()
+  if (awaitSwitch && orderBusy() && awaitSwitch && now >= awaitSwitch.until) { // only the new order; the running one goes on
+    log('confirm', `${awaitSwitch.player} did not answer, new order dropped: ${awaitSwitch.r.text}`)
+    awaitSwitch = null; say(MSG().noConfirmation)
+  }
+  const c = awaitConfirm
+  if (c && !c.asked && now >= c.until) {
+    awaitConfirm = null
+    if (task || suspended) return // work goes on already, the question is settled
+    say(MSG().noConfirmation)
+    if (!c.fromFilter) { blockedUntil = now + 20000; log('cancel', `${c.player} did not confirm. Do not continue the order.`, true) }
+    endOrder('no confirmation')
+  }
+}, 200).unref()
 // "OK" once per order, as soon as work on it really starts
 function acknowledge (o) {
   if (!o || o !== order || o.acked || awaitConfirm) return
   o.acked = true; say(MSG().ok)
 }
-// in: message key → out: true when the player of the current order says yes (no answer in time = no)
+// in: message key → out: true when the player of the current order says yes (no answer in time cancels the order)
 async function ask (msg, token) {
   const o = order
   if (!o) return false
-  const q = { player: o.player, until: Date.now() + config.chat.confirmWindowSec * 1000, asked: true, msg, answer: null }
+  while (awaitSwitch && order === o) { await sleep(100); if (token) check(token) } // one question at a time
+  if (order !== o) return false
+  const q = { player: o.player, until: confirmUntil(), asked: true, msg, answer: null }
   awaitConfirm = q; awaitReply = { player: o.player, until: q.until }
   say(MSG()[msg])
   log('confirm', `asked ${o.player}: ${msg}`)
   while (order === o && Date.now() < q.until && !q.answer) { await sleep(100); if (token) check(token) }
   if (awaitConfirm === q) { awaitConfirm = null; awaitReply = null }
+  if (order === o && !q.answer) { say(MSG().noConfirmation); dropWork('no confirmation'); if (token) check(token) }
   if (order !== o || q.answer !== 'yes') return false
   if (msg === 'confirm') o.confirmed = true
   acknowledge(o)
@@ -244,9 +292,11 @@ async function requireConfirm (token) {
 // An error that already knows what to tell the player: reply = { msg, item } → said by itself when an order runs;
 // told = the player knows; ends = the order is over.
 const fail = (text, { reply, told, ends } = {}) => Object.assign(new Error(text), { reply, told, ends })
-function finishOrder (o) { // last=true and it worked
+// last=true and it worked; result = { got, total } of commands that count: fewer than asked is not "Done"
+function finishOrder (o, result) {
   if (!o || o !== order) return
-  if (!o.understood) say(MSG().done)
+  if (result && result.got < result.total) say(template('partial', result))
+  else if (!o.understood) say(MSG().done)
   endOrder('finished')
 }
 // → true when the player has been told, so Claude does not need to
@@ -284,7 +334,7 @@ function onChat (username, message, whisper) {
   const owners = OWNERS_ENV || config.owners
   if (owners.length && !owners.includes(username)) return
   const players = Object.keys(bot.players).filter(n => n !== bot.username)
-  const r = filter.classify(msg, { prefix: config.prefix, players })
+  const r = filter.classify(msg, { prefix: config.prefix, players, botName: bot.username })
   if (r.kind === 'stop' && r.how === '!stop') return playerStop(username, '!stop')
 
   // a bare yes/no right after the bot asked this player for confirmation
@@ -293,31 +343,61 @@ function onChat (username, message, whisper) {
     if (a) return onConfirmAnswer(username, a)
   }
 
+  if (awaitSwitch && awaitSwitch.player === username) {
+    const a = filter.answer(msg) || (['order', 'ignore'].includes(r.kind) && r.text ? filter.answer(r.text) : null)
+    if (a) return onSwitchAnswer(a)
+  }
+
   if (r.kind === 'ignore') return
+  // questions about the work get facts, not jokes (unless the player is answering a question of the bot)
+  if (['talk', 'order', 'reject'].includes(r.kind) && !(order && waitingFor(username))) {
+    const facts = require('./smalltalk').progress(r.text, task || suspended, orderBusy())
+    if (facts) return say(facts)
+  }
+  if (r.kind === 'talk') return say(r.line)
+  if (r.kind === 'greet') return say(template('hello', { player: username }))
   if (r.kind === 'cancel') return playerCancel(username)
   if (r.kind === 'stop') return playerStop(username, r.how)
   if (r.kind === 'reject') { say(template(r.reply)); log('denied', `${username}: ${r.text} (${r.reason})`); return } // no tokens spent
 
   // busy with someone's order: answer locally (no tokens), unless this player is answering the bot's question
   const answering = !!(order && order.player === username && waitingFor(username))
+  if (orderBusy() && !answering && order.player === username) { // the same player wants something else: which one counts?
+    awaitSwitch = { player: username, until: confirmUntil(), r, whisper }
+    say(MSG().stillWorking)
+    log('confirm', `${username}: ${r.text} (still working on: ${order.text}); asked`)
+    return
+  }
   if (orderBusy() && !answering) {
     say(template('busy', { player: order.player }) || `Currently I'm working with ${order.player}'s task, sorry.`)
     log('busy', `${username}: ${r.text} (working on ${order.player}'s order: ${order.text})`)
     return
   }
-  if (answering) { awaitReply = null; touchOrder(); return queueInstruction(username, r.text, { whisper, answering, playbooks: r.playbooks }) }
-
+  if (answering) {
+    if (awaitConfirm) awaitConfirm.until = confirmUntil() // the player is there, but it was no yes or no
+    awaitReply = null; touchOrder(); return queueInstruction(username, r.text, { whisper, answering, playbooks: r.playbooks })
+  }
+  startOrder(username, r, whisper)
+}
+function startOrder (username, r, whisper, note = '') {
   order = { player: username, text: r.text, at: Date.now(), last: Date.now() }
   lastOrderPlayer = username
   blockedUntil = 0
   if (r.kind === 'confirm') { // rule 6: ask first, wake Claude only on "yes"
-    awaitConfirm = { player: username, until: Date.now() + config.chat.confirmWindowSec * 1000, fromFilter: true, text: r.text, playbooks: r.playbooks, whisper }
+    awaitConfirm = { player: username, until: confirmUntil(), fromFilter: true, text: r.text, playbooks: r.playbooks, whisper }
     awaitReply = { player: username, until: awaitConfirm.until }
     say(MSG().confirm)
     log('confirm', `${username}: ${r.text} (${r.reason}); asked for confirmation`)
     return
   }
-  queueInstruction(username, r.text, { whisper, playbooks: r.playbooks })
+  queueInstruction(username, r.text + note, { whisper, playbooks: r.playbooks })
+}
+function onSwitchAnswer (a) {
+  const { player, r, whisper } = awaitSwitch
+  awaitSwitch = null
+  if (a === 'no') return log('confirm', `${player} keeps the running order, dropped: ${r.text}`)
+  dropWork('replaced by a new order of the player')
+  startOrder(player, r, whisper, ' (instead of the previous order, which is cancelled)')
 }
 function onConfirmAnswer (username, a) {
   const c = awaitConfirm
@@ -334,6 +414,7 @@ function onConfirmAnswer (username, a) {
 }
 function playerStop (username, how) {
   const working = !!(order || task || suspended)
+  awaitSwitch = null
   if (working) blockedUntil = Date.now() + 20000
   stopAll(`${how} from ${username}`, true)
   endOrder(`${how} from ${username}`)
@@ -344,10 +425,8 @@ function playerCancel (username) {
   if (!order && !task && !suspended) { log('cancel', `${username}: nothing to cancel`); return }
   blockedUntil = Date.now() + 20000
   const whose = order ? `${order.player}'s order (${order.text})` : 'the current task'
-  cancelTask(`cancelled by ${username}`)
-  dropSuspended(`cancelled by ${username}`)
-  stopMotion(); setMoves()
-  endOrder(`cancelled by ${username}`)
+  awaitSwitch = null
+  dropWork(`cancelled by ${username}`)
   say(MSG().ok)
   log('cancel', `${username} cancelled ${whose}. Do not continue it.`, true)
 }
@@ -445,6 +524,9 @@ function endReflex (why) {
 Object.assign(ctx, {
   goals, Vec3, sleep, log, optimization, opt,
   spawned: () => spawned,
+  smalltalk: () => require('./smalltalk'),
+  orderWords: () => order ? order.text : '',
+  offContext: () => order ? filter.offContext(order.text) : 'unknown', // which answer fits an order that is none
   task: () => task,
   reflex: () => reflex,
   lastCommandAt: () => lastCommandAt,
@@ -463,7 +545,7 @@ Object.assign(ctx, {
   lastOrderPlayer: () => lastOrderPlayer,
   endOrder,
   setAwaitReply: player => { awaitReply = { player, until: replyUntil() } },
-  setAwaitConfirm: (player, msg) => { awaitConfirm = { player, msg, until: Date.now() + config.chat.confirmWindowSec * 1000 } },
+  setAwaitConfirm: (player, msg) => { awaitConfirm = { player, msg, until: confirmUntil() } },
   touch: () => { lastCommandAt = Date.now() },
   setIdle: on => { idle.setEnabled(on); lastCommandAt = Date.now(); if (!on) stopMotion(); return on },
   events: n => recent.slice(-n).map(fmt).join('\n') || 'no events'
@@ -495,7 +577,7 @@ const CORE = {
   events: ({ n = 30 }) => ctx.events(n),
   reload: () => {
     config = loadJson(METADATA_FILE, config)
-    delete require.cache[require.resolve('./filter')]
+    for (const f of ['./smalltalk', './filter']) delete require.cache[require.resolve(f)]
     filter = require('./filter')
     const books = optimization.reload()
     if (spawned) applyServerSettings()
@@ -557,7 +639,7 @@ async function handleCommand ({ cmd, args = {}, wait }) {
     r => {
       clearTimeout(ackTimer)
       const ended = last && o && o === order
-      if (last) finishOrder(o); else acknowledge(o)
+      if (last) finishOrder(o, args.result); else acknowledge(o)
       if (replied) log('task', `${cmd} done: ${r}`, !ended) // background task finished: wake Claude if there is more to do
       return r
     },

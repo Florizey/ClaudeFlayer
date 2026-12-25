@@ -23,7 +23,9 @@ module.exports = {
     pickupRadius: 5, // collect drops within this distance of the dug block
     nextNearLast: false, // true: take the block closest to the last one dug (finish one tree/vein first)
 
-    // block → item it drops, for `bring` (Minecraft 1.17+). Blocks not listed drop themselves.
+    oldMaterials: { wood: 'axe', dirt: 'shovel', rock: 'pickaxe' }, // Minecraft 1.16
+
+    // block → item it drops, for `bring`. Blocks not listed, or drops a version does not have: the block itself.
     drops: {
       stone: 'cobblestone',
       deepslate: 'cobbled_deepslate',

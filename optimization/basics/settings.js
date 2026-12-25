@@ -4,6 +4,7 @@ module.exports = {
   about: 'talking, the current order, looking around',
   help: {
     say: ['msg=<key> [to=] [item=]', 'send a message (text= for free text); done, harm, unknown, cant, notFound also end the order'],
+    reply: ['text=', 'answer casual talk: playful, at most 5 words; ends the order'],
     state: ['', 'position, health, food, order, nearby, inventory'],
     nearby: ['[radius=]', 'players, mobs and items around'],
     order: ['', 'whose order is running'],

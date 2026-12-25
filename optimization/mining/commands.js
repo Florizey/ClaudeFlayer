@@ -1,8 +1,9 @@
 'use strict'
 // Digging, mining and bringing blocks (also used for wood).
 // Help and tuning: settings.js. Apply edits with `ctl.js reload`.
+const { digGoal } = require('../../lib/reach')
 module.exports = function (ctx, actions, tasks) {
-  const { goals, sleep, memory, check } = ctx
+  const { goals, sleep, memory, check, log } = ctx
   const { B, v, key, S, smartGoto, explore } = actions
 
   // ---------------------------------------------------------------- digging (protected)
@@ -14,6 +15,8 @@ module.exports = function (ctx, actions, tasks) {
   const toolFor = b => { // some ores only list the items that can harvest them
     const m = /mineable\/(axe|pickaxe|shovel|hoe)/.exec(b.material || '')
     if (m) return m[1]
+    const old = S('mining').oldMaterials[b.material] // before 1.17
+    if (old && !b.harvestTools) return old
     const item = B().registry.items[Object.keys(b.harvestTools || {})[0]]
     return item && item.name.split('_').pop()
   }
@@ -30,7 +33,7 @@ module.exports = function (ctx, actions, tasks) {
   async function digAt (block, token, force = false) {
     const bot = B()
     if (!force) { const why = ctx.isProtected(block.position); if (why) throw new Error(`protected: ${why}`) }
-    await smartGoto(new goals.GoalLookAtBlock(block.position, bot.world, { reach: 4 }), token)
+    await smartGoto(digGoal(goals, block.position, bot.world), token)
     check(token)
     while (ctx.isEating()) await sleep(200)
     const tool = bot.pathfinder.bestHarvestTool(block)
@@ -38,19 +41,26 @@ module.exports = function (ctx, actions, tasks) {
     check(token)
     await bot.dig(block, true)
   }
+  const leftLying = new WeakSet() // drops it could not get: not tried again after every block
   async function pickUpDrops (around, token, radius = 5) {
     const bot = B()
     await sleep(400)
-    const drops = Object.values(bot.entities).filter(e => e.name === 'item' && e.position.distanceTo(around) < radius)
+    const drops = Object.values(bot.entities).filter(e => e.name === 'item' && !leftLying.has(e) && e.position.distanceTo(around) < radius)
     for (const d of drops) {
-      check(token)
-      await bot.pathfinder.goto(new goals.GoalNear(d.position.x, d.position.y, d.position.z, 1)).catch(() => {})
+      for (const near of [1, 0]) { // close by is mostly enough; if it still lies there, step onto it
+        check(token)
+        if (!d.isValid) break
+        await bot.pathfinder.goto(new goals.GoalNear(d.position.x, d.position.y, d.position.z, near)).catch(() => {})
+        for (let i = 0; i < 7 && d.isValid; i++) await sleep(100) // a fresh drop can be picked up after half a second
+      }
+      if (d.isValid) leftLying.add(d)
     }
   }
   // movement profile for one task; ignored (and not reset) once the task is no longer the current one
   function withMoves (opts, token, fn) { ctx.setMoves(opts, token); return fn().finally(() => ctx.setMoves({}, token)) }
 
-  const dropOf = block => S('mining').drops[block] || block
+  // some drops do not exist in every version (raw iron came with 1.17; before, the ore drops itself)
+  const dropOf = block => { const d = S('mining').drops[block]; return d && B().registry.itemsByName[d] ? d : block }
   // planks: logs → planks (1 log = 4) → player. `planks` alone = whatever wood is near.
   async function bringPlanks (args, token) {
     const { player, block, count = 1 } = args
@@ -70,6 +80,7 @@ module.exports = function (ctx, actions, tasks) {
       check(token)
       if (!ctx.countItem(planks)) throw new Error(`no ${planks} to bring`)
       args.giveArgs = { player, item: planks, count: Math.min(count, ctx.countItem(planks)) }
+      args.result = { got: args.giveArgs.count, total: count }
     }
     return `${await tasks.give(args.giveArgs, token)} of ${count} asked`
   }
@@ -101,11 +112,28 @@ module.exports = function (ctx, actions, tasks) {
           let id = blockIds(args.block)
           const s = ctx.optimization.forBlock(args.block === 'wood' ? 'oak_log' : args.block)
           const radius = args.max || s.searchRadius
+          const got = () => args.before !== undefined ? ctx.countItem(args.item) - args.before : 0 // really in the inventory, not just dug
+          const report = text => { // what is said at the end counts what it really has
+            const n = got() > 0 ? got() : args.done
+            args.result = { got: Math.min(n, args.count || 1), total: args.count || 1 }
+            return n < args.done ? `${text}; picked up ${n}` : text
+          }
           if (args.done === undefined) args.done = 0
           const total = args.count || 1
           if (!args.skip) args.skip = new Set()
           if (args.done < total) needTool(args.block, total - args.done)
-          while (args.done < total) {
+          // Dug enough, but drops got lost: dig that many more. Not when nothing arrives at all (creative mode, a block without
+          // a drop), and not in a player build: that yes was for the amount asked.
+          const digMore = async () => {
+            if (answers.get(args) || !(got() > (args.gotBefore || 0)) || got() >= total) return false
+            if (args.last) await pickUpDrops(args.last, token, 16)
+            const missing = total - got()
+            if (missing <= 0) return false
+            log('mine', `${missing} ${args.item} got lost, digging more`)
+            args.gotBefore = got(); args.done = total - Math.min(missing, total)
+            return args.done < total
+          }
+          while (args.done < total || await digMore()) {
             check(token)
             const look = count => bot.findBlocks({ matching: id, maxDistance: radius, count }).filter(p => !args.skip.has(key(p)))
             const free = list => list.map(p => bot.blockAt(p)).find(bl => bl && !ctx.isProtected(bl.position))
@@ -119,6 +147,8 @@ module.exports = function (ctx, actions, tasks) {
               args.protectedAt = args.protectedAt || found[0]
               if (answers.get(args)) b = bot.blockAt(found[0])
             }
+            // cutting may have opened the way to blocks it could not reach before
+            if (!b && args.skip.size && args.done > (args.retriedAt || 0)) { args.retriedAt = args.done; args.skip.clear(); continue }
             if (!b && await explore(args, args.block, token)) continue
             // rule 2: only protected ones exist → the player decides, once per command
             if (!b && args.protectedAt && ctx.hasOrder() && !answers.has(args)) {
@@ -133,9 +163,9 @@ module.exports = function (ctx, actions, tasks) {
               throw ctx.hasOrder() ? ctx.fail(`${text}; the player did not allow it`, { ends: true }) : new Error(text)
             }
             if (!b && !args.done) throw ctx.fail(`no unprotected ${args.block} within ${radius}, also further away`, { reply: { msg: 'notFound', item: args.block } })
-            if (b && S('mining').groups[args.block]) { args.block = b.name; id = blockIds(b.name) } // stay with the kind that is near
-            if (!b) return `mined ${args.done}/${total} ${args.block}; no more unprotected ${args.block} within ${radius}`
+            if (!b) return report(`mined ${args.done}/${total} ${args.block}; no more unprotected ${args.block} within ${radius}`)
             needTool(b.name, 1)
+            if (args.before === undefined) { args.item = args.item || dropOf(b.name); args.before = ctx.countItem(args.item) }
             try { await digAt(b, token, answers.get(args) === true) } catch (e) {
               if (token.cancelled) throw e
               args.skip.add(key(b.position))
@@ -143,10 +173,11 @@ module.exports = function (ctx, actions, tasks) {
               continue
             }
             args.done++
+            if (S('mining').groups[args.block]) { args.block = b.name; id = blockIds(b.name) } // stay with the first kind it got
             args.last = b.position
             await pickUpDrops(b.position, token, s.pickupRadius)
           }
-          return `mined ${args.done}/${total} ${args.block}`
+          return report(`mined ${args.done}/${total} ${args.block}`)
         })
       },
       // "bring me N <block>": mine what is missing, then hand everything over. One task, so it survives
@@ -156,7 +187,7 @@ module.exports = function (ctx, actions, tasks) {
         const { player, block, count = 1 } = args
         if (!player || !block) throw new Error('need player= and block=')
         if (/(^|_)planks$/.test(block)) return bringPlanks(args, token)
-        if (!args.mineArgs) args.mineArgs = { block, max: args.max, count: Math.max(0, count - ctx.countItem(args.item || dropOf(block))) }
+        if (!args.mineArgs) args.mineArgs = { block, item: args.item, max: args.max, count: Math.max(0, count - ctx.countItem(args.item || dropOf(block))) }
         let note = ''; let refused = null
         if (!args.giveArgs && args.mineArgs.count > 0) {
           try { await tasks.mine(args.mineArgs, token) } catch (e) {
@@ -171,6 +202,7 @@ module.exports = function (ctx, actions, tasks) {
           const have = Math.min(count, ctx.countItem(item))
           if (!have) throw refused || ctx.fail(`no ${item} to bring${note}`, { reply: { msg: 'notFound', item: block } })
           args.giveArgs = { player, item, count: have }
+          args.result = { got: have, total: count }
         }
         const r = await tasks.give(args.giveArgs, token)
         return `${r} of ${count} asked${note}`

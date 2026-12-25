@@ -20,6 +20,8 @@ module.exports = function (ctx, actions) {
       state: () => ctx.stateText(),
       nearby: ({ radius }) => ctx.nearbyText(radius),
       say: args => {
+        if (args.msg === 'unknown' && ctx.smalltalk().lecture(ctx.orderWords())) args = { text: ctx.smalltalk().professor(), over: true }
+        else if (args.msg === 'unknown') args = { ...args, msg: ctx.offContext() } // a question or something else
         const out = args.msg ? ctx.template(args.msg, args) : args.text
         if (out == null) throw new Error(`unknown message key "${args.msg}". Keys: ${Object.keys(ctx.config.messages).join(', ')}`)
         ctx.say(out)
@@ -29,7 +31,15 @@ module.exports = function (ctx, actions) {
         // a question to the player: keep the order and let that player answer without being told "busy"
         if (to && ['confirm', 'protected', 'need', 'needTool'].includes(args.msg)) ctx.setAwaitReply(to)
         // the order is over: free the bot for other players at once
-        if (['harm', 'unknown', 'cant', 'notFound', 'done'].includes(args.msg)) ctx.endOrder(`said ${args.msg}`)
+        if (['harm', 'unknown', 'outOfContext', 'cant', 'notFound', 'done'].includes(args.msg) || args.over) ctx.endOrder(`said ${args.msg || 'a joke'}`)
+        return 'sent'
+      },
+      // small talk: a playful line of Claude; the length limit is checked here
+      reply: ({ text }) => {
+        const { words, MAX_WORDS } = ctx.smalltalk()
+        const n = words(text ?? '')
+        if (!n || n > MAX_WORDS) throw new Error(`${n} words; a reply has 1 to ${MAX_WORDS}`)
+        ctx.say(text); ctx.endOrder('small talk')
         return 'sent'
       },
       chat: ({ text }) => { ctx.say(text); return 'sent' },

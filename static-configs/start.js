@@ -1,13 +1,15 @@
 'use strict'
 // Starts bot.js as its own background process, waits until it joined the server and prints the message for the user.
-// Run it through start.sh, which checks the arguments and the dependencies first.
+// Run it through start.sh or start.cmd, which make sure Node.js is there. The same on every operating system.
 const fs = require('fs')
 const path = require('path')
 const http = require('http')
-const { spawn } = require('child_process')
+const { spawn, spawnSync } = require('child_process')
 const { control } = require('../metadata/metadata.json')
 
-const [ip, port, name, retry] = process.argv.slice(2)
+const args = process.argv.slice(2)
+const [ip, port, name] = args.filter(a => !a.startsWith('--'))
+const retry = args.includes('--retry')
 const LOG = path.join(__dirname, '..', 'cache', 'start.log') // output of the bot process since its last start
 const WAIT_MS = 40000
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -30,6 +32,8 @@ function fail (reason) {
 // in: the bot's output → out: why it failed, in one sentence, or null
 function reasonIn (log) {
   const at = `${ip}:${port}`
+  const version = /\[unsupported\] (.*)/.exec(log)
+  if (version) return `${version[1]}.`
   const kicked = /\[kicked\] (.*)/.exec(log)
   if (kicked) return `The server at ${at} kicked the bot: ${(kicked[1].match(/"(?:text|translate|value)":"([^"]+)"/) || [0, kicked[1]])[1].slice(0, 200)}.`
   if (/ECONNREFUSED/.test(log)) return `The server at ${at} refused the connection, so it is probably not running or the port is wrong.`
@@ -39,7 +43,14 @@ function reasonIn (log) {
   return other && `The bot could not join ${at}: ${other[1].slice(0, 200)}.`
 }
 
+function askAgain (question) { console.log(question); process.exit(2) }
+
 async function main () {
+  if (!(/^\d{1,5}$/.test(port) && port >= 1 && port <= 65535)) askAgain('Server port? (1-65535)')
+  if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) askAgain("Bot's name? (3-16 letters, digits or _)")
+  const libs = spawnSync(process.execPath, [path.join(__dirname, '..', 'dependencies', 'install.js'), '--if-missing'], { stdio: ['ignore', 2, 2], windowsHide: true })
+  if (libs.status !== 0) fail('Installing the npm libraries failed, see the output above.')
+
   let running = await send('status')
   if (running !== null && (retry || running.startsWith('offline'))) {
     await send('shutdown')
@@ -49,7 +60,7 @@ async function main () {
 
   fs.mkdirSync(path.dirname(LOG), { recursive: true })
   const out = fs.openSync(LOG, 'w')
-  const bot = spawn(process.execPath, [path.join(__dirname, 'bot.js'), ip, port, name], { detached: true, stdio: ['ignore', out, out] })
+  const bot = spawn(process.execPath, [path.join(__dirname, 'bot.js'), ip, port, name], { detached: true, windowsHide: true, stdio: ['ignore', out, out] })
   let exited = false
   bot.on('exit', () => { exited = true })
   bot.unref()

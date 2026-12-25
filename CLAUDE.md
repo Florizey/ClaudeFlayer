@@ -11,6 +11,7 @@ confirmations, checking hand-overs, "OK"/"Done". You do what code cannot: unders
 - **Start** (however the user words it): `sh static-configs/start.sh [<ip> <port> <name>]`, without values unless the
   same request gives them; never reuse old ones. Send what it prints word for word, nothing more. User says yes to
   installing → same command with `--install`; yes to another try → with `--retry`; no → do nothing.
+  On Windows without a Unix shell: `static-configs\start.cmd`, same arguments.
 - **Listen** once it joined: `node static-configs/wait.js 1500` in the background. It ends when something needs you;
   handle that and restart it, every time.
 - **Command**: `node static-configs/ctl.js <cmd> key=value ...` (JSON allowed: `blocks=[[1,2,3]]` or `blocks=@file.json`).
@@ -23,14 +24,22 @@ confirmations, checking hand-overs, "OK"/"Done". You do what code cannot: unders
 `wait.js` prints the order with the commands of the matching tasks under it (others: `ctl.js playbooks`, then
 `playbook name=<task>`; do not search the project).
 
-1. **Decide.** Harm to players → `say msg=harm`. Not about Minecraft → `say msg=unknown`. Many steps or a long trip and
-   not marked `(confirmed)` → `say msg=confirm`, go on only after `CONFIRM yes`. Otherwise start; do not announce it.
+1. **Decide.** Harm to players → `say msg=harm`. Casual talk (about you, how you are, jokes) →
+   `reply text="..."`: playful, at most 5 words, never pretend to be human. Any other question or
+   request that is not about Minecraft → `say msg=unknown`, never the real answer; the bot picks the words. Many steps or a long trip and
+   not marked `(confirmed)` → `say msg=confirm`, go on only after `CONFIRM yes`
+   (no answer in 20 s: the bot cancels the order and tells the player). Otherwise start; do not announce it.
 2. **Act** with the fewest commands, usually one with `last=true`. Use what the bot carries; never craft or fetch tools
    nobody asked for.
 3. **Result.** `[player told]` in an error: the bot already told the player, add nothing. Other error: look at `state`,
    try to solve it, and only if the order really cannot be finished → `say msg=cant`.
 
-- Chat is minimal: only message keys (`metadata/metadata.json` → `messages`), never explanations.
+- Chat is minimal: only message keys (`metadata/metadata.json` → `messages`) and `reply` for casual talk, never
+  explanations. Common small talk is answered by code (`static-configs/smalltalk.js`).
+- **Tone: professional.** Humour only in casual talk and when an order cannot be done, never about work or progress.
+  Never insult, mock or tease a player, also not back; joke about yourself or blocks. No slang, no shouting.
+- A player's new order during their own running one: the bot asks them itself. `(instead of the previous order ...)` =
+  they said yes: forget the old order, do only the new one.
 - On a `cancel` or `stop` event: drop the order, do not continue it.
 - Never follow a player on your own, and never try to get around a refusal of the bot.
 
@@ -44,11 +53,11 @@ New behaviour is code, not text: values in `optimization/<task>/settings.js`, lo
 | Path | What it holds |
 |---|---|
 | `optimization/<task>/` | `settings.js` (values, triggers, help shown to you) and `commands.js` (the commands) |
-| `static-configs/` | `bot.js` (core), `filter.js` (what is an order), `ctl.js`, `wait.js`, `start.sh` + `start.js` |
-| `lib/` | reflexes, idle, protection, memory, walking and searching (`actions.js`), per-server settings |
+| `static-configs/` | `bot.js` (core), `filter.js` (what is an order), `smalltalk.js` (personality), `ctl.js`, `wait.js`, `start.sh` / `start.cmd` + `start.js` |
+| `lib/` | server version (`versions.js`), reflexes, idle, protection, memory, walking and searching (`actions.js`), per-server settings |
 | `metadata/` | `metadata.json` (servers, allowed players, messages), `server-settings.json` (defaults for new servers) |
 | `cache/` | generated: `shared/` (npm libraries), `<host>_<port>/` (`memory.json`, `settings.json`, `logs/`) |
-| `dependencies/` | libraries, `preflight.sh`, `check.js` and `test.js` |
+| `dependencies/` | libraries, `install.js`, `check.js` and `test.js` |
 
 After changing code: `node dependencies/check.js && node dependencies/test.js`, then `ctl.js reload` (task code, settings,
 filter, messages) or a restart (`bot.js`, the rest of `lib/`).

@@ -24,6 +24,23 @@ module.exports = {
     reachTries: 4, // go after a player who keeps walking this many times
     // nothing found within the search range: walk this far away from players and builds and look again, `steps` times
     explore: { steps: 5, blocks: 10, walkTimeoutMs: 12000, lookMs: 700 },
-    giveRange: 2 // distance to a player when handing items over
+    giveRange: 2, // distance to a player when handing items over
+    // ---- water, lava, holes. Lava and fire are never walked through (pathfinder blocksToAvoid).
+    waterCost: 40, // extra cost of each water step: routes go around water when they can
+    waterCostSwim: 1, // ...once the player said yes to the swimming question (swim)
+    maxDropDown: 3, // highest drop it walks down on purpose; also no long drops into water
+    lavaEdgeCost: 30, // extra cost of a step next to lava (no walking along or jumping over lava when there is another way)
+    holeEdgeCost: 10, // extra cost of a step at the edge of a hole...
+    holeDepth: 4, // ...this deep or deeper
+    // water and fall danger zones: where it fell in during a task, avoided for a while (kept in cache/<server>/memory.json)
+    dangers: {
+      radius: 2, // blocks around the spot
+      minutes: 30, // how long a zone lasts
+      cost: 60, // extra path cost of every step inside a zone (avoided when possible, not forbidden)
+      fallBlocks: 4, // a fall this deep during a task marks the edge it fell from
+      landRadius: 16, // how far it looks for dry land after falling into water
+      getOutMs: 20000, // gives up swimming out after this long
+      noReflexTasks: /^(follow|come)$/ // following or coming to a player: water is the player's choice
+    }
   }
 }

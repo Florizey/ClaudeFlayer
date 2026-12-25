@@ -27,7 +27,8 @@
     "notFound": "Can't find {item}.",
     "lost": "I'm a little lost, please come closer to me so that I can find you",
     "notReceived": "I dropped your items at {coordinates} but you haven't received them",
-    "busy": "Currently I'm working with {player}'s task, sorry."
+    "busy": "Currently I'm working with {player}'s task, sorry.",
+    "swim": "I'm a really bad swimmer, are you sure you want to continue?"
   },
   "orders": { "graceSec": 30, "replyWindowSec": 300 },
   "reconnect": { "onKick": false, "maxAttempts": 5 },

@@ -27,7 +27,7 @@ function createBot () {
   const moveTo = g => { if (g.p) bot.entity.position = g.p(); pick() }
   Object.assign(bot, {
     username: 'Bot', version: 'test', registry, health: 20, food: 20, oxygenLevel: 20, game: { dimension: 'overworld', serverViewDistance: 5 }, time: { timeOfDay: 0 },
-    entity: { id: 1, position: new Vec3(0, 64, 0), yaw: 0, eyeHeight: 1.62 }, players: { Bot: {}, P: { username: 'P', entity: P }, Q: { username: 'Q', entity: Q } }, world: { raycast: () => null },
+    entity: { id: 1, position: new Vec3(0, 64, 0), yaw: 0, eyeHeight: 1.62, onGround: true, isInWater: false }, players: { Bot: {}, P: { username: 'P', entity: P }, Q: { username: 'Q', entity: Q } }, world: { raycast: () => null },
     inventory: { slots: [], items: () => Object.entries(inv).flatMap(([n, c]) => { const out = []; for (; c > 0; c -= 64) out.push({ name: n, type: registry.itemsByName[n].id, count: Math.min(64, c) }); return out }) },
     loadPlugin () {}, quit () {}, clearControlStates () {}, stopDigging () {}, setControlState () {}, lookAt: async () => {}, look: async () => {}, equip: async () => {},
     chat: text => process.send({ said: text }),
@@ -55,7 +55,7 @@ function createBot () {
   }
   bot.tossStack = i => bot.toss(i.type, null, i.count)
   bot.pathfinder = {
-    setMovements () {}, bestHarvestTool: () => null, isMoving: () => false,
+    setMovements: m => { world.moves = m }, bestHarvestTool: () => null, isMoving: () => false,
     setGoal: g => { goal = g; if (g) setTimeout(() => { if (goal === g) moveTo(g) }, 20) },
     goto: async g => { await new Promise(resolve => setTimeout(resolve, 2)); if (failWalks > 0) { failWalks--; throw new Error('No path to the goal!') } moveTo(g) }
   }
@@ -68,9 +68,14 @@ function createBot () {
     if (m.change) for (const [x, y, z, n] of m.change) { const p = new Vec3(x, y, z); const old = bot.blockAt(p); blocks.set(K(p), n); bot.emit('blockUpdate', old, bot.blockAt(p)) }
     if (m.mobs) for (const [n, x, drop, type] of m.mobs) { const e = { id: ++ids, type: type || 'animal', name: n, position: new Vec3(x, 64, 0), height: 1, isValid: true, hp: 1, drop }; bot.entities[e.id] = e }
     if (m.item) spawnItem(m.item[0], m.item[1], bot.entity.position.offset(4, 0, 0))
-    if (m.set) { if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('digMs' in m.set) digMs = m.set.digMs }
+    if (m.set) { if ('inWater' in m.set) bot.entity.isInWater = m.set.inWater; if ('onGround' in m.set) bot.entity.onGround = m.set.onGround; if (m.set.pos) bot.entity.position = new Vec3(...m.set.pos); if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('digMs' in m.set) digMs = m.set.digMs }
     if (m.hurt) bot.emit('entityHurt', bot.entity)
-    if (m.ask) process.send({ inv, block: m.ask.block && name(new Vec3(...m.ask.block)) })
+    if (m.ask) {
+      const mv = world.moves
+      const moves = mv && { liquidCost: mv.liquidCost, maxDropDown: mv.maxDropDown, infiniteLiquidDropdownDistance: mv.infiniteLiquidDropdownDistance }
+      const cost = m.ask.cost && mv ? mv.exclusionAreasStep.reduce((s, f) => s + f({ position: new Vec3(...m.ask.cost) }), 0) : undefined
+      process.send({ inv, block: m.ask.block && name(new Vec3(...m.ask.block)), moves, cost })
+    }
   })
   setTimeout(() => bot.emit('spawn'), 20)
   return bot

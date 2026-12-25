@@ -16,6 +16,7 @@ module.exports = {
     retreatPlayerRange: 64,
     retreatTimeoutMs: 45000,
 
+    aquatic: /^(cod|salmon|pufferfish|tropical_fish|squid|glow_squid|dolphin|drowned|guardian|elder_guardian|turtle|axolotl|tadpole|nautilus)$/, // attack/hunt: asks the swim question first
     ranged: /skeleton|stray|bogged|pillager|blaze|ghast|witch|drowned|breeze/, // mobs that hurt from afar
     meleeThreatRange: 6, // a melee mob this close to the bot is the attacker
     playerThreatRange: 5, // a melee mob this close to a hurt player is the attacker

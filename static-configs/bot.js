@@ -96,7 +96,7 @@ const ctx = { get bot () { return bot }, get config () { return config } }
 // ================================================================ movement profiles (Mineflayer pathfinder)
 // default: never break or place blocks while walking (no tunnelling through houses, no pillars).
 // mining: may dig and scaffold, but never at or near protected blocks.
-function makeMoves ({ dig = false, scaffold = false } = {}) {
+function makeMoves ({ dig = false, scaffold = false, swim = false } = {}) {
   const s = opt('movement')
   const m = new Movements(bot)
   m.allowSprinting = s.sprint
@@ -104,9 +104,29 @@ function makeMoves ({ dig = false, scaffold = false } = {}) {
   m.canOpenDoors = false // pathfinder's own door logic is unreliable; lib/actions.js handles doors
   m.canDig = dig
   if (!scaffold) { m.scafoldingBlocks = []; m.allow1by1towers = false }
+  // water: around it when possible, unless the player said yes to swimming; no long drops, not even into water
+  m.liquidCost = swim || (order && order.swim) ? s.waterCostSwim : s.waterCost
+  m.maxDropDown = s.maxDropDown
+  m.infiniteLiquidDropdownDistance = false
+  m.exclusionAreasStep = [b => memory.dangerCost(b.position) + edgeCost(b.position, s)] // where it fell in before, lava and hole edges
   m.exclusionAreasBreak = [b => protection.protectedCached(b.position) ? 1000 : 0]
   m.exclusionAreasPlace = [b => protection.placeBlockedCached(b.position) ? 1000 : 0]
   return m
+}
+// extra path cost of standing at p (feet): next to lava, or at the edge of a deep hole
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+function edgeCost (p, s) {
+  let c = 0
+  for (const [dx, dz] of SIDES) {
+    const below = bot.blockAt(p.offset(dx, -1, dz))
+    if (!below) continue
+    if (below.name === 'lava' || (bot.blockAt(p.offset(dx, 0, dz)) || {}).name === 'lava') { c = Math.max(c, s.lavaEdgeCost); continue }
+    if (below.boundingBox !== 'empty' || below.name === 'water') continue
+    let deep = true
+    for (let dy = 2; dy <= s.holeDepth && deep; dy++) { const b = bot.blockAt(p.offset(dx, -dy, dz)); deep = !!b && b.boundingBox === 'empty' && b.name !== 'water' }
+    if (deep) c = Math.max(c, s.holeEdgeCost)
+  }
+  return c
 }
 let movesOpts = {}
 function setMoves (opts = {}) { movesOpts = opts; bot.pathfinder.setMovements(makeMoves(opts)) }
@@ -135,6 +155,7 @@ function start () {
   bot.on('chat', (u, m) => onChat(u, m, false))
   bot.on('whisper', (u, m) => onChat(u, m, true))
   bot.on('entityHurt', e => reflexes.onHurt(e))
+  bot.on('path_update', r => reflexes.onPath(r))
   bot.on('blockUpdate', (a, b) => protection.onBlockUpdate(a, b))
   bot.on('playerCollect', (collector, what) => {
     if (collector === bot.entity) reflexes.scheduleArmor()
@@ -234,8 +255,19 @@ async function ask (msg, token) {
   if (awaitConfirm === q) { awaitConfirm = null; awaitReply = null }
   if (order !== o || q.answer !== 'yes') return false
   if (msg === 'confirm') o.confirmed = true
+  if (msg === 'swim') allowSwim(o)
   acknowledge(o)
   return true
+}
+// the player said yes to the swimming question: water is fine for the rest of this order
+function allowSwim (o) {
+  if (!o || o.swim) return
+  o.swim = true
+  if (spawned && !reflex) setMoves(movesOpts)
+}
+// into or under water (aquatic mobs ...): ask the swim question once per order
+async function requireSwim (token) {
+  if (order && !order.swim && !await ask('swim', token)) throw fail('the player did not want the bot in the water', { ends: true })
 }
 // rule 6: a big job needs the player's yes, unless this order already has it
 async function requireConfirm (token) {
@@ -311,9 +343,9 @@ function onChat (username, message, whisper) {
   lastOrderPlayer = username
   blockedUntil = 0
   if (r.kind === 'confirm') { // rule 6: ask first, wake Claude only on "yes"
-    awaitConfirm = { player: username, until: Date.now() + config.chat.confirmWindowSec * 1000, fromFilter: true, text: r.text, playbooks: r.playbooks, whisper }
+    awaitConfirm = { player: username, until: Date.now() + config.chat.confirmWindowSec * 1000, fromFilter: true, text: r.text, playbooks: r.playbooks, whisper, msg: r.msg }
     awaitReply = { player: username, until: awaitConfirm.until }
-    say(MSG().confirm)
+    say(MSG()[r.msg] || MSG().confirm)
     log('confirm', `${username}: ${r.text} (${r.reason}); asked for confirmation`)
     return
   }
@@ -324,6 +356,7 @@ function onConfirmAnswer (username, a) {
   awaitConfirm = null; awaitReply = null
   if (c.asked) { c.answer = a; touchOrder(); return } // a running command waits for it (ask)
   if (a === 'yes' && order && c.msg !== 'protected') order.confirmed = true
+  if (a === 'yes' && order && c.msg === 'swim') allowSwim(order)
   if (c.fromFilter) { // the bot asked on its own: "no" never reaches Claude
     if (a === 'no') { log('confirm', `${username} declined: ${c.text}`); return endOrder('declined') }
     touchOrder()
@@ -454,7 +487,8 @@ Object.assign(ctx, {
   // with a token, only the task that owns it may change movements (a cancelled task can't clobber a newer one)
   setMoves: (opts = {}, token) => { if (token && !isCurrent(token)) return; setMoves(opts) },
   getMoves: () => movesOpts,
-  fail, ask, requireConfirm,
+  fail, ask, requireConfirm, requireSwim,
+  swimAllowed: () => !!(order && order.swim),
   hasOrder: () => !!order,
   acked: () => { if (order) order.acked = true },
   understood: () => { if (order) { order.acked = order.understood = true; say(MSG().understood) } },

@@ -55,7 +55,8 @@ const server = argPort ? { host: argServer, port: Number(argPort), version: 'aut
 const username = argName || config.account.username
 if (!server) { console.error(`Unknown server "${serverName}". Known: ${Object.keys(config.servers).join(', ')}`); process.exit(1) }
 // everything the bot saves belongs to the server it is on: cache/<host>_<port>/
-const worlds = require('../lib/worlds')(CACHE_DIR)
+// CLAUDEFLAYER_CACHE: another folder for this bot's saved data (several bots at once); the libraries stay in cache/shared
+const worlds = require('../lib/worlds')(process.env.CLAUDEFLAYER_CACHE || CACHE_DIR)
 const worldName = worlds.folderName(server.host, server.port)
 const WORLD_DIR = worlds.dir(worldName)
 const LOG_FILE = path.join(WORLD_DIR, 'logs', 'events.log')
@@ -594,7 +595,8 @@ const api = http.createServer((req, res) => {
 })
 api.requestTimeout = 0
 api.on('error', e => { console.error(`control API: ${e.message} (is another bot already running?)`); process.exit(1) })
-api.listen(config.control.port, config.control.host, () => log('control', `API on http://${config.control.host}:${config.control.port}, server profile "${serverName}"`))
+const CONTROL_PORT = Number(process.env.CLAUDEFLAYER_PORT) || config.control.port // CLAUDEFLAYER_PORT: several bots at once
+api.listen(CONTROL_PORT, config.control.host, () => log('control', `API on http://${config.control.host}:${CONTROL_PORT}, server profile "${serverName}"`))
 
 if (!config.owners.length) log('warning', 'owners is empty: any player can give instructions')
 start()

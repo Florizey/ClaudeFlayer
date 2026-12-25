@@ -19,7 +19,7 @@ for (const a of rest) {
   if (k === 'wait') wait = v; else args[k] = v
 }
 const body = JSON.stringify({ cmd, args, wait })
-const req = http.request({ host: config.control.host, port: config.control.port, path: '/cmd', method: 'POST', headers: { 'Content-Type': 'application/json' } }, res => {
+const req = http.request({ host: config.control.host, port: Number(process.env.CLAUDEFLAYER_PORT) || config.control.port, path: '/cmd', method: 'POST', headers: { 'Content-Type': 'application/json' } }, res => {
   let out = ''
   res.on('data', c => { out += c })
   res.on('end', () => { console.log(out); process.exitCode = res.statusCode === 200 ? 0 : 1 })

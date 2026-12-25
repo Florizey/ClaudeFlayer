@@ -21,7 +21,7 @@ function withPlaybooks (text) {
 }
 
 const timeout = Number(process.argv[2] || 1500)
-http.get({ host: config.control.host, port: config.control.port, path: `/wait?timeout=${timeout}` }, res => {
+http.get({ host: config.control.host, port: Number(process.env.CLAUDEFLAYER_PORT) || config.control.port, path: `/wait?timeout=${timeout}` }, res => {
   let out = ''
   res.on('data', c => { out += c })
   res.on('end', () => console.log(withPlaybooks(out)))

@@ -289,6 +289,58 @@ CASES['lost drops are replaced, for any block'] = async t => {
   t.world({ reset: true, blocks: row('sand', 12), set: { loseDrops: 99 } }); t.order('bring 3 sand') // creative mode: nothing ever drops, so it must not dig on and on
   t.has(await t.cmd('bring', { player: 'P', block: 'sand', count: 3, last: true }), 'no sand to bring'); t.is((await t.info([13, 63, 5])).block, 'sand')
 }
+const spread = (name, n, gap = 3) => Array.from({ length: n }, (_, i) => [10 + i * gap, 63, 5, name])
+const count = (list, what) => list.filter(x => x === what).length
+CASES['digs everything first, then collects'] = async t => {
+  t.world({ blocks: spread('dirt', 12), set: { realDrops: true } }); t.order('bring me 10 dirt')
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 10, last: true }), 'gave 10 dirt of 10 asked')
+  const { trace } = await t.info(); t.is(trace.slice(0, 10), Array(10).fill('dig')); t.is([count(trace, 'dig'), count(trace, 'pick')], [10, 10])
+}
+CASES['drops picked up on the way are not looked for again'] = async t => {
+  t.world({ blocks: row('dirt', 12), set: { realDrops: true, digMs: 450 } }); t.order('bring me 6 dirt')
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 6, last: true }), 'gave 6 dirt of 6 asked'); t.is(count((await t.info()).trace, 'dig'), 6)
+}
+CASES['drops that fell far down are found on the ground'] = async t => {
+  t.world({ blocks: Array.from({ length: 5 }, (_, i) => [10 + i * 3, 69, 5, 'dirt']), set: { realDrops: true } }); t.order('bring me 5 dirt') // 5 lower: further than pickupRadius
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 5, last: true }), 'gave 5 dirt of 5 asked')
+}
+CASES['drops far behind are fetched too'] = async t => {
+  t.world({ blocks: spread('dirt', 5, 15), set: { realDrops: true } }); t.order('bring me 5 dirt')
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 5, last: true }), 'gave 5 dirt of 5 asked')
+}
+CASES['fewer blocks than asked: what was dug is still collected'] = async t => {
+  t.world({ blocks: spread('dirt', 3), set: { realDrops: true } }); t.order('bring me 8 dirt')
+  t.has(await t.cmd('bring', { player: 'P', block: 'dirt', count: 8, last: true }), 'gave 3 dirt'); t.is(t.got, { dirt: 3 })
+}
+CASES['lost drops are replaced after collecting'] = async t => {
+  t.world({ blocks: spread('dirt', 9), set: { realDrops: true, loseDrops: 2 } }); t.order('bring me 5 dirt')
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 5, last: true }), 'gave 5 dirt of 5 asked'); t.is(count((await t.info()).trace, 'dig'), 7)
+}
+CASES['a fight in between does not lose the drops'] = async t => {
+  t.world({ blocks: spread('dirt', 9), set: { realDrops: true, digMs: 200 } }); t.order('bring me 6 dirt')
+  const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 6, last: true }); await sleep(700); t.world({ mobs: [['zombie', 14]], hurt: true })
+  t.is(await r, 'gave 6 dirt of 6 asked'); t.is((await t.info()).inv, {})
+}
+CASES['a drop it cannot get to is skipped and replaced'] = async t => {
+  t.world({ blocks: spread('dirt', 9), set: { realDrops: true, hangAt: 13 } }); t.order('bring me 5 dirt')
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 5, last: true }), 'gave 5 dirt of 5 asked'); t.is(count((await t.info()).trace, 'dig'), 6)
+  t.has(await t.cmd('events', { n: 40 }), 'could not get the drop at 13,63,5')
+}
+CASES['every stack is thrown at the face of the player'] = async t => {
+  t.world({ inv: { dirt: 150 } }); t.order('give me 150 dirt'); t.is(await t.cmd('give', { player: 'P', item: 'dirt', count: 150, last: true }), 'gave 150 dirt'); t.is((await t.info()).throws, ['face from 3', 'face from 3', 'face from 3'])
+}
+CASES['dirt used for climbing out is replaced'] = async t => {
+  t.world({ blocks: row('dirt', 12), set: { climbCost: 1 } }); t.order('bring me 5 dirt')
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 5, last: true }), 'gave 5 dirt of 5 asked'); t.is(t.got, { dirt: 5 })
+}
+CASES['a walk that never ends is started again'] = async t => {
+  t.world({ set: { hangAt: 30, hangs: 2 } }); t.is(await t.cmd('goto', { x: 30, y: 64, z: 0 }), 'at 30,64,0: 30,64,0')
+  t.world({ set: { hangAt: 50, hangs: 99 } }); t.has(await t.cmd('goto', { x: 50, y: 64, z: 0 }), 'stuck, could not get away') // and not for ever
+}
+CASES['collecting skips what it cannot get to'] = async t => {
+  t.world({ set: { hangAt: 4 }, item: ['dirt', 1] }); t.has(await t.cmd('collect'), 'collected 0 drops, 1 out of reach')
+  t.world({ set: { hangAt: null } }); t.has(await t.cmd('collect'), 'collected 1 drops. ') // asked again: tried again
+}
 CASES['lost drops never cost more of a player build'] = async t => {
   t.world({ change: [64, 65, 66, 67].map(y => [9, y, 0, 'birch_log']), set: { loseDrops: 1 } }); t.order('bring me 2 birch logs')
   const r = t.cmd('bring', { player: 'P', block: 'birch_log', count: 2, last: true }); for (let i = 0; i < 80 && !t.said.includes(MSG.protected); i++) await sleep(50)
@@ -324,8 +376,8 @@ async function runCase (name, fn, port) {
   fs.mkdirSync(path.join(dir, 'cache')); fs.symlinkSync(fs.realpathSync(path.join(ROOT, 'cache', 'shared')), path.join(dir, 'cache', 'shared'), 'junction')
   const edit = (f, pairs) => { const p = path.join(dir, f); let s = fs.readFileSync(p, 'utf8'); for (const [a, b] of pairs) { if (!s.includes(a)) throw new Error(`test.js: "${a}" not in ${f}`); s = s.replace(a, b) } fs.writeFileSync(p, s) }
   edit('metadata/metadata.json', [['"port": 3000', `"port": ${port}`], ['"minIntervalMs": 1100', '"minIntervalMs": 10'], ['"confirmWindowSec": 20', '"confirmWindowSec": 1.5']]) // only the waiting is shorter
-  edit('optimization/items/settings.js', [['[3000, 5000, 5000, 5000]', '[400, 400, 400, 400]']])
-  edit('optimization/movement/settings.js', [['lookMs: 700', 'lookMs: 5']])
+  edit('optimization/items/settings.js', [['[3000, 5000, 5000, 5000]', '[400, 400, 400, 400]'], ['dropGiveUpSec: 5', 'dropGiveUpSec: 1']])
+  edit('optimization/movement/settings.js', [['lookMs: 700', 'lookMs: 5'], ['stallSec: 6', 'stallSec: 0.6']])
   edit('static-configs/bot.js', [['Date.now() - lastSaid.t < 5000', 'Date.now() - lastSaid.t < 5']])
   const bot = fork(path.join(dir, 'static-configs', 'bot.js'), ['localhost', '1', 'Bot'], { execArgv: ['-r', path.join(dir, 'dependencies', 'test-world.js')], silent: true, env: { ...process.env, TEST_MC: fn.mc || '1.21.11' } })
   let output = ''; bot.stdout.on('data', d => { output += d }); bot.stderr.on('data', d => { output += d })

@@ -165,6 +165,14 @@ const CASES = {
     t.world({ set: { unloadedDig: true } }); t.order('come here'); await t.cmd('come', { player: 'P' }).catch(() => {}); await sleep(100)
     t.has(await t.cmd('order'), 'come here') // still answering
   },
+  'no sword sweep when a player stands next to the target': async t => {
+    t.world({ reset: true, inv: { stone_sword: 1, stone_axe: 1 }, mobs: [['zombie', 6]] }); t.order('kill the zombie') // P stands at x=5
+    await t.cmd('attack', { target: 'zombie', last: true }); t.is((await t.info()).hits.includes('stone_sword'), false)
+    t.world({ reset: true, inv: { stone_sword: 1 }, mobs: [['zombie', 6]] }); t.order('kill the zombie')
+    await t.cmd('attack', { target: 'zombie', last: true }); t.is((await t.info()).hits, ['hand'])
+    t.world({ reset: true, inv: { stone_sword: 1 }, mobs: [['zombie', 20]] }); t.order('kill the zombie') // nobody near it: the sword
+    await t.cmd('attack', { target: 'zombie', last: true }); t.is((await t.info()).hits, ['stone_sword'])
+  },
   'crafting names what is missing': async t => {
     t.world({ inv: { stick: 1 } }); t.order('make a torch'); await t.cmd('craft', { item: 'torch', count: 1 }); t.has(t.said.join('|'), 'I need 1 '); t.has(t.said.join('|'), 'coal')
     t.world({ inv: { stick: 1, coal: 1 } }); t.has(await t.cmd('craft', { item: 'torch', count: 1, last: true }), 'have 4')

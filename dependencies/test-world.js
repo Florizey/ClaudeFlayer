@@ -30,7 +30,7 @@ function createBot () {
     username: 'Bot', version: 'test', registry, health: 20, food: 20, oxygenLevel: 20, game: { dimension: 'overworld', serverViewDistance: 5 }, time: { timeOfDay: 0 },
     entity: { id: 1, position: new Vec3(0, 64, 0), yaw: 0, eyeHeight: 1.62 }, players: { Bot: {}, P: { username: 'P', entity: P }, Q: { username: 'Q', entity: Q } }, world: { raycast: () => null },
     inventory: { slots: [], items: () => Object.entries(inv).flatMap(([n, c]) => { const out = []; for (; c > 0; c -= 64) out.push({ name: n, type: registry.itemsByName[n].id, count: Math.min(64, c) }); return out }) },
-    loadPlugin () {}, quit () {}, clearControlStates () {}, stopDigging () {}, setControlState () {}, lookAt: async () => {}, look: async () => {}, equip: async () => {},
+    loadPlugin () {}, quit () {}, clearControlStates () {}, stopDigging () {}, setControlState () {}, lookAt: async () => {}, look: async () => {}, unequip: async () => { world.held = null; bot.heldItem = null },
     chat: text => process.send({ said: text }),
     consume: async () => { const f = Object.keys(inv).find(n => registry.foodsByName[n]); add(f, -1); bot.food = 20 },
     blockAt: p => { const b = registry.blocksByName[name(p)]; return { ...b, type: b.id, position: new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)), getProperties: () => (/_log$/.test(b.name) ? { axis: 'y' } : {}) } },
@@ -43,13 +43,13 @@ function createBot () {
     nearestEntity: f => Object.values(bot.entities).filter(f).sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0] || null,
     dig: async b => { await new Promise(resolve => setTimeout(resolve, digMs)); blocks.set(K(b.position), 'air'); if (loseDrops > 0) { loseDrops--; return } add(registry.itemsByName[drops[b.name]] ? drops[b.name] : b.name, 1) },
     placeBlock: async (ref, d) => { const h = world.held; blocks.set(K(ref.position.plus(d)), h); add(h, -1) },
-    attack: e => { if (--e.hp <= 0) { remove(e); if (e.drop) spawnItem(e.drop, 2, e.position) } },
+    attack: e => { (world.hits = world.hits || []).push(world.held || 'hand'); if (--e.hp <= 0) { remove(e); if (e.drop) spawnItem(e.drop, 2, e.position) } },
     recipesAll: (id, m, table) => Recipe.find(id, null).filter(r => !r.requiresTable || table),
     recipesFor: (id, m, n, table) => bot.recipesAll(id, m, table).filter(r => r.delta.every(d => d.count >= 0 || (inv[registry.items[d.id].name] || 0) >= -d.count)),
     craft: async (r, n) => { for (const d of r.delta) add(registry.items[d.id].name, d.count * n) }
   })
   bot.entities = { 1: bot.entity, 2: P, 3: Q }
-  bot.equip = async i => { world.held = i.name }
+  bot.equip = async i => { world.held = i.name; bot.heldItem = i }
   bot.toss = async (type, m, n) => {
     const e = spawnItem(registry.items[type].name, n, P.position.offset(0, 0, 2)); add(registry.items[type].name, -n)
     if (takes) setTimeout(() => { if (e.isValid) { bot.emit('playerCollect', P, e); remove(e); process.send({ got: e.getDroppedItem().name, n: e.n }) } }, 150)
@@ -61,7 +61,7 @@ function createBot () {
     goto: async g => { await new Promise(resolve => setTimeout(resolve, 2)); if (unloadedDig) { unloadedDig = false; setTimeout(() => bot.pathfinder.bestHarvestTool(bot.blockAt(new Vec3(0, -999, 0), false) && null), 1) } if (failWalks > 0) { failWalks--; throw new Error('No path to the goal!') } moveTo(g) }
   }
   process.on('message', m => {
-    if (m.reset) { blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 1; loseDrops = 0; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
+    if (m.reset) { world.hits = []; world.held = null; bot.heldItem = null; blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 1; loseDrops = 0; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
     if (m.chat) bot.emit('chat', m.chat[0], m.chat[1])
     if (m.inv) inv = { ...m.inv }
     if (m.blocks) for (const [x, y, z, n] of m.blocks) blocks.set(`${x},${y},${z}`, n)
@@ -71,7 +71,7 @@ function createBot () {
     if (m.item) spawnItem(m.item[0], m.item[1], bot.entity.position.offset(4, 0, 0))
     if (m.set) { if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('digMs' in m.set) digMs = m.set.digMs; if ('unloadedDig' in m.set) unloadedDig = m.set.unloadedDig }
     if (m.hurt) bot.emit('entityHurt', bot.entity)
-    if (m.ask) process.send({ inv, block: m.ask.block && name(new Vec3(...m.ask.block)) })
+    if (m.ask) process.send({ hits: world.hits || [], inv, block: m.ask.block && name(new Vec3(...m.ask.block)) })
   })
   setTimeout(() => bot.emit('spawn'), 20)
   return bot

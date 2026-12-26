@@ -22,6 +22,7 @@ module.exports = {
     rangedThreatRange: 20,
 
     hitRange: 3.5, // swing when the target is this close
+    sweepGuard: 3, // a player this close to the target: no sword (its sweep would hit them too), an axe or the hand
     swingMs: 600, // time between swings
     chaseDistance: 2,
     fight: { maxDistance: 16, timeoutMs: 30000 }, // fighting back for itself

@@ -5,6 +5,12 @@ module.exports = function (ctx, actions) {
   const { goals, sleep, check, memory } = ctx
   const { B, S, smartGoto, resolveTarget, reachPlayer, fetchDrop, isBase, baseOf, goToBase, key } = actions
 
+  // an empty slot in the chest, or a stack of the same item with space left
+  function roomFor (c, i) {
+    if (!c.slots || c.inventoryStart === undefined) return true // unknown: just try
+    const slots = c.slots.slice(0, c.inventoryStart)
+    return slots.some(s => !s) || slots.some(s => s && s.type === i.type && s.count < (s.stackSize || 64))
+  }
   // containers around the bot, nearest first
   function containersNear () {
     const bot = B(); const it = S('items')
@@ -211,9 +217,12 @@ module.exports = function (ctx, actions) {
           try {
             for (const i of items()) {
               const k = Math.min(total - n, i.count); if (k <= 0) break
+              if (!roomFor(c, i)) { full = true; break } // checked first: a failed deposit leaves the stack on the cursor
               try { await c.deposit(i.type, null, k); n += k } catch (e) { if (!/full/i.test(e.message)) throw e; full = true; break }
             }
           } finally { c.close() }
+          // what a failed deposit left on the cursor comes back to the inventory once the chest is closed
+          for (let w = 0; full && w < 10 && !items().length; w++) await sleep(100)
           if (full) {
             ctx.log('items', `chest at ${key(chest.position)} is full, trying the next one`)
             if (base) { base.full = base.full || {}; base.full[key(chest.position)] = Date.now(); memory.save() }

@@ -15,7 +15,7 @@ function createBot () {
   const { Recipe } = real('prismarine-recipe')(registry)
   const bot = new EventEmitter()
   const blocks = new Map()
-  let ids = 100; let inv = {}; let takes = true; let failWalks = 0; let digMs = 1; let loseDrops = 0; let realDrops = false; let hangAt = null; let hangs = Infinity; let unhang = null; let climbCost = 0; let looked = null; let throws = []; let trace = []; let goal = null; let unloadedDig = false; const plugins = []; let chests = {}; let fullChests = new Set() // chests: 'x,y,z' -> { item: count }
+  let ids = 100; let inv = {}; let takes = true; let failWalks = 0; let digMs = 1; let loseDrops = 0; let realDrops = false; let hangAt = null; let hangs = Infinity; let unhang = null; let climbCost = 0; let looked = null; let throws = []; let trace = []; let goal = null; let unloadedDig = false; const plugins = []; let chests = {}; let fullChests = new Set(); let cursor = null // chests: 'x,y,z' -> { item: count }
   const K = p => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`
   const drops = require('../optimization/mining/settings').settings.drops
   const add = (n, c) => { inv[n] = (inv[n] || 0) + c; if (inv[n] <= 0) delete inv[n] }
@@ -57,7 +57,7 @@ function createBot () {
   }
   bot.tossStack = i => bot.toss(i.type, null, i.count)
   // chests: what is put in stays there; a full one refuses like the library ("destination full")
-  bot.openContainer = async b => { const k = [b.position.x, b.position.y, b.position.z].join(','); return { deposit: async (type, meta, n) => { if (fullChests.has(k)) throw new Error('destination full'); const it = registry.items[type].name; add(it, -n); (chests[k] = chests[k] || {})[it] = (chests[k][it] || 0) + n }, withdraw: async (type, meta, n) => { const it = registry.items[type].name; chests[k][it] -= n; add(it, n) }, containerItems: () => Object.entries(chests[k] || {}).map(([name, count]) => ({ name, count, type: registry.itemsByName[name].id })), close () {} } }
+  bot.openContainer = async b => { const k = [b.position.x, b.position.y, b.position.z].join(','); return { slots: fullChests.has(k) ? Array.from({ length: 27 }, () => ({ type: registry.itemsByName.stone.id, count: 64, stackSize: 64 })) : Array(27).fill(null), inventoryStart: 27, deposit: async (type, meta, n) => { if (fullChests.has(k)) { const it = registry.items[type].name; add(it, -n); cursor = [it, n]; throw new Error('destination full') } const it = registry.items[type].name; add(it, -n); (chests[k] = chests[k] || {})[it] = (chests[k][it] || 0) + n }, withdraw: async (type, meta, n) => { const it = registry.items[type].name; chests[k][it] -= n; add(it, n) }, containerItems: () => Object.entries(chests[k] || {}).map(([name, count]) => ({ name, count, type: registry.itemsByName[name].id })), close () { if (cursor) { const c = cursor; cursor = null; setTimeout(() => add(c[0], c[1]), 300) } } } } // closing gives back what is on the cursor, a moment later
   const pathfinderApi = {
     setMovements () {}, bestHarvestTool: b => { if (!b) throw new TypeError("Cannot read properties of null (reading 'digTime')"); return null }, isMoving: () => false, // like the library: no block → throws
     setGoal: g => { goal = g; if (unhang) { unhang(); unhang = null } if (g) setTimeout(() => { if (goal === g) moveTo(g) }, 20) },

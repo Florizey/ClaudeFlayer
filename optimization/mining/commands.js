@@ -42,7 +42,7 @@ module.exports = function (ctx, actions, tasks) {
     while (ctx.isEating()) await sleep(200)
     await digSure(block, token)
   }
-  const wet = p => [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([x, y, z]) => { const n = B().blockAt(p.offset(x, y, z)); return n && /^(water|bubble_column)$/.test(n.name) })
+  const wet = p => [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([x, y, z]) => { const n = B().blockAt(p.offset(x, y, z)); return ctx.isWater(n) })
   const leftLying = new WeakSet() // drops it could not get: not tried again
   const itemsNow = () => Object.values(B().entities).filter(e => e.name === 'item' && e.position && !leftLying.has(e))
   const grab = async (d, token, firstWaitMs) => { if (!await fetchDrop(d, token, firstWaitMs, S('mining').pickupWaitMs)) leftLying.add(d) }

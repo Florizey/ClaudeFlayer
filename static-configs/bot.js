@@ -128,7 +128,7 @@ function makeMoves ({ dig = false, scaffold = false, swim = false } = {}) {
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 // p (feet) is in water, on it, or at its edge: where a pond zone counts
 function nearWater (p) {
-  const w = q => { const b = bot.blockAt(q); return !!b && (b.name === 'water' || b.name === 'bubble_column') }
+  const w = q => helpers.isWater(bot.blockAt(q))
   if (w(p) || w(p.offset(0, -1, 0))) return true
   return SIDES.some(([dx, dz]) => w(p.offset(dx, 0, dz)) || w(p.offset(dx, -1, dz)))
 }

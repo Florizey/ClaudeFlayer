@@ -291,6 +291,15 @@ const CASES = {
     t.world({ set: { oxygen: 20 } }); await sleep(400); t.has(await t.cmd('events', { n: 40 }), 'breathing again, swimming on')
     t.world({ set: { pos: [23, 64, 20], inWater: false, onGround: true } }); t.has(await r, 'gave 4 dirt')
   },
+  'low air in a cave, kelp around: kelp is water too, cave air is air': async t => {
+    const pool = [[20, 70, 20, 'water'], [20, 71, 20, 'water'], [20, 72, 20, 'stone'], [22, 70, 20, 'kelp_plant'], [22, 71, 20, 'kelp'], [22, 72, 20, 'cave_air']]
+    t.world({ reset: true, blocks: [...row('dirt', 6), ...pool], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    t.world({ set: { pos: [20, 70, 20], inWater: true, onGround: false } }); await sleep(400)
+    t.world({ set: { oxygen: 5 } }); await sleep(3200)
+    t.has(await t.cmd('events', { n: 40 }), 'cannot rise here: swimming to open water at 22 71 20')
+    t.world({ set: { oxygen: 20, pos: [23, 64, 20], inWater: false, onGround: true } }); t.has(await r, 'gave 4 dirt')
+  },
   'low air under a block (leaves, an overhang): swims to water open to the sky': async t => {
     const pool = [[20, 70, 20, 'water'], [20, 71, 20, 'water'], [20, 72, 20, 'stone'], [22, 70, 20, 'water'], [22, 71, 20, 'water']]
     t.world({ blocks: [...row('dirt', 6), ...pool], set: { digMs: 2000 } }); t.order('bring me 4 dirt')

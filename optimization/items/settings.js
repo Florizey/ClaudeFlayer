@@ -9,7 +9,7 @@ module.exports = {
     drops: ['', 'items it dropped that nobody took, with coordinates'],
     deposit: ['place=|x= y= z= item=<name|all> [count=]', 'put into a chest (all keeps tools and food)'],
     withdraw: ['place=|x= y= z= item= count=', 'take from a chest'],
-    craft: ['item= count=', 'asks for missing ingredients'],
+    craft: ['item= count=(items wanted, not recipe runs)', 'asks for missing ingredients'],
     drop: ['item=<name|all> [count=]', 'drop on the spot']
   },
   triggers: /\b(give|drop|collect|pick up|chest|barrel|store|deposit|withdraw|take|craft|make|inventory)\b/i,
@@ -24,6 +24,7 @@ module.exports = {
     containerSearch: 3, // a chest within this distance of the given spot counts
     keepOnDeposit: /_sword$|_pickaxe$|_axe$|_shovel$/, // deposit item=all never stores these
     keepFoodOnDeposit: true,
-    craftingTableSearch: 32
+    craftingTableSearch: 32,
+    craftRetries: 3, craftSettleMs: 150, // a run that made nothing (ingredients left in the grid) is done again, this many times
   }
 }

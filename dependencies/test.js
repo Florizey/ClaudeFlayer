@@ -173,9 +173,17 @@ const CASES = {
     t.world({ reset: true, inv: { stone_sword: 1 }, mobs: [['zombie', 20]] }); t.order('kill the zombie') // nobody near it: the sword
     await t.cmd('attack', { target: 'zombie', last: true }); t.is((await t.info()).hits, ['stone_sword'])
   },
+  'a craft whose result stayed in the crafting grid is done again': async t => {
+    t.world({ inv: { coal: 2, stick: 4 }, set: { stuckCraft: 1 } }); t.order('make me 8 torches')
+    t.has(await t.cmd('craft', { item: 'torch', count: 8 }), 'have 8'); t.is((await t.info()).inv.coal || 0, 0)
+  },
   'crafting names what is missing': async t => {
     t.world({ inv: { stick: 1 } }); t.order('make a torch'); await t.cmd('craft', { item: 'torch', count: 1 }); t.has(t.said.join('|'), 'I need 1 '); t.has(t.said.join('|'), 'coal')
     t.world({ inv: { stick: 1, coal: 1 } }); t.has(await t.cmd('craft', { item: 'torch', count: 1, last: true }), 'have 4')
+  },
+  'count is items, not recipe runs: 8 torches use 2 coal and 2 sticks': async t => {
+    t.world({ inv: { stick: 2, coal: 2 } }); t.order('make me 8 torches'); t.has(await t.cmd('craft', { item: 'torch', count: 8, last: true }), 'have 8')
+    t.world({ inv: { stick: 1, coal: 1 } }); t.order('make me 8 torches'); await t.cmd('craft', { item: 'torch', count: 8 }); t.has(t.said.join('|'), 'I need 1 ')
   },
   'hungry: picks up food, asks when there is none': async t => {
     t.world({ set: { food: 3 } }); await sleep(400); t.is(t.said, [MSG.askFood]); t.world({ item: ['bread', 1] }); await sleep(900); t.has(await t.cmd('events', { n: 5 }), 'ate bread')
@@ -501,7 +509,7 @@ CASES['fewer than asked is not called done'] = async t => {
 // Real Minecraft handshakes with a small server of each version
 CASES['server version is recognised'] = async t => {
   const { createServer } = require('minecraft-protocol'); const { detect } = require('../lib/versions')
-  let next = 3300
+  let next = 3700 // clear of the training harness ports (3200-3499)
   const ask = async (version, claim) => {
     const port = ++next
     const s = createServer({ host: '127.0.0.1', port, version, 'online-mode': false, beforePing: r => { if (claim) r.version = claim; return r } }); await new Promise(resolve => s.once('listening', resolve))
@@ -509,7 +517,7 @@ CASES['server version is recognised'] = async t => {
   }
   t.is(await Promise.all(VERSIONS.map(v => ask(v))), VERSIONS)
   t.has(await ask('1.21.11', { name: '99.1', protocol: 5000 }), 'UNSUPPORTED The server runs Minecraft 99.1, which is newer'); t.has(await ask('1.12.2'), 'which is older')
-  t.has(await ask('1.21.11', { name: '26w10a', protocol: 0x40000123 }), 'test version'); t.has(await detect({ host: '127.0.0.1', port: 3299 }).catch(e => e.code || e.message), 'ECONNREFUSED')
+  t.has(await ask('1.21.11', { name: '26w10a', protocol: 0x40000123 }), 'test version'); t.has(await detect({ host: '127.0.0.1', port: 3699 }).catch(e => e.code || e.message), 'ECONNREFUSED')
   t.is(choose({ name: 'Paper 1.21.7', protocol: 772 }).version, '1.21.7'); t.is(choose({ name: 'My Server', protocol: 772 }).version, '1.21.8')
 }
 

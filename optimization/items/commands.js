@@ -41,12 +41,13 @@ module.exports = function (ctx, actions) {
   }
 
   // throws "I need 2 stick" with what the closest recipe still lacks
+  const runs = (recipe, count) => Math.ceil(count / (recipe.result.count || 1)) // count = items wanted; one recipe run makes result.count
   function needIngredients (it, count) {
     const bot = B()
     const recipes = bot.recipesAll(it.id, null, true)
     if (!recipes.length) throw new Error(`${it.name} cannot be crafted`)
     const lacks = recipes.map(r => r.delta.filter(d => d.count < 0)
-      .map(d => ({ name: bot.registry.items[d.id].name, n: -d.count * count - ctx.countItem(bot.registry.items[d.id].name) })).filter(d => d.n > 0))
+      .map(d => ({ name: bot.registry.items[d.id].name, n: -d.count * runs(r, count) - ctx.countItem(bot.registry.items[d.id].name) })).filter(d => d.n > 0))
       .sort((a, b) => a.reduce((n, d) => n + d.n, 0) - b.reduce((n, d) => n + d.n, 0))[0]
     if (lacks.length) { const item = lacks.map(d => `${d.n} ${d.name}`).join(', '); throw ctx.fail(`missing ${item}`, { reply: { msg: 'need', item } }) }
   }
@@ -156,18 +157,32 @@ module.exports = function (ctx, actions) {
         const it = bot.registry.itemsByName[item]
         if (!it) throw new Error(`unknown item ${item}`)
         let table = null
-        let recipe = bot.recipesFor(it.id, null, 1, null)[0]
+        let recipe = bot.recipesFor(it.id, null, count, null)[0]
         if (!recipe) {
           const radius = S('items').craftingTableSearch
           table = bot.findBlock({ matching: ctx.blockId('crafting_table'), maxDistance: radius })
           needIngredients(it, count)
           if (!table) throw ctx.fail(`no crafting table within ${radius}`, { reply: { msg: 'need', item: 'crafting table' } })
-          recipe = bot.recipesFor(it.id, null, 1, table)[0]
+          recipe = bot.recipesFor(it.id, null, count, table)[0]
           if (!recipe) throw new Error(`missing ingredients for ${item}`)
           await smartGoto(new goals.GoalNear(table.position.x, table.position.y, table.position.z, 2), token)
         }
-        await bot.craft(recipe, count, table)
-        return `crafted ${item}; have ${ctx.countItem(item)}`
+        // one run at a time: on a busy server a run can leave its ingredients in the 2x2 grid with nothing made. Closing
+        // the inventory gives them back (a table's window is closed by mineflayer itself); then that run is done again
+        const want = ctx.countItem(item) + runs(recipe, count) * recipe.result.count
+        let tries = S('items').craftRetries
+        for (let i = runs(recipe, count); i > 0;) {
+          const before = ctx.countItem(item)
+          await bot.craft(recipe, 1, table)
+          if (!table) bot.closeWindow(bot.inventory)
+          await sleep(S('items').craftSettleMs)
+          if (ctx.countItem(item) > before) { i--; continue }
+          if (--tries < 0) break
+          ctx.log('task', `a craft of ${item} made nothing, again`)
+        }
+        const have = ctx.countItem(item)
+        if (have < want) throw new Error(`crafted only part: have ${have} ${item}`)
+        return `crafted ${item}; have ${have}`
       },
       async deposit ({ item = 'all', count, ...where }, token) {
         const bot = B()

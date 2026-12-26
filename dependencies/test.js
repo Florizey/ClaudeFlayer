@@ -234,6 +234,35 @@ const CASES = {
   'a block in an unloaded chunk (no position) costs nothing and crashes nothing': async t => {
     t.order('come here'); await t.cmd('come', { player: 'P' }); t.is((await t.info(null, 'unloaded')).cost, 0)
   },
+  'fell into a pond during a task: the whole pond is avoided, not one spot': async t => {
+    const pond = []; for (let x = 20; x <= 26; x++) for (let z = 20; z <= 26; z++) pond.push([x, 62, z, 'water'])
+    t.world({ blocks: [...row('dirt', 6), ...pond], set: { digMs: 250 } }); t.order('bring me 4 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    t.world({ set: { pos: [20, 63, 20], inWater: true, onGround: false } }); await sleep(500)
+    t.has(await t.cmd('events', { n: 40 }), 'avoiding the water around 23 63 23 (radius 7)')
+    t.is((await t.info(null, [26, 63, 26])).cost, 60) // the far side of the same pond
+    t.is((await t.info(null, [23, 64, 29])).cost, 0) // dry land next to it: the way around stays open
+    t.world({ set: { pos: [28, 64, 23], inWater: false, onGround: true } }); t.has(await r, 'gave 4 dirt')
+  },
+  'the way of a task leads through water: asks first; yes crosses, no ends the order': async t => {
+    const river = [[5, 62, 0, 'water'], [5, 63, 0, 'water'], [6, 62, 0, 'water'], [6, 63, 0, 'water']]
+    t.world({ blocks: [...row('dirt', 6), ...river], set: { digMs: 400 } }); t.order('bring me 2 dirt')
+    let r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
+    t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 63, 0], [7, 64, 0]] })
+    for (let i = 0; i < 30 && !t.said.includes(MSG.swim); i++) await sleep(100)
+    t.has(t.said.join('|'), MSG.swim); t.chat('P', 'yes'); await sleep(200)
+    t.has(await t.cmd('events', { n: 30 }), 'ask swim ended: the player said yes'); t.has(await r, 'gave 2 dirt')
+    t.world({ reset: true, blocks: [...row('dirt', 6), ...river], set: { digMs: 400 } }); t.order('bring me 2 dirt'); t.said.length = 0
+    r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
+    t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 63, 0], [7, 64, 0]] })
+    for (let i = 0; i < 30 && !t.said.includes(MSG.swim); i++) await sleep(100)
+    t.chat('P', 'no'); await sleep(300); t.is(await t.cmd('order'), 'none'); await r.catch(() => {})
+  },
+  'come: the way across water is taken without a question': async t => {
+    t.world({ blocks: [[5, 63, 0, 'water']] }); t.order('come here'); t.said.length = 0
+    const r = t.cmd('come', { player: 'P' }); t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 64, 0]] }); await sleep(300)
+    t.is(t.said.includes(MSG.swim), false); await r
+  },
   'in water while following a player: no reflex': async t => {
     t.order('follow me'); await t.cmd('follow', { player: 'P' }); t.world({ set: { inWater: true, onGround: false } }); await sleep(400)
     t.is((await t.cmd('events', { n: 40 })).includes('[danger]'), false)

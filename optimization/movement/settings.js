@@ -41,6 +41,7 @@ module.exports = {
       landRadius: 16, // how far it looks for dry land after falling into water
       getOutMs: 20000, // gives up swimming out after this long
       stuckMs: 2000, byHandMs: 3000, // swimming out: no closer to land after stuckMs → swim there by hand for byHandMs
+      pondMax: 24, pondCells: 1200, // fell into water: the whole connected water (this far, this many columns) is avoided, not one spot
       surfaceStuckMs: 2500, // low air and jumping has not lifted it a block after this long: swims to dry land instead
       noReflexTasks: /^(follow|come)$/ // following or coming to a player: water is the player's choice
     }

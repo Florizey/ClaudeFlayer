@@ -113,13 +113,19 @@ function makeMoves ({ dig = false, scaffold = false, swim = false } = {}) {
   m.maxDropDown = s.maxDropDown
   m.infiniteLiquidDropdownDistance = false
   // b.position is missing for a block in a chunk that is not loaded (the pathfinder's stand-in): no extra cost then
-  m.exclusionAreasStep = [b => b && b.position ? memory.dangerCost(b.position) + edgeCost(b.position, s) : 0] // where it fell in before, lava and hole edges
+  m.exclusionAreasStep = [b => b && b.position ? memory.dangerCost(b.position, nearWater) + edgeCost(b.position, s) : 0] // where it fell in before, lava and hole edges
   m.exclusionAreasBreak = [b => b && b.position && protection.protectedCached(b.position) ? 1000 : 0]
   m.exclusionAreasPlace = [b => b && b.position && protection.placeBlockedCached(b.position) ? 1000 : 0]
   return m
 }
 // extra path cost of standing at p (feet): next to lava, or at the edge of a deep hole
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+// p (feet) is in water, on it, or at its edge: where a pond zone counts
+function nearWater (p) {
+  const w = q => { const b = bot.blockAt(q); return !!b && (b.name === 'water' || b.name === 'bubble_column') }
+  if (w(p) || w(p.offset(0, -1, 0))) return true
+  return SIDES.some(([dx, dz]) => w(p.offset(dx, 0, dz)) || w(p.offset(dx, -1, dz)))
+}
 function edgeCost (p, s) {
   let c = 0
   for (const [dx, dz] of SIDES) {
@@ -313,6 +319,19 @@ function allowSwim (o) {
   if (!o || o.swim) return
   o.swim = true
   if (spawned && !reflex) setMoves(movesOpts)
+}
+// the planned way of a task leads through water and nobody allowed swimming: ask once per order (a reflex holds the
+// task meanwhile). yes → it goes on, across the water; no → the order ends, like a no to any water order
+async function askSwimForPath () {
+  const o = order
+  if (!o || o.swim || o.swimAsked || reflex) return
+  o.swimAsked = true
+  const id = beginReflex('ask swim', 'the way leads through water: asking first')
+  const yes = await ask('swim')
+  if (!reflex || reflex.id !== id) return
+  if (yes) return endReflex('the player said yes')
+  reflex = null
+  if (order === o) dropWork('the player did not want the bot in the water')
 }
 // into or under water (aquatic mobs ...): ask the swim question once per order
 async function requireSwim (token) {
@@ -570,7 +589,7 @@ Object.assign(ctx, {
   // with a token, only the task that owns it may change movements (a cancelled task can't clobber a newer one)
   setMoves: (opts = {}, token) => { if (token && !isCurrent(token)) return; setMoves(opts) },
   getMoves: () => movesOpts,
-  fail, ask, requireConfirm, requireSwim,
+  fail, ask, requireConfirm, requireSwim, askSwimForPath,
   swimAllowed: () => !!(order && order.swim),
   hasOrder: () => !!order,
   acked: () => { if (order) order.acked = true },

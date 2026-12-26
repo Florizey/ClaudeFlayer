@@ -3,8 +3,20 @@
 // Help and tuning: settings.js. Apply edits with `ctl.js reload`.
 module.exports = function (ctx, actions) {
   const { goals, sleep, check, memory } = ctx
-  const { B, S, smartGoto, resolveTarget, reachPlayer, fetchDrop } = actions
+  const { B, S, smartGoto, resolveTarget, reachPlayer, fetchDrop, isBase, baseOf, goToBase, key } = actions
 
+  // an empty slot in the chest, or a stack of the same item with space left
+  function roomFor (c, i) {
+    if (!c.slots || c.inventoryStart === undefined) return true // unknown: just try
+    const slots = c.slots.slice(0, c.inventoryStart)
+    return slots.some(s => !s) || slots.some(s => s && s.type === i.type && s.count < (s.stackSize || 64))
+  }
+  // containers around the bot, nearest first
+  function containersNear () {
+    const bot = B(); const it = S('items')
+    const ids = Object.values(bot.registry.blocksByName).filter(x => it.containers.test(x.name)).map(x => x.id)
+    return bot.findBlocks({ matching: ids, maxDistance: it.freeChestSearch, count: it.maxChests }).map(p => bot.blockAt(p)).filter(Boolean) // opening a player's chest is fine, also in a protected build
+  }
   function chestAt (args) {
     const bot = B()
     const { pos } = resolveTarget(args)
@@ -184,19 +196,56 @@ module.exports = function (ctx, actions) {
         if (have < want) throw new Error(`crafted only part: have ${have} ${item}`)
         return `crafted ${item}; have ${have}`
       },
+      // a chest named (place=, x y z, near player=) → that one. place=base → the player's base (asked if not known). No
+      // chest named → the nearest one with room. A full chest is left for the next one, and remembered as full for a while.
       async deposit ({ item = 'all', count, ...where }, token) {
-        const bot = B()
-        const chest = chestAt(where)
-        await smartGoto(new goals.GoalNear(chest.position.x, chest.position.y, chest.position.z, 2), token)
-        const c = await bot.openContainer(chest)
-        try {
-          const it = S('items')
-          const items = bot.inventory.items().filter(i => item === 'all' ? !it.keepOnDeposit.test(i.name) && !(it.keepFoodOnDeposit && bot.registry.foodsByName[i.name]) : i.name === item)
-          if (!items.length) throw new Error(`no ${item} to deposit`)
-          let n = 0
-          for (const i of items) { const k = count ? Math.min(count - n, i.count) : i.count; if (k <= 0) break; await c.deposit(i.type, null, k); n += k }
-          return `deposited ${n} ${item}`
-        } finally { c.close() }
+        const bot = B(); const it = S('items')
+        const items = () => bot.inventory.items().filter(i => item === 'all' ? !it.keepOnDeposit.test(i.name) && !(it.keepFoodOnDeposit && bot.registry.foodsByName[i.name]) : i.name === item)
+        if (!items().length) throw new Error(`no ${item} to deposit`)
+        let base = null; let chests
+        const owner = where.player || ctx.orderPlayer()
+        if (isBase(where.place)) {
+          base = await baseOf(owner, token)
+          await goToBase(base, token)
+          chests = containersNear()
+        } else if (where.place || where.x !== undefined || where.player) {
+          chests = [chestAt(where)]
+        } else {
+          chests = containersNear()
+          if (!chests.length && owner && memory.bases[owner]) { base = memory.bases[owner]; await goToBase(base, token); chests = containersNear() } // none here: the player's base
+        }
+        if (!chests.length) throw ctx.fail(`no chest or barrel within ${it.freeChestSearch} blocks`, { reply: { msg: 'notFound', item: 'chest' } })
+        const fullUntil = k => base && base.full && base.full[k] > Date.now() - it.fullForgetMin * 60000
+        chests.sort((a, b) => fullUntil(key(a.position)) - fullUntil(key(b.position))) // known full ones last
+        const total = count || Infinity
+        let n = 0; let tried = 0
+        for (const chest of chests) {
+          if (n >= total || !items().length) break
+          check(token)
+          try { await smartGoto(new goals.GoalNear(chest.position.x, chest.position.y, chest.position.z, 2), token) } catch (e) {
+            if (token.cancelled) throw e
+            ctx.log('items', `could not get to the chest at ${key(chest.position)}: ${e.message}`); continue
+          }
+          tried++
+          const c = await bot.openContainer(chest)
+          let full = false
+          try {
+            for (const i of items()) {
+              const k = Math.min(total - n, i.count); if (k <= 0) break
+              if (!roomFor(c, i)) { full = true; break } // checked first: a failed deposit leaves the stack on the cursor
+              try { await c.deposit(i.type, null, k); n += k } catch (e) { if (!/full/i.test(e.message)) throw e; full = true; break }
+            }
+          } finally { c.close() }
+          // what a failed deposit left on the cursor comes back to the inventory once the chest is closed
+          for (let w = 0; full && w < 10 && !items().length; w++) await sleep(100)
+          if (full) {
+            ctx.log('items', `chest at ${key(chest.position)} is full, trying the next one`)
+            if (base) { base.full = base.full || {}; base.full[key(chest.position)] = Date.now(); memory.save() }
+          } else if (base && base.full) delete base.full[key(chest.position)]
+        }
+        if (!n) throw ctx.fail(tried ? `all ${tried} chests are full` : 'could not get to any chest', { reply: { msg: 'cant' } })
+        const left = items().length && count === undefined ? '; no room for the rest' : count !== undefined && n < count ? `; no room for ${count - n}` : ''
+        return `deposited ${n} ${item}${left}`
       },
       async withdraw ({ item, count = 1, ...where }, token) {
         const bot = B()

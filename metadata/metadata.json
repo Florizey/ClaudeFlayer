@@ -32,6 +32,8 @@
     "notReceived": "I dropped your items at {coordinates} but you haven't received them",
     "stillWorking": "I'm still working on your previous order, you sure?",
     "noConfirmation": "I haven't received any confirmation, cancelling the task",
+    "whereBase": "Where is your base located?",
+    "noAnswer": "I haven't received an answer, cancelling the task",
     "busy": "Currently I'm working with {player}'s task, sorry."
   },
   "orders": { "graceSec": 30, "replyWindowSec": 300 },

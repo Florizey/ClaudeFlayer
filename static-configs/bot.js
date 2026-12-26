@@ -176,7 +176,7 @@ async function start () {
 function onEnd (reason) {
   timers.forEach(clearInterval); timers = []
   const was = spawned
-  spawned = false; task = null; reflex = null; dropSuspended('disconnected'); order = null; awaitReply = null; awaitConfirm = null; awaitSwitch = null
+  spawned = false; task = null; reflex = null; dropSuspended('disconnected'); order = null; awaitReply = null; awaitConfirm = null; awaitSwitch = null; awaitAnswer = null
   if (noReconnect) { log('disconnected', `${reason}; staying offline (use the connect command)`, was); return }
   if (++reconnectAttempts > config.reconnect.maxAttempts) { log('disconnected', `${reason}; gave up after ${config.reconnect.maxAttempts} attempts`, true); return }
   log('disconnected', `${reason}; reconnecting in ${reconnectDelay / 1000}s`, was)
@@ -236,6 +236,7 @@ function template (key, vars = {}) {
 let order = null // { player, text, at, last, acked, understood, confirmed }
 let blockedUntil = 0 // after a player's stop/cancel: late commands of the dropped order are refused
 let lastOrderPlayer = null // whom the bot goes back to when it is free
+let awaitAnswer = null // { player, until, text }  the bot asked a question with a free answer (askText)
 let awaitReply = null // { player, until }  the bot asked this player something (need / confirm ...)
 let awaitConfirm = null // { player, until, fromFilter, text, playbooks, whisper, asked, msg }  a yes/no question is open
 let awaitSwitch = null // { player, until, r, whisper }  a new order of the same player waits for "you sure?"
@@ -243,7 +244,7 @@ function touchOrder () { if (order) order.last = Date.now() }
 function endOrder (why) {
   if (order) log('order', `${order.player}'s order ended: ${why}`)
   const next = awaitSwitch
-  order = null; awaitReply = null; awaitConfirm = null; awaitSwitch = null
+  order = null; awaitReply = null; awaitConfirm = null; awaitSwitch = null; awaitAnswer = null
   if (next) setTimeout(() => { if (spawned && !order) startOrder(next.player, next.r, next.whisper) }, 0) // nothing in its way anymore
 }
 const confirmUntil = () => Date.now() + config.chat.confirmWindowSec * 1000
@@ -275,6 +276,23 @@ function acknowledge (o) {
   o.acked = true; say(MSG().ok)
 }
 // in: message key → out: true when the player of the current order says yes (no answer in time cancels the order)
+// in: message key → out: the next chat line of the player of the current order, or null (no answer in time ends the order)
+async function askText (msg, token, waitSec = 60) {
+  const o = order
+  if (!o) return null
+  while ((awaitSwitch || awaitConfirm) && order === o) { await sleep(100); if (token) check(token) } // one question at a time
+  if (order !== o) return null
+  const q = { player: o.player, until: Date.now() + waitSec * 1000, text: null }
+  awaitAnswer = q; awaitReply = { player: o.player, until: q.until }
+  say(MSG()[msg])
+  log('confirm', `asked ${o.player}: ${msg}`)
+  while (order === o && Date.now() < q.until && q.text === null) { await sleep(100); if (token) check(token) }
+  if (awaitAnswer === q) { awaitAnswer = null; awaitReply = null }
+  if (order === o && q.text === null) { say(MSG().noAnswer); dropWork('no answer'); if (token) check(token) }
+  if (order !== o || q.text === null) return null
+  log('confirm', `${o.player} answered: ${q.text}`)
+  return q.text
+}
 async function ask (msg, token) {
   const o = order
   if (!o) return false
@@ -343,6 +361,10 @@ function onChat (username, message, whisper) {
   const players = Object.keys(bot.players).filter(n => n !== bot.username)
   const r = filter.classify(msg, { prefix: config.prefix, players, botName: bot.username })
   if (r.kind === 'stop' && r.how === '!stop') return playerStop(username, '!stop')
+  // the answer to a question with a free answer ("Where is your base located?"): code reads it, not Claude
+  if (awaitAnswer && awaitAnswer.player === username && Date.now() < awaitAnswer.until && r.kind !== 'stop' && r.kind !== 'cancel') {
+    awaitAnswer.text = (r.text || msg).replace(new RegExp(`^${config.prefix}\\s*`, 'i'), '').trim(); awaitAnswer = null; awaitReply = null; touchOrder(); return
+  }
 
   // a bare yes/no right after the bot asked this player for confirmation
   if (awaitConfirm && awaitConfirm.player === username && Date.now() < awaitConfirm.until) {
@@ -543,7 +565,7 @@ Object.assign(ctx, {
   // with a token, only the task that owns it may change movements (a cancelled task can't clobber a newer one)
   setMoves: (opts = {}, token) => { if (token && !isCurrent(token)) return; setMoves(opts) },
   getMoves: () => movesOpts,
-  fail, ask, requireConfirm,
+  fail, ask, askText, requireConfirm,
   hasOrder: () => !!order,
   acked: () => { if (order) order.acked = true },
   understood: () => { if (order) { order.acked = order.understood = true; say(MSG().understood) } },

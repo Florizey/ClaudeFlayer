@@ -100,7 +100,7 @@ const ctx = { get bot () { return bot }, get config () { return config } }
 // ================================================================ movement profiles (Mineflayer pathfinder)
 // default: never break or place blocks while walking (no tunnelling through houses, no pillars).
 // mining: may dig and scaffold, but never at or near protected blocks.
-function makeMoves ({ dig = false, scaffold = false } = {}) {
+function makeMoves ({ dig = false, scaffold = false, swim = false } = {}) {
   const s = opt('movement')
   const m = new Movements(bot)
   m.allowSprinting = s.sprint
@@ -108,9 +108,36 @@ function makeMoves ({ dig = false, scaffold = false } = {}) {
   m.canOpenDoors = false // pathfinder's own door logic is unreliable; lib/actions.js handles doors
   m.canDig = dig
   if (!scaffold) { m.scafoldingBlocks = []; m.allow1by1towers = false }
-  m.exclusionAreasBreak = [b => protection.protectedCached(b.position) ? 1000 : 0]
-  m.exclusionAreasPlace = [b => protection.placeBlockedCached(b.position) ? 1000 : 0]
+  // water: around it when possible, unless the player said yes to swimming; no long drops, not even into water
+  m.liquidCost = swim || (order && order.swim) ? s.waterCostSwim : s.waterCost
+  m.maxDropDown = s.maxDropDown
+  m.infiniteLiquidDropdownDistance = false
+  // b.position is missing for a block in a chunk that is not loaded (the pathfinder's stand-in): no extra cost then
+  m.exclusionAreasStep = [b => b && b.position ? memory.dangerCost(b.position, nearWater) + edgeCost(b.position, s) : 0] // where it fell in before, lava and hole edges
+  m.exclusionAreasBreak = [b => b && b.position && protection.protectedCached(b.position) ? 1000 : 0]
+  m.exclusionAreasPlace = [b => b && b.position && protection.placeBlockedCached(b.position) ? 1000 : 0]
   return m
+}
+// extra path cost of standing at p (feet): next to lava, or at the edge of a deep hole
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+// p (feet) is in water, on it, or at its edge: where a pond zone counts
+function nearWater (p) {
+  const w = q => { const b = bot.blockAt(q); return !!b && (b.name === 'water' || b.name === 'bubble_column') }
+  if (w(p) || w(p.offset(0, -1, 0))) return true
+  return SIDES.some(([dx, dz]) => w(p.offset(dx, 0, dz)) || w(p.offset(dx, -1, dz)))
+}
+function edgeCost (p, s) {
+  let c = 0
+  for (const [dx, dz] of SIDES) {
+    const below = bot.blockAt(p.offset(dx, -1, dz))
+    if (!below) continue
+    if (below.name === 'lava' || (bot.blockAt(p.offset(dx, 0, dz)) || {}).name === 'lava') { c = Math.max(c, s.lavaEdgeCost); continue }
+    if (below.boundingBox !== 'empty' || below.name === 'water') continue
+    let deep = true
+    for (let dy = 2; dy <= s.holeDepth && deep; dy++) { const b = bot.blockAt(p.offset(dx, -dy, dz)); deep = !!b && b.boundingBox === 'empty' && b.name !== 'water' }
+    if (deep) c = Math.max(c, s.holeEdgeCost)
+  }
+  return c
 }
 let movesOpts = {}
 function setMoves (opts = {}) { movesOpts = opts; bot.pathfinder.setMovements(makeMoves(opts)) }
@@ -159,6 +186,7 @@ async function start () {
   bot.on('chat', (u, m) => onChat(u, m, false))
   bot.on('whisper', (u, m) => onChat(u, m, true))
   bot.on('entityHurt', e => reflexes.onHurt(e))
+  bot.on('path_update', r => reflexes.onPath(r))
   bot.on('blockUpdate', (a, b) => protection.onBlockUpdate(a, b))
   bot.on('playerCollect', (collector, what) => {
     if (collector === bot.entity) reflexes.scheduleArmor()
@@ -307,8 +335,32 @@ async function ask (msg, token) {
   if (order === o && !q.answer) { say(MSG().noConfirmation); dropWork('no confirmation'); if (token) check(token) }
   if (order !== o || q.answer !== 'yes') return false
   if (msg === 'confirm') o.confirmed = true
+  if (msg === 'swim') allowSwim(o)
   acknowledge(o)
   return true
+}
+// the player said yes to the swimming question: water is fine for the rest of this order
+function allowSwim (o) {
+  if (!o || o.swim) return
+  o.swim = true
+  if (spawned && !reflex) setMoves(movesOpts)
+}
+// the planned way of a task leads through water and nobody allowed swimming: ask once per order (a reflex holds the
+// task meanwhile). yes → it goes on, across the water; no → the order ends, like a no to any water order
+async function askSwimForPath () {
+  const o = order
+  if (!o || o.swim || o.swimAsked || reflex) return
+  o.swimAsked = true
+  const id = beginReflex('ask swim', 'the way leads through water: asking first')
+  const yes = await ask('swim')
+  if (!reflex || reflex.id !== id) return
+  if (yes) return endReflex('the player said yes')
+  reflex = null
+  if (order === o) dropWork('the player did not want the bot in the water')
+}
+// into or under water (aquatic mobs ...): ask the swim question once per order
+async function requireSwim (token) {
+  if (order && !order.swim && !await ask('swim', token)) throw fail('the player did not want the bot in the water', { ends: true })
 }
 // rule 6: a big job needs the player's yes, unless this order already has it
 async function requireConfirm (token) {
@@ -413,9 +465,9 @@ function startOrder (username, r, whisper, note = '') {
   lastOrderPlayer = username
   blockedUntil = 0
   if (r.kind === 'confirm') { // rule 6: ask first, wake Claude only on "yes"
-    awaitConfirm = { player: username, until: confirmUntil(), fromFilter: true, text: r.text, playbooks: r.playbooks, whisper }
+    awaitConfirm = { player: username, until: confirmUntil(), fromFilter: true, text: r.text, playbooks: r.playbooks, whisper, msg: r.msg }
     awaitReply = { player: username, until: awaitConfirm.until }
-    say(MSG().confirm)
+    say(MSG()[r.msg] || MSG().confirm)
     log('confirm', `${username}: ${r.text} (${r.reason}); asked for confirmation`)
     return
   }
@@ -433,6 +485,7 @@ function onConfirmAnswer (username, a) {
   awaitConfirm = null; awaitReply = null
   if (c.asked) { c.answer = a; touchOrder(); return } // a running command waits for it (ask)
   if (a === 'yes' && order && c.msg !== 'protected') order.confirmed = true
+  if (a === 'yes' && order && c.msg === 'swim') allowSwim(order)
   if (c.fromFilter) { // the bot asked on its own: "no" never reaches Claude
     if (a === 'no') { log('confirm', `${username} declined: ${c.text}`); return endOrder('declined') }
     touchOrder()
@@ -565,7 +618,8 @@ Object.assign(ctx, {
   // with a token, only the task that owns it may change movements (a cancelled task can't clobber a newer one)
   setMoves: (opts = {}, token) => { if (token && !isCurrent(token)) return; setMoves(opts) },
   getMoves: () => movesOpts,
-  fail, ask, askText, requireConfirm,
+  fail, ask, askText, requireConfirm, requireSwim, askSwimForPath,
+  swimAllowed: () => !!(order && order.swim),
   hasOrder: () => !!order,
   acked: () => { if (order) order.acked = true },
   understood: () => { if (order) { order.acked = order.understood = true; say(MSG().understood) } },

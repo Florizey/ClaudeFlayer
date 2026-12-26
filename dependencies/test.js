@@ -231,9 +231,142 @@ const CASES = {
     t.is(await t.events(), ''); t.chat('P', '@claude stop'); await sleep(50); t.is(await t.events(), '') // nothing was running
     t.order('come'); t.has(await t.events(), 'P: come'); t.chat('P', '!stop'); await sleep(50); t.has(await t.events(), '[stop]')
   },
+  'walking goes around water and takes no long drops': async t => {
+    t.world({ blocks: row('dirt', 3) }); t.order('bring me 1 dirt'); await t.cmd('bring', { player: 'P', block: 'dirt', count: 1, last: true })
+    t.is((await t.info()).moves, { liquidCost: 40, maxDropDown: 3, infiniteLiquidDropdownDistance: false })
+  },
+  'a water order asks the swim question; yes lets it into water': async t => {
+    t.order('kill 3 fish'); await t.saysOnly(MSG.swim); t.is(await t.events(), '')
+    t.chat('P', 'yes'); await sleep(50); t.has(await t.events(), 'kill 3 fish (confirmed)')
+    await t.cmd('walk', { blocks: 1 }); t.is((await t.info()).moves.liquidCost, 1)
+  },
+  'a water order, no: nothing happens': async t => {
+    t.order('go to the river'); t.chat('P', 'no'); await sleep(80); t.is(await t.events(), ''); t.is(await t.cmd('order'), 'none')
+  },
+  'water mobs ask first, also when Claude picks them': async t => {
+    t.world({ mobs: [['cod', 5, 'cod', 'water_creature']] }); t.order('kill that thing')
+    const r = t.cmd('attack', { target: 'cod', last: true }); await sleep(150); t.has(t.said.join('|'), MSG.swim); t.chat('P', 'no')
+    t.has(await r, '[player told]'); t.is(await t.cmd('order'), 'none')
+  },
+  'fell into water during a task: danger zone, gets out, goes on': async t => {
+    t.world({ blocks: row('dirt', 6), set: { digMs: 2000 } }); t.order('bring me 4 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    t.world({ set: { pos: [20, 62, 20], inWater: true, onGround: false } }); await sleep(500)
+    const log = await t.cmd('events', { n: 40 }); t.has(log, '[danger] fell into the water during a task: avoiding 20 62 20'); t.has(log, 'swimming out')
+    t.is((await t.info(null, [21, 62, 19])).cost, 60); t.is((await t.info(null, [30, 62, 20])).cost, 0)
+    t.world({ set: { pos: [23, 64, 20], inWater: false, onGround: true } })
+    t.has(await r, 'gave 4 dirt'); t.has(await t.cmd('events', { n: 40 }), 'get out ended: on dry land')
+  },
+  'mining takes the dry block, not the one under water': async t => {
+    t.world({ inv: { stone_pickaxe: 1 }, blocks: [[2, 62, 0, 'stone'], [2, 63, 0, 'water'], [9, 62, 0, 'stone']] }); t.order('get 1 stone')
+    t.is(await t.cmd('mine', { block: 'stone', count: 1, last: true }), 'mined 1/1 stone')
+    t.is((await t.info([2, 62, 0])).block, 'stone'); t.is((await t.info([9, 62, 0])).block, 'air')
+  },
+  'only blocks under water: asks the swim question; no ends the order': async t => {
+    t.world({ inv: { stone_pickaxe: 1 }, blocks: [[2, 62, 0, 'stone'], [2, 63, 0, 'water']] }); t.order('get 1 stone')
+    const r = t.cmd('mine', { block: 'stone', count: 1, last: true })
+    for (let i = 0; i < 50 && !t.said.includes(MSG.swim); i++) await sleep(100)
+    t.has(t.said.join('|'), MSG.swim); t.chat('P', 'no')
+    t.has(await r, '[player told]'); t.is((await t.info([2, 62, 0])).block, 'stone'); t.is(await t.cmd('order'), 'none')
+    t.world({ reset: true, inv: { stone_pickaxe: 1 }, blocks: [[2, 62, 0, 'stone'], [2, 63, 0, 'water']] }); t.order('get 1 stone')
+    t.said.length = 0; const y = t.cmd('mine', { block: 'stone', count: 1, last: true })
+    for (let i = 0; i < 50 && !t.said.includes(MSG.swim); i++) await sleep(100) // answers only once asked
+    t.has(t.said.join('|'), MSG.swim); t.chat('P', 'yes')
+    t.is(await y, 'mined 1/1 stone')
+  },
+  'cannot surface by jumping (under a ledge): swims out to dry land instead': async t => {
+    t.world({ blocks: [[3, 63, 0, 'dirt']], set: { pos: [0, 55, 0], inWater: true, onGround: false, oxygen: 6 } }); await sleep(3500)
+    const log = await t.cmd('events', { n: 40 }); t.has(log, 'low air (6)'); t.has(log, 'could not surface'); t.has(log, 'swimming out')
+    t.world({ set: { pos: [3, 64, 0], inWater: false, onGround: true, oxygen: 20 } }); await sleep(500)
+    t.has(await t.cmd('events', { n: 40 }), 'get out ended: on dry land')
+  },
+  'swimming out of deep water: low air comes first (surfaces, then goes on)': async t => {
+    t.world({ blocks: row('dirt', 6), set: { digMs: 300 } }); t.order('bring me 4 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    t.world({ set: { pos: [20, 58, 20], inWater: true, onGround: false } }); await sleep(400)
+    t.world({ set: { oxygen: 5 } }); await sleep(400)
+    t.has(await t.cmd('events', { n: 40 }), 'low air (5) while swimming out: surfacing first')
+    t.world({ set: { oxygen: 20 } }); await sleep(400); t.has(await t.cmd('events', { n: 40 }), 'breathing again, swimming on')
+    t.world({ set: { pos: [23, 64, 20], inWater: false, onGround: true } }); t.has(await r, 'gave 4 dirt')
+  },
+  'low air under a block (leaves, an overhang): swims to water open to the sky': async t => {
+    const pool = [[20, 70, 20, 'water'], [20, 71, 20, 'water'], [20, 72, 20, 'stone'], [22, 70, 20, 'water'], [22, 71, 20, 'water']]
+    t.world({ blocks: [...row('dirt', 6), ...pool], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    t.world({ set: { pos: [20, 70, 20], inWater: true, onGround: false } }); await sleep(400)
+    t.world({ set: { oxygen: 5 } }); await sleep(3200)
+    t.has(await t.cmd('events', { n: 40 }), 'cannot rise here: swimming to open water at 22 71 20')
+    t.world({ set: { oxygen: 20, pos: [23, 64, 20], inWater: false, onGround: true } }); t.has(await r, 'gave 4 dirt')
+  },
+  'a block in an unloaded chunk (no position) costs nothing and crashes nothing': async t => {
+    t.order('come here'); await t.cmd('come', { player: 'P' }); t.is((await t.info(null, 'unloaded')).cost, 0)
+  },
+  'fell into a pond during a task: the whole pond is avoided, not one spot': async t => {
+    const pond = []; for (let x = 20; x <= 26; x++) for (let z = 20; z <= 26; z++) pond.push([x, 62, z, 'water'])
+    t.world({ blocks: [...row('dirt', 6), ...pond], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    t.world({ set: { pos: [20, 63, 20], inWater: true, onGround: false } }); await sleep(500)
+    t.has(await t.cmd('events', { n: 40 }), 'avoiding the water around 23 63 23 (radius 7)')
+    t.is((await t.info(null, [26, 63, 26])).cost, 60) // the far side of the same pond
+    t.is((await t.info(null, [23, 64, 29])).cost, 0) // dry land next to it: the way around stays open
+    t.world({ set: { pos: [28, 64, 23], inWater: false, onGround: true } }); t.has(await r, 'gave 4 dirt')
+  },
+  'the way of a task leads through water: asks first; yes crosses, no ends the order': async t => {
+    const river = [[5, 62, 0, 'water'], [5, 63, 0, 'water'], [6, 62, 0, 'water'], [6, 63, 0, 'water']]
+    t.world({ blocks: [...row('dirt', 6), ...river], set: { digMs: 400 } }); t.order('bring me 2 dirt')
+    let r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
+    t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 63, 0], [7, 64, 0]] })
+    for (let i = 0; i < 30 && !t.said.includes(MSG.swim); i++) await sleep(100)
+    t.has(t.said.join('|'), MSG.swim); t.chat('P', 'yes'); await sleep(200)
+    t.has(await t.cmd('events', { n: 30 }), 'ask swim ended: the player said yes'); t.has(await r, 'gave 2 dirt')
+    t.world({ reset: true, blocks: [...row('dirt', 6), ...river], set: { digMs: 400 } }); t.order('bring me 2 dirt'); t.said.length = 0
+    r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
+    t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 63, 0], [7, 64, 0]] })
+    for (let i = 0; i < 30 && !t.said.includes(MSG.swim); i++) await sleep(100)
+    t.chat('P', 'no'); await sleep(300); t.is(await t.cmd('order'), 'none'); await r.catch(() => {})
+  },
+  'in the water already (it fell in): its way out is no reason to ask': async t => {
+    t.world({ blocks: [...row('dirt', 6), [5, 63, 0, 'water']], set: { digMs: 2000 } }); t.order('bring me 2 dirt'); t.said.length = 0
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
+    t.world({ set: { pos: [5, 63, 0], inWater: true, onGround: false }, path: [[5, 63, 0], [6, 64, 0]] }); await sleep(500)
+    t.is(t.said.includes(MSG.swim), false); t.world({ set: { pos: [7, 64, 0], inWater: false, onGround: true } }); await r
+  },
+  'come: the way across water is taken without a question': async t => {
+    t.world({ blocks: [[5, 63, 0, 'water']] }); t.order('come here'); t.said.length = 0
+    const r = t.cmd('come', { player: 'P' }); t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 64, 0]] }); await sleep(300)
+    t.is(t.said.includes(MSG.swim), false); await r
+  },
+  'idle in the water (an order ended there): it gets out': async t => {
+    t.world({ reset: true }); await sleep(100)
+    t.world({ set: { pos: [20, 62, 20], inWater: true, onGround: false } }); await sleep(900)
+    t.has(await t.cmd('events', { n: 30 }), 'in the water while idle'); t.world({ set: { pos: [23, 64, 20], inWater: false, onGround: true } })
+  },
+  'in water while following a player: no reflex': async t => {
+    t.order('follow me'); await t.cmd('follow', { player: 'P' }); t.world({ set: { inWater: true, onGround: false } }); await sleep(400)
+    t.is((await t.cmd('events', { n: 40 })).includes('[danger]'), false)
+  },
+  'a fall during a task marks the edge it fell from': async t => {
+    t.world({ blocks: row('dirt', 6), set: { digMs: 2000 } }); t.order('bring me 3 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 3, last: true }); await sleep(200)
+    t.world({ set: { pos: [40, 64, 0], onGround: true } }); await sleep(300); t.world({ set: { onGround: false, pos: [40.5, 60, 0.5] } }); await sleep(300); t.world({ set: { onGround: true, pos: [40.5, 58, 0.5] } }); await sleep(400)
+    t.has(await t.cmd('events', { n: 40 }), '[danger] fell 6 blocks: avoiding 40 64 0'); t.is((await t.info(null, [41, 64, 0])).cost, 60)
+    await r
+  },
+  'paths keep away from lava and the edges of deep holes': async t => {
+    t.world({ blocks: [[5, 63, 0, 'lava'], [5, 63, 9, 'air'], [5, 62, 9, 'air'], [5, 61, 9, 'air'], [5, 60, 9, 'air'], [5, 63, 20, 'air'], [5, 62, 20, 'air']] }); await sleep(50)
+    t.is([(await t.info(null, [4, 64, 0])).cost, (await t.info(null, [4, 64, 9])).cost, (await t.info(null, [4, 64, 20])).cost, (await t.info(null, [0, 64, 30])).cost], [30, 10, 0, 0])
+  },
+  'danger zones expire and are kept in the cache': async t => {
+    const file = path.join(os.tmpdir(), `claudeflayer-dangers-${process.pid}.json`)
+    const m = require('../lib/memory-manager')(file); const V = (x, y, z) => ({ x, y, z })
+    m.addDanger({ kind: 'water', pos: [1, 2, 3], r: 2, minutes: 0.002, cost: 60 }); m.addDanger({ kind: 'fall', pos: [10, 2, 3], r: 2, minutes: 30, cost: 60 })
+    t.is([m.dangerCost(V(2, 2, 3)), m.dangerCost(V(10, 3, 4)), m.dangerCost(V(20, 2, 3))], [60, 60, 0])
+    await sleep(200); t.is(m.dangerCost(V(2, 2, 3)), 0); m.flush()
+    const again = require('../lib/memory-manager')(file); t.is(again.dangers.map(z => z.kind), ['fall']); fs.rmSync(file, { force: true })
+  },
   'chat filter': async t => {
     const { classify } = require('../static-configs/filter'); const k = m => classify(m, { players: ['Q'] })
-    for (const [m, kind] of [['hello', 'ignore'], ['@claude thanks', 'talk'], ['@claude ok', 'ignore'], ['@claude stop following me', 'stop'], ['@cancel', 'cancel'], ['@claude kill Q', 'reject'], ['@claude whats 1+1?', 'reject'], ['@claude build a house', 'confirm'], ['@claude kill 3 ships', 'order']]) t.is(`${m}: ${k(m).kind}`, `${m}: ${kind}`)
+    for (const [m, kind] of [['hello', 'ignore'], ['@claude thanks', 'talk'], ['@claude ok', 'ignore'], ['@claude stop following me', 'stop'], ['@cancel', 'cancel'], ['@claude kill Q', 'reject'], ['@claude whats 1+1?', 'reject'], ['@claude build a house', 'confirm'], ['@claude kill 3 ships', 'order'], ['@claude kill 3 fish', 'confirm'], ['@claude go to the river', 'confirm'], ['@claude bring me 5 wood', 'order']]) t.is(`${m}: ${k(m).kind}`, `${m}: ${kind}`)
   }
 }
 
@@ -435,7 +568,7 @@ async function runCase (name, fn, port) {
   const edit = (f, pairs) => { const p = path.join(dir, f); let s = fs.readFileSync(p, 'utf8'); for (const [a, b] of pairs) { if (!s.includes(a)) throw new Error(`test.js: "${a}" not in ${f}`); s = s.replace(a, b) } fs.writeFileSync(p, s) }
   edit('metadata/metadata.json', [['"port": 3000', `"port": ${port}`], ['"minIntervalMs": 1100', '"minIntervalMs": 10'], ['"confirmWindowSec": 20', '"confirmWindowSec": 1.5']]) // only the waiting is shorter
   edit('optimization/items/settings.js', [['[3000, 5000, 5000, 5000]', '[400, 400, 400, 400]'], ['dropGiveUpSec: 5', 'dropGiveUpSec: 1']])
-  edit('optimization/movement/settings.js', [['lookMs: 700', 'lookMs: 5'], ['stallSec: 6', 'stallSec: 0.6'], ['answerSec: 60', 'answerSec: 1.5']])
+  edit('optimization/movement/settings.js', [['lookMs: 700', 'lookMs: 5'], ['stallSec: 6', 'stallSec: 0.6'], ['answerSec: 60', 'answerSec: 1.5'], ['idleWaterMs: 4000', 'idleWaterMs: 300']])
   edit('optimization/combat/settings.js', [['chaseGiveUpSec: 15', 'chaseGiveUpSec: 0.8']])
   edit('static-configs/bot.js', [['Date.now() - lastSaid.t < 5000', 'Date.now() - lastSaid.t < 5']])
   const bot = fork(path.join(dir, 'static-configs', 'bot.js'), ['localhost', '1', 'Bot'], { execArgv: ['-r', path.join(dir, 'dependencies', 'test-world.js')], silent: true, env: { ...process.env, TEST_MC: fn.mc || '1.21.11' } })
@@ -446,7 +579,7 @@ async function runCase (name, fn, port) {
   Object.assign(t, {
     world: m => bot.send(m), chat: (who, text) => bot.send({ chat: [who, text] }), order: text => t.chat('P', `@claude ${text}`),
     cmd: async (cmd, args = {}) => { await sleep(40); const r = await http1('POST', '/cmd', JSON.stringify({ cmd, args, wait: 30 })); await sleep(60); return r }, // chat lines follow a moment after the result
-    info: block => new Promise(resolve => { info = resolve; bot.send({ ask: { block } }) }),
+    info: (block, cost) => new Promise(resolve => { info = resolve; bot.send({ ask: { block, cost } }) }),
     events: async () => { const e = await http1('GET', '/wait?timeout=0.1'); return e.startsWith('timeout') ? '' : e },
     is: (a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(`expected ${JSON.stringify(b)}\n      got      ${JSON.stringify(a)}`) },
     has: (a, b) => { if (!String(a).includes(b)) problems.push(`expected ...${b}...\n      got      ${a}`) },

@@ -8,7 +8,7 @@
 //   cancel  - "@cancel", "@claude cancel"                                     → bot.js drops the order
 //   reject  - harm to players (rule 3), obviously off-topic or too vague (rule 4)
 //             → the bot answers with a message template; Claude is not woken
-//   confirm - big task (rule 6) → the bot asks the player first; Claude only sees it after "yes"
+//   confirm - big task (rule 6), or into/under water (msg: 'swim') → the bot asks the player first; Claude only sees it after "yes"
 //   order   - everything else → queued for Claude (wait.js), tagged with the names of the matching optimization/ folders
 // Only obvious cases are decided here; anything unclear goes to Claude, who applies the rules itself.
 // Edit the lists below to tune it; `node static-configs/ctl.js reload` applies the change without reconnecting.
@@ -47,6 +47,9 @@ const BIG = [
   [/\b(delete|remove|forget|wipe|erase|clear|reset)\b.*\b(worlds?|servers?|memory|memories|everything|all (the )?(data|info\w*))\b/i, 'delete saved world data'], // cannot be undone
   [/\b(strip\s*mine|branch\s*mine|clear (the |this )?(area|forest|chunk))\b/i, 'large job']
 ]
+
+// ---- water: the bot is a bad swimmer. An order that sends it into or under water asks first (message "swim").
+const WATER = /\b(fish(es)?|cod|salmon|pufferfish|tropical fish|squids?|glow squids?|dolphins?|drowned|guardians?|turtles?|axolotls?|tadpoles?|swim(ming)?|dive|diving|underwater|ocean|sea|lake|river|pond|shipwreck|coral|kelp|seagrass|sponges?|water)\b/i
 
 // ---- answers to the bot's confirmation question
 const YES = /^(yes|y|yeah|yep|sure|ok|okay|continue|go|do it)[.!]*$/i
@@ -89,6 +92,7 @@ function classify (msg, { prefix = '@claude', players = [], botName = '' } = {})
   if (OFF_TOPIC.some(r => r.test(text))) return { kind: 'reject', reply: offContext(text), reason: 'off-topic', text }
   if (VAGUE.test(text)) return { kind: 'reject', reply: offContext(text), reason: 'too vague', text }
   const playbooks = optimization.match(text)
+  if (WATER.test(text)) return { kind: 'confirm', reason: 'water', msg: 'swim', text, playbooks }
   const big = BIG.find(([r]) => r.test(text))
   if (big) return { kind: 'confirm', reason: big[1], text, playbooks }
   return { kind: 'order', text, playbooks }

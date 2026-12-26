@@ -43,6 +43,7 @@ module.exports = function (ctx, actions, tasks) {
     tasks: {
       // in: { target, count } → out: that many killed. Mobs only, players are never attacked (rule 3).
       async attack (args, token) {
+        if (S('combat').aquatic.test(args.target)) await ctx.requireSwim(token)
         while ((args.done = args.done || 0) < (args.count || 1)) { await killOne(args, token); args.done++ }
         return `${args.done} ${args.target} defeated or gone`
       },
@@ -52,6 +53,7 @@ module.exports = function (ctx, actions, tasks) {
         const item = args.item || S('combat').meat[target]
         if (!player) throw new Error('need player=')
         if (!item) throw new Error(`what does ${target} drop? give item=`)
+        if (S('combat').aquatic.test(target)) await ctx.requireSwim(token)
         if (args.before === undefined) { args.before = ctx.countItem(item); args.done = 0 }
         let note = ''
         while (!args.giveArgs && args.done < count) {

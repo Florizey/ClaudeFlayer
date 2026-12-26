@@ -28,7 +28,7 @@ function createBot () {
   const moveTo = g => { if (g.p) { const q = g.p(); if (q) bot.entity.position = q } if (g.ring) bot.entity.position = bot.entity.position.offset(g.ring - 0.5, 0, 0.5); pick(); if (climbCost && g.ring) { add('dirt', -climbCost); climbCost = 0 } } // climbCost: dirt used to get out of a hole
   Object.assign(bot, {
     username: 'Bot', version: 'test', registry, health: 20, food: 20, oxygenLevel: 20, game: { dimension: 'overworld', serverViewDistance: 5 }, time: { timeOfDay: 0 },
-    entity: { id: 1, position: new Vec3(0, 64, 0), yaw: 0, eyeHeight: 1.62 }, players: { Bot: {}, P: { username: 'P', entity: P }, Q: { username: 'Q', entity: Q } }, world: { raycast: () => null },
+    entity: { id: 1, position: new Vec3(0, 64, 0), yaw: 0, eyeHeight: 1.62, onGround: true, isInWater: false }, players: { Bot: {}, P: { username: 'P', entity: P }, Q: { username: 'Q', entity: Q } }, world: { raycast: () => null },
     inventory: { slots: [], items: () => Object.entries(inv).flatMap(([n, c]) => { const out = []; for (; c > 0; c -= 64) out.push({ name: n, type: registry.itemsByName[n].id, count: Math.min(64, c) }); return out }) },
     loadPlugin: p => plugins.push(p), quit () {}, clearControlStates () {}, stopDigging () {}, setControlState () {}, lookAt: async p => { looked = { p, t: Date.now() } }, look: async () => {}, unequip: async () => { world.held = null; bot.heldItem = null },
     chat: text => process.send({ said: text }),
@@ -60,7 +60,7 @@ function createBot () {
   // chests: what is put in stays there; a full one refuses like the library ("destination full")
   bot.openContainer = async b => { const k = [b.position.x, b.position.y, b.position.z].join(','); return { slots: fullChests.has(k) ? Array.from({ length: 27 }, () => ({ type: registry.itemsByName.stone.id, count: 64, stackSize: 64 })) : Array(27).fill(null), inventoryStart: 27, deposit: async (type, meta, n) => { if (fullChests.has(k)) { const it = registry.items[type].name; add(it, -n); cursor = [it, n]; throw new Error('destination full') } const it = registry.items[type].name; add(it, -n); (chests[k] = chests[k] || {})[it] = (chests[k][it] || 0) + n }, withdraw: async (type, meta, n) => { const it = registry.items[type].name; chests[k][it] -= n; add(it, n) }, containerItems: () => Object.entries(chests[k] || {}).map(([name, count]) => ({ name, count, type: registry.itemsByName[name].id })), close () { if (cursor) { const c = cursor; cursor = null; setTimeout(() => add(c[0], c[1]), 300) } } } } // closing gives back what is on the cursor, a moment later
   const pathfinderApi = {
-    setMovements () {}, bestHarvestTool: b => { if (!b) throw new TypeError("Cannot read properties of null (reading 'digTime')"); return null }, isMoving: () => false, // like the library: no block → throws
+    setMovements: m => { world.moves = m }, bestHarvestTool: b => { if (!b) throw new TypeError("Cannot read properties of null (reading 'digTime')"); return null }, isMoving: () => false, // like the library: no block → throws
     setGoal: g => { goal = g; if (unhang) { unhang(); unhang = null } if (g) setTimeout(() => { if (goal === g) moveTo(g) }, 20) },
     goto: async g => { await new Promise(resolve => setTimeout(resolve, 2)); if (unloadedDig) { unloadedDig = false; setTimeout(() => bot.pathfinder.bestHarvestTool(bot.blockAt(new Vec3(0, -999, 0), false) && null), 1) } if (failWalks > 0) { failWalks--; throw new Error('No path to the goal!') } if (hangAt !== null && g.x === hangAt && hangs-- > 0) { await new Promise(resolve => { unhang = resolve }); throw new Error('goal changed') } moveTo(g) } // hangAt: a walk to this x never ends
   }
@@ -73,9 +73,16 @@ function createBot () {
     if (m.change) for (const [x, y, z, n] of m.change) { const p = new Vec3(x, y, z); const old = bot.blockAt(p); blocks.set(K(p), n); bot.emit('blockUpdate', old, bot.blockAt(p)) }
     if (m.mobs) for (const [n, x, drop, fenced] of m.mobs) { const known = registry.entitiesByName[n]; const e = { id: ++ids, type: known.type, kind: known.category, name: n, position: new Vec3(x, 64, 0), height: 1, isValid: true, hp: 1, drop, fenced }; bot.entities[e.id] = e }
     if (m.item) spawnItem(m.item[0], m.item[1], bot.entity.position.offset(4, 0, 0))
-    if (m.set) { if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('hangAt' in m.set) hangAt = m.set.hangAt; if ('climbCost' in m.set) climbCost = m.set.climbCost; if ('hangs' in m.set) hangs = m.set.hangs; if ('realDrops' in m.set) realDrops = m.set.realDrops; if ('digMs' in m.set) digMs = m.set.digMs; if ('unloadedDig' in m.set) unloadedDig = m.set.unloadedDig; if ('stuckCraft' in m.set) stuckCraft = m.set.stuckCraft; if (m.set.fullChests) fullChests = new Set(m.set.fullChests.map(p => p.join(','))) }
+    if (m.set) { if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('hangAt' in m.set) hangAt = m.set.hangAt; if ('climbCost' in m.set) climbCost = m.set.climbCost; if ('hangs' in m.set) hangs = m.set.hangs; if ('realDrops' in m.set) realDrops = m.set.realDrops; if ('digMs' in m.set) digMs = m.set.digMs; if ('unloadedDig' in m.set) unloadedDig = m.set.unloadedDig; if ('stuckCraft' in m.set) stuckCraft = m.set.stuckCraft; if (m.set.fullChests) fullChests = new Set(m.set.fullChests.map(p => p.join(','))); if ('inWater' in m.set) bot.entity.isInWater = m.set.inWater; if ('oxygen' in m.set) bot.oxygenLevel = m.set.oxygen; if ('onGround' in m.set) bot.entity.onGround = m.set.onGround; if (m.set.pos) bot.entity.position = new Vec3(...m.set.pos) }
     if (m.hurt) bot.emit('entityHurt', bot.entity)
-    if (m.ask) process.send({ hits: world.hits || [], chests, inv, trace, throws, block: m.ask.block && name(new Vec3(...m.ask.block)) })
+    if (m.path) bot.emit('path_update', { status: 'success', path: m.path.map(([x, y, z]) => new Vec3(x, y, z)) }) // the route the pathfinder planned
+    if (m.ask) {
+      const mv = world.moves
+      const moves = mv && { liquidCost: mv.liquidCost, maxDropDown: mv.maxDropDown, infiniteLiquidDropdownDistance: mv.infiniteLiquidDropdownDistance }
+      const at = m.ask.cost === 'unloaded' ? {} : m.ask.cost && { position: new Vec3(...m.ask.cost) } // unloaded: the pathfinder's stand-in block, no position
+      const cost = at && mv ? [...mv.exclusionAreasStep, ...(mv.exclusionAreasBreak || []), ...(mv.exclusionAreasPlace || [])].reduce((s, f) => s + f(at), 0) : undefined
+      process.send({ hits: world.hits || [], chests, inv, trace, throws, block: m.ask.block && name(new Vec3(...m.ask.block)), moves, cost })
+    }
   })
   // like mineflayer: plugins are put in later (once the server lets it), in the order they were loaded
   setImmediate(() => { bot.pathfinder = pathfinderApi; for (const p of plugins) if (typeof p === 'function') p(bot) })

@@ -8,6 +8,7 @@ const http = require('http')
 const { fork } = require('child_process')
 
 const ROOT = path.join(__dirname, '..')
+const PORT = Number(process.env.TEST_PORT) || 3100 // two runs at the same time need different ports
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const MSG = require('../metadata/metadata.json').messages
 const trees = (kind, n, x = 10) => Array.from({ length: n }, (_, i) => [x, 64 + i, 3, `${kind}_log`])
@@ -524,6 +525,38 @@ CASES['dirt used for climbing out is replaced'] = async t => {
   t.world({ blocks: row('dirt', 12), set: { climbCost: 1 } }); t.order('bring me 5 dirt')
   t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 5, last: true }), 'gave 5 dirt of 5 asked'); t.is(t.got, { dirt: 5 })
 }
+// one block to the side per step, at most one up or down
+const isStairs = path => path.every((k, i) => { if (!i) return true; const [a, b] = [path[i - 1], k].map(s => s.split(',').map(Number)); return Math.abs(a[0] - b[0]) + Math.abs(a[2] - b[2]) <= 1 && Math.abs(a[1] - b[1]) <= 1 })
+CASES['underground: a staircase at least 3 down, back the same way, nothing under its feet'] = async t => {
+  t.world({ at: [0.5, 64, 0.5], blocks: Array.from({ length: 12 }, (_, i) => [4 + i % 4, 60 + Math.floor(i / 4), 2, 'stone']), inv: { stone_pickaxe: 1 } }); t.order('get 6 stone')
+  t.is(await t.cmd('mine', { block: 'stone', count: 6 }), 'mined 6/6 stone')
+  const { path, under, at } = await t.info(); t.is([isStairs(path), under, at], [true, 0, '0,64,0'])
+  const cells = path.filter((k, i) => k !== path[i - 1]); const down = ['0,64,0', ...cells.slice(0, cells.findIndex(k => k.split(',')[1] === '61') + 1)]
+  t.is(down.length > 3, true); t.is(cells.slice(-down.length).reverse(), down)
+}
+CASES['fallen into a hole: a staircase up, no blocks used'] = async t => {
+  const hole = []; for (let y = 56; y < 64; y++) for (let x = 0; x < 3; x++) for (let z = 0; z < 3; z++) hole.push([x, y, z, 'air'])
+  t.world({ at: [1.5, 56, 1.5], blocks: hole, inv: { dirt: 20 } }); t.is(String(await t.cmd('climb')).slice(0, 5), 'up at')
+  const { path, under, at, inv } = await t.info(); t.is([isStairs(path), under, at.split(',')[1], inv.dirt >= 20], [true, 0, '64', true])
+}
+CASES['the pickaxe breaks underground: comes back up and asks for one'] = async t => {
+  t.world({ at: [0.5, 64, 0.5], blocks: Array.from({ length: 24 }, (_, i) => [4 + i % 8, 59 + Math.floor(i / 8), 2, 'stone']), inv: { stone_pickaxe: 1 }, set: { breakAfter: 14 } }); t.order('get 20 stone')
+  t.has(await t.cmd('mine', { block: 'stone', count: 20 }), 'stone needs a pickaxe'); t.is([(await t.info()).at, t.said.at(-1)], ['0,64,0', 'I need a pickaxe for this.'])
+}
+CASES['physics: never walks into a block it is pressed against'] = async t => {
+  const AABB = require(path.join(ROOT, 'cache/shared/prismarine-physics/lib/aabb')); require('../lib/physics-fix')(AABB)
+  const bad = []
+  for (let b = -300; b <= 300; b++) for (const [axis, dir] of [['X', 1], ['X', -1], ['Z', 1], ['Z', -1]]) {
+    const box = (lo, hi, y0, y1) => axis === 'X' ? new AABB(lo, y0, 0, hi, y1, 1) : new AABB(0, y0, lo, 1, y1, hi)
+    const wall = dir > 0 ? box(b, b + 1, 0, 1) : box(b - 1, b, 0, 1); const me = b - dir * 0.3
+    if (Math.abs(wall['computeOffset' + axis](box(me - 0.3, me + 0.3, 0.42, 2.22), dir * 0.1)) > 1e-6) bad.push(axis + dir + '@' + b)
+  }
+  const free = new AABB(5, 0, 0, 6, 1, 1).computeOffsetX(new AABB(4, 0, 0, 4.6, 1, 1), 0.1); t.is([bad, free], [[], 0.1])
+}
+CASES['never digs next to lava or into a build'] = async t => {
+  t.world({ at: [0.5, 64, 0.5], blocks: [[5, 60, 0, 'stone'], [6, 60, 0, 'lava'], [-9, 60, 0, 'stone'], [-9, 60, 2, 'oak_planks'], [0, 60, 14, 'stone']], inv: { stone_pickaxe: 1 } }); t.order('get 1 stone')
+  t.is(await t.cmd('mine', { block: 'stone', count: 1 }), 'mined 1/1 stone'); t.is([(await t.info([5, 60, 0])).block, (await t.info([-9, 60, 0])).block, (await t.info([0, 60, 14])).block], ['stone', 'stone', 'air'])
+}
 CASES['a walk that never ends is started again'] = async t => {
   t.world({ set: { hangAt: 30, hangs: 2 } }); t.is(await t.cmd('goto', { x: 30, y: 64, z: 0 }), 'at 30,64,0: 30,64,0')
   t.world({ set: { hangAt: 50, hangs: 99 } }); t.has(await t.cmd('goto', { x: 50, y: 64, z: 0 }), 'stuck, could not get away') // and not for ever
@@ -549,7 +582,7 @@ CASES['fewer than asked is not called done'] = async t => {
 // Real Minecraft handshakes with a small server of each version
 CASES['server version is recognised'] = async t => {
   const { createServer } = require('minecraft-protocol'); const { detect } = require('../lib/versions')
-  let next = 3700 // clear of the training harness ports (3200-3499)
+  let next = PORT + 200
   const ask = async (version, claim) => {
     const port = ++next
     const s = createServer({ host: '127.0.0.1', port, version, 'online-mode': false, beforePing: r => { if (claim) r.version = claim; return r } }); await new Promise(resolve => s.once('listening', resolve))
@@ -557,8 +590,44 @@ CASES['server version is recognised'] = async t => {
   }
   t.is(await Promise.all(VERSIONS.map(v => ask(v))), VERSIONS)
   t.has(await ask('1.21.11', { name: '99.1', protocol: 5000 }), 'UNSUPPORTED The server runs Minecraft 99.1, which is newer'); t.has(await ask('1.12.2'), 'which is older')
-  t.has(await ask('1.21.11', { name: '26w10a', protocol: 0x40000123 }), 'test version'); t.has(await detect({ host: '127.0.0.1', port: 3699 }).catch(e => e.code || e.message), 'ECONNREFUSED')
+  t.has(await ask('1.21.11', { name: '26w10a', protocol: 0x40000123 }), 'test version'); t.has(await detect({ host: '127.0.0.1', port: PORT + 199 }).catch(e => e.code || e.message), 'ECONNREFUSED')
   t.is(choose({ name: 'Paper 1.21.7', protocol: 772 }).version, '1.21.7'); t.is(choose({ name: 'My Server', protocol: 772 }).version, '1.21.8')
+}
+
+// a large oak: trunk, sideways branches, wild leaves
+const largeOak = (x, z, how = '') => [...Array.from({ length: 6 }, (_, i) => [x, 64 + i, z, 'oak_log']), [x + 1, 67, z, 'oak_log:x'], [x + 2, 68, z, 'oak_log:x'], [x, 68, z + 1, 'oak_log:z'],
+  ...[[3, 68, 0], [2, 69, 0], [2, 68, 1], [0, 68, 2], [0, 69, 1], [1, 68, 1], [0, 71, 0], [1, 70, 0], [-1, 70, 0]].map(([a, y, c]) => [x + a, y, z + c, 'oak_leaves' + how])]
+CASES['a large oak with sideways branches is a tree: all of it is cut, then the next one'] = async t => {
+  t.world({ blocks: [...largeOak(8, 6), ...largeOak(8, 12)] }); t.has(await t.cmd('check', { x: 8, y: 66, z: 6 }), 'free'); t.order('bring me 12 wood')
+  t.is(await t.cmd('mine', { block: 'wood', count: 12 }), 'mined 12/12 oak_log')
+  t.is(await t.cmd('findblock', { block: 'oak_log', count: 30 }).then(r => [r.split(' ').length, r.split(' ').every(p => /,1[23]$/.test(p))]), [6, true])
+}
+CASES['sideways logs that are no tree stay protected'] = async t => {
+  const wall = Array.from({ length: 6 }, (_, i) => [6 + i, 64, 6, 'oak_log:x'])
+  t.world({ blocks: [...wall, ...Array.from({ length: 6 }, (_, i) => [6 + i, 65, 7, 'oak_leaves'])] }); t.has(await t.cmd('check', { x: 8, y: 64, z: 6 }), 'near oak_log') // a wall under a tree
+  t.world({ blocks: largeOak(20, 6, ':placed') }); t.has(await t.cmd('check', { x: 20, y: 66, z: 6 }), 'near oak_log') // leaves placed by hand
+  const gate = [20, 24].flatMap(x => [64, 65, 66].map(y => [x, y, 20, 'oak_log'])); t.world({ blocks: [...gate, ...[20, 21, 22, 23, 24].flatMap(x => [[x, 67, 20, 'oak_log:x'], [x, 68, 20, 'oak_leaves'], [x, 67, 21, 'oak_leaves']])] })
+  t.has(await t.cmd('check', { x: 20, y: 65, z: 20 }), 'near oak_log') // a beam on two posts
+  t.world({ blocks: [...largeOak(8, 30), [8, 66, 32, 'oak_planks']] }); t.has(await t.cmd('check', { x: 8, y: 66, z: 30 }), 'near oak_planks') // a tree next to a house
+}
+CASES['one tree at a time, also when another log is nearer'] = async t => {
+  t.world({ blocks: [...trees('oak', 6, 6), [6, 64, 5, 'oak_log'], [8, 66, 3, 'oak_log'], [8, 65, 3, 'oak_log'], [8, 64, 3, 'oak_log']] }); t.order('get wood')
+  t.is(await t.cmd('mine', { block: 'wood', count: 6 }), 'mined 6/6 oak_log'); t.is((await t.cmd('findblock', { block: 'oak_log', count: 9 })).split(' ').sort(), ['6,64,5', '8,64,3', '8,65,3', '8,66,3'])
+}
+CASES['a log out of reach is tried again, and does not end the job'] = async t => {
+  t.world({ blocks: trees('birch', 5), set: { failWalks: 2 } }); t.order('get wood') // the first two logs cannot be reached at first
+  t.is(await t.cmd('mine', { block: 'wood', count: 5 }), 'mined 5/5 birch_log')
+}
+CASES['a log the server puts back is hit again'] = async t => {
+  t.world({ blocks: trees('birch', 3), set: { refuse: 2 } }); t.order('get wood')
+  t.is(await t.cmd('mine', { block: 'wood', count: 3 }), 'mined 3/3 birch_log'); const i = await t.info([10, 64, 3]); t.is([i.inv, i.block, i.trace.filter(x => x === 'refused').length], [{ birch_log: 3 }, 'air', 2])
+}
+CASES['a log that never breaks is not counted'] = async t => {
+  t.world({ blocks: trees('birch', 1), set: { refuse: 99 } }); t.order('get wood')
+  const r = await t.cmd('mine', { block: 'wood', count: 1 }); t.has(r, 'no unprotected'); t.is((await t.info()).inv, {}); t.has(await t.cmd('check', { x: 10, y: 64, z: 3 }), 'free')
+}
+CASES['an interrupted dig goes on'] = async t => {
+  t.world({ blocks: trees('birch', 3), set: { abort: 2 } }); t.order('get wood'); t.is(await t.cmd('mine', { block: 'wood', count: 3 }), 'mined 3/3 birch_log')
 }
 
 async function runCase (name, fn, port) {
@@ -600,7 +669,7 @@ async function runCase (name, fn, port) {
 async function main () {
   const todo = Object.entries(CASES).filter(([n]) => n.includes(process.argv[2] || ''))
   let next = 0; let passed = 0
-  await Promise.all(Array.from({ length: Math.min(8, os.cpus().length) }, async () => { while (next < todo.length) { const i = next++; if (await runCase(...todo[i], 3100 + i)) passed++ } }))
+  await Promise.all(Array.from({ length: Math.min(8, os.cpus().length) }, async () => { while (next < todo.length) { const i = next++; if (await runCase(...todo[i], PORT + i)) passed++ } }))
   console.log(`${passed} of ${todo.length} passed`)
   process.exitCode = passed === todo.length ? 0 : 1
 }

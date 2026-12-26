@@ -17,6 +17,8 @@ module.exports = {
     closeDoorsBehind: true,
     doorSearchRadius: 12, // look for a door this far away when a walk ends short of its goal
     retries: 3, // door / step-up attempts when a walk ends short of its goal
+    stallSec: 6, // standing still this long during a walk: it is stuck (longer than thinkTimeoutMs)
+    stallTries: 3, // step aside and try again this many times
     stepUpWhenStuck: true, // last resort: allow placing step blocks it carries (never next to builds)
     followDistance: 7, // rule 7
     comeRange: 2, // "come" stops this close to the player

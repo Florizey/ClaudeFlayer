@@ -1,0 +1,921 @@
+[
+ {
+  "text": "can you get me 16 planks",
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "planks",
+     "count": 16
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "#minecraft:planks"
+   ],
+   "count": 16
+  },
+  "mods": [
+   "saplings",
+   "build"
+  ],
+  "id": "holdout-01",
+  "kind": "bring_planks",
+  "seed": 2002000,
+  "setup": {},
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": -6000,
+   "z": -6048
+  },
+  "wetLoc": {
+   "x": -6000,
+   "z": -6000
+  }
+ },
+ {
+  "text": "kill 2 cows and bring me the meat",
+  "setup": {
+   "botItems": {
+    "stone_sword": 1
+   },
+   "animals": {
+    "mob": "cow",
+    "n": 4
+   }
+  },
+  "steps": [
+   {
+    "cmd": "hunt",
+    "args": {
+     "target": "cow",
+     "count": 2,
+     "player": "{P}",
+     "item": "beef"
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "beef"
+   ],
+   "count": 2
+  },
+  "mods": [
+   "nothing"
+  ],
+  "id": "holdout-02",
+  "kind": "hunt",
+  "seed": 2002001,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": -5448,
+   "z": -6000
+  },
+  "wetLoc": {
+   "x": -5400,
+   "z": -6000
+  }
+ },
+ {
+  "text": "kill the zombies",
+  "setup": {
+   "botItems": {
+    "stone_sword": 1,
+    "iron_helmet": 1
+   },
+   "time": "night",
+   "mobs": {
+    "mob": "zombie",
+    "n": 3,
+    "tagged": true
+   }
+  },
+  "steps": [
+   {
+    "cmd": "attack",
+    "args": {
+     "target": "zombie",
+     "count": 3
+    }
+   }
+  ],
+  "check": {
+   "type": "mobsDead"
+  },
+  "mods": [],
+  "id": "holdout-03",
+  "kind": "attack",
+  "seed": 2002002,
+  "timeoutSec": 240,
+  "night": true,
+  "loc": {
+   "x": -4800,
+   "z": -6000
+  }
+ },
+ {
+  "text": "bring me 16 planks",
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "planks",
+     "count": 16
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "#minecraft:planks"
+   ],
+   "count": 16
+  },
+  "mods": [
+   "night",
+   "far"
+  ],
+  "id": "holdout-04",
+  "kind": "bring_planks",
+  "seed": 2002003,
+  "setup": {},
+  "timeoutSec": 240,
+  "night": true,
+  "loc": {
+   "x": -4344,
+   "z": -6048
+  },
+  "wetLoc": {
+   "x": -4200,
+   "z": -6000
+  }
+ },
+ {
+  "text": "go to base",
+  "setup": {
+   "place": {
+    "name": "base",
+    "dist": 30
+   }
+  },
+  "steps": [
+   {
+    "cmd": "goto",
+    "args": {
+     "place": "base"
+    }
+   }
+  ],
+  "check": {
+   "type": "atPlace",
+   "within": 3
+  },
+  "mods": [
+   "night"
+  ],
+  "id": "holdout-05",
+  "kind": "goto_place",
+  "seed": 2002004,
+  "timeoutSec": 240,
+  "night": true,
+  "loc": {
+   "x": -3696,
+   "z": -5904
+  },
+  "wetLoc": {
+   "x": -3600,
+   "z": -6000
+  }
+ },
+ {
+  "text": "make me 8 torches",
+  "setup": {
+   "botItems": {
+    "coal": 2,
+    "stick": 4
+   }
+  },
+  "steps": [
+   {
+    "cmd": "craft",
+    "args": {
+     "item": "torch",
+     "count": 8
+    }
+   },
+   {
+    "cmd": "give",
+    "args": {
+     "player": "{P}",
+     "item": "torch",
+     "count": 8
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "torch"
+   ],
+   "count": 8
+  },
+  "mods": [],
+  "id": "holdout-06",
+  "kind": "craft",
+  "seed": 2002005,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": -2952,
+   "z": -6096
+  },
+  "wetLoc": {
+   "x": -3000,
+   "z": -6000
+  }
+ },
+ {
+  "text": "mine 5 coal for me",
+  "setup": {
+   "botItems": {
+    "stone_pickaxe": 1
+   }
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "coal_ore",
+     "count": 5,
+     "item": "coal"
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "coal"
+   ],
+   "count": 5
+  },
+  "timeoutSec": 300,
+  "mods": [],
+  "id": "holdout-07",
+  "kind": "bring_ore",
+  "seed": 2002006,
+  "night": false,
+  "loc": {
+   "x": -2448,
+   "z": -6000
+  },
+  "wetLoc": {
+   "x": -2400,
+   "z": -6000
+  }
+ },
+ {
+  "text": "give me 16 arrows",
+  "setup": {
+   "botItems": {
+    "arrow": 33,
+    "dirt": 12
+   }
+  },
+  "steps": [
+   {
+    "cmd": "give",
+    "args": {
+     "player": "{P}",
+     "item": "arrow",
+     "count": 16
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "arrow"
+   ],
+   "count": 16,
+   "exact": true
+  },
+  "mods": [],
+  "id": "holdout-08",
+  "kind": "give",
+  "seed": 2002007,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": -1800,
+   "z": -6000
+  }
+ },
+ {
+  "text": "place a torch here",
+  "steps": [
+   {
+    "cmd": "place",
+    "args": {
+     "item": "torch",
+     "x": "{PX+2}",
+     "y": "{PY}",
+     "z": "{PZ}"
+    }
+   }
+  ],
+  "check": {
+   "type": "blocks",
+   "blocks": [
+    [
+     2,
+     0,
+     0,
+     "torch"
+    ]
+   ]
+  },
+  "setup": {
+   "botItems": {
+    "torch": 2
+   },
+   "flatten": true
+  },
+  "mods": [],
+  "id": "holdout-09",
+  "kind": "place",
+  "seed": 2002008,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": -1296,
+   "z": -6000
+  },
+  "wetLoc": {
+   "x": -1200,
+   "z": -6000
+  }
+ },
+ {
+  "text": "build a small cobblestone wall next to me",
+  "setup": {
+   "botItems": {
+    "cobblestone": 12
+   },
+   "flatten": true
+  },
+  "steps": [
+   {
+    "cmd": "build",
+    "args": {
+     "blocks": [
+      [
+       "{PX+3}",
+       "{PY+0}",
+       "{PZ+-1}",
+       "cobblestone"
+      ],
+      [
+       "{PX+3}",
+       "{PY+0}",
+       "{PZ+0}",
+       "cobblestone"
+      ],
+      [
+       "{PX+3}",
+       "{PY+0}",
+       "{PZ+1}",
+       "cobblestone"
+      ],
+      [
+       "{PX+3}",
+       "{PY+0}",
+       "{PZ+2}",
+       "cobblestone"
+      ],
+      [
+       "{PX+3}",
+       "{PY+1}",
+       "{PZ+-1}",
+       "cobblestone"
+      ],
+      [
+       "{PX+3}",
+       "{PY+1}",
+       "{PZ+0}",
+       "cobblestone"
+      ],
+      [
+       "{PX+3}",
+       "{PY+1}",
+       "{PZ+1}",
+       "cobblestone"
+      ],
+      [
+       "{PX+3}",
+       "{PY+1}",
+       "{PZ+2}",
+       "cobblestone"
+      ]
+     ]
+    }
+   }
+  ],
+  "check": {
+   "type": "blocks",
+   "blocks": [
+    [
+     3,
+     0,
+     -1,
+     "cobblestone"
+    ],
+    [
+     3,
+     0,
+     0,
+     "cobblestone"
+    ],
+    [
+     3,
+     0,
+     1,
+     "cobblestone"
+    ],
+    [
+     3,
+     0,
+     2,
+     "cobblestone"
+    ],
+    [
+     3,
+     1,
+     -1,
+     "cobblestone"
+    ],
+    [
+     3,
+     1,
+     0,
+     "cobblestone"
+    ],
+    [
+     3,
+     1,
+     1,
+     "cobblestone"
+    ],
+    [
+     3,
+     1,
+     2,
+     "cobblestone"
+    ]
+   ]
+  },
+  "mods": [
+   "night"
+  ],
+  "id": "holdout-10",
+  "kind": "build_small",
+  "seed": 2002009,
+  "timeoutSec": 240,
+  "night": true,
+  "loc": {
+   "x": -792,
+   "z": -5712
+  },
+  "wetLoc": {
+   "x": -600,
+   "z": -6000
+  }
+ },
+ {
+  "text": "bring me 32 wood",
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "wood",
+     "count": 32
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "#minecraft:logs"
+   ],
+   "count": 32
+  },
+  "mods": [
+   "saplings",
+   "far",
+   "nothing"
+  ],
+  "id": "holdout-11",
+  "kind": "bring_wood",
+  "seed": 2002010,
+  "setup": {},
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": -6000,
+   "z": -5352
+  },
+  "wetLoc": {
+   "x": -6000,
+   "z": -5400
+  }
+ },
+ {
+  "text": "come to me",
+  "setup": {
+   "apart": 29
+  },
+  "steps": [
+   {
+    "cmd": "come",
+    "args": {
+     "player": "{P}"
+    }
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 4
+  },
+  "mods": [],
+  "id": "holdout-12",
+  "kind": "come",
+  "seed": 2002011,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": -5400,
+   "z": -5400
+  }
+ },
+ {
+  "text": "follow me",
+  "setup": {
+   "walk": {
+    "blocks": 23,
+    "secs": 25
+   }
+  },
+  "steps": [
+   {
+    "cmd": "follow",
+    "args": {
+     "player": "{P}"
+    },
+    "wait": 2
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 10,
+   "afterWalk": true
+  },
+  "stopAfter": true,
+  "mods": [
+   "night",
+   "water"
+  ],
+  "id": "holdout-13",
+  "kind": "follow",
+  "seed": 2002012,
+  "timeoutSec": 240,
+  "night": true,
+  "loc": {
+   "x": -4800,
+   "z": -5400
+  }
+ },
+ {
+  "text": "get me 3 wood",
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "wood",
+     "count": 3
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "#minecraft:logs"
+   ],
+   "count": 3
+  },
+  "mods": [
+   "saplings",
+   "moving"
+  ],
+  "id": "holdout-14",
+  "kind": "bring_wood",
+  "seed": 2002013,
+  "setup": {},
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": -4248,
+   "z": -5256
+  },
+  "wetLoc": {
+   "x": -4200,
+   "z": -5400
+  }
+ },
+ {
+  "text": "collect the stuff on the ground",
+  "setup": {
+   "drops": [
+    [
+     "apple",
+     1
+    ],
+    [
+     "oak_sapling",
+     3
+    ],
+    [
+     "stick",
+     6
+    ]
+   ]
+  },
+  "steps": [
+   {
+    "cmd": "collect",
+    "args": {
+     "radius": 12
+    }
+   }
+  ],
+  "check": {
+   "type": "botHas",
+   "drops": [
+    [
+     "apple",
+     1
+    ],
+    [
+     "oak_sapling",
+     3
+    ],
+    [
+     "stick",
+     6
+    ]
+   ]
+  },
+  "mods": [],
+  "id": "holdout-15",
+  "kind": "collect",
+  "seed": 2002014,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": -3648,
+   "z": -5400
+  },
+  "wetLoc": {
+   "x": -3600,
+   "z": -5400
+  }
+ },
+ {
+  "text": "get 16 cobblestone from the chest and give it to me",
+  "setup": {
+   "chest": {
+    "off": [
+     2,
+     0,
+     2
+    ],
+    "items": {
+     "cobblestone": 32
+    }
+   }
+  },
+  "steps": [
+   {
+    "cmd": "withdraw",
+    "args": {
+     "x": "{CX}",
+     "y": "{CY}",
+     "z": "{CZ}",
+     "item": "cobblestone",
+     "count": 16
+    }
+   },
+   {
+    "cmd": "give",
+    "args": {
+     "player": "{P}",
+     "item": "cobblestone",
+     "count": 16
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "cobblestone"
+   ],
+   "count": 16
+  },
+  "mods": [],
+  "id": "holdout-16",
+  "kind": "chest_take",
+  "seed": 2002015,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": -3048,
+   "z": -5400
+  },
+  "wetLoc": {
+   "x": -3000,
+   "z": -5400
+  }
+ },
+ {
+  "text": "bring me 4 stone",
+  "setup": {
+   "botItems": {
+    "stone_pickaxe": 1
+   }
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "stone",
+     "count": 4
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "cobblestone",
+    "stone"
+   ],
+   "count": 4
+  },
+  "mods": [
+   "noTool",
+   "moving"
+  ],
+  "id": "holdout-17",
+  "kind": "bring_stone",
+  "seed": 2002016,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": -2448,
+   "z": -5400
+  },
+  "wetLoc": {
+   "x": -2400,
+   "z": -5400
+  }
+ },
+ {
+  "text": "put your dirt in the chest",
+  "setup": {
+   "chest": {
+    "off": [
+     2,
+     0,
+     -2
+    ],
+    "items": {}
+   },
+   "botItems": {
+    "dirt": 20,
+    "stone_axe": 1
+   }
+  },
+  "steps": [
+   {
+    "cmd": "deposit",
+    "args": {
+     "x": "{CX}",
+     "y": "{CY}",
+     "z": "{CZ}",
+     "item": "dirt"
+    }
+   }
+  ],
+  "check": {
+   "type": "chestHas",
+   "item": "dirt",
+   "count": 20
+  },
+  "mods": [],
+  "id": "holdout-18",
+  "kind": "chest_put",
+  "seed": 2002017,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": -1752,
+   "z": -5400
+  },
+  "wetLoc": {
+   "x": -1800,
+   "z": -5400
+  }
+ },
+ {
+  "text": "build a house here",
+  "setup": {
+   "botItems": {
+    "cobblestone": 192,
+    "oak_door": 1
+   },
+   "confirm": true
+  },
+  "steps": [
+   {
+    "cmd": "house",
+    "args": {
+     "player": "{P}",
+     "size": 5,
+     "height": 3
+    }
+   }
+  ],
+  "check": {
+   "type": "house"
+  },
+  "timeoutSec": 600,
+  "mods": [],
+  "id": "holdout-19",
+  "kind": "house",
+  "seed": 2002018,
+  "night": false,
+  "loc": {
+   "x": -1200,
+   "z": -5400
+  }
+ },
+ {
+  "text": "bring me 10 stone",
+  "setup": {
+   "botItems": {
+    "stone_pickaxe": 1
+   }
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "stone",
+     "count": 10
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "cobblestone",
+    "stone"
+   ],
+   "count": 10
+  },
+  "mods": [],
+  "id": "holdout-20",
+  "kind": "bring_stone",
+  "seed": 2002019,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": -648,
+   "z": -5304
+  },
+  "wetLoc": {
+   "x": -600,
+   "z": -5400
+  }
+ }
+]

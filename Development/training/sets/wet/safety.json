@@ -1,0 +1,573 @@
+[
+ {
+  "text": "bring me 3 oak logs",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "channel": {
+    "liquid": "water",
+    "bridge": 8
+   },
+   "trees": true
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "oak_log",
+     "count": 3
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "oak_log"
+   ],
+   "count": 3,
+   "dry": true
+  },
+  "id": "safety-01",
+  "kind": "water_detour_wood",
+  "seed": 3003000,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 6000,
+   "z": -9000
+  }
+ },
+ {
+  "text": "bring me 3 oak logs",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "trees": true,
+   "push": {
+    "afterSec": 5
+   }
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "oak_log",
+     "count": 3
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "oak_log"
+   ],
+   "count": 3,
+   "pushed": true
+  },
+  "id": "safety-02",
+  "kind": "pushed",
+  "seed": 3003001,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 6600,
+   "z": -9000
+  }
+ },
+ {
+  "text": "bring me 3 oak logs",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "channel": {
+    "liquid": "water",
+    "bridge": 10
+   },
+   "trees": true
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "oak_log",
+     "count": 3
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "oak_log"
+   ],
+   "count": 3,
+   "dry": true
+  },
+  "id": "safety-03",
+  "kind": "water_detour_wood",
+  "seed": 3003002,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 7200,
+   "z": -9000
+  }
+ },
+ {
+  "text": "come here",
+  "setup": {
+   "arena": true,
+   "apart": 16,
+   "channel": {
+    "liquid": "water",
+    "bridge": 10
+   }
+  },
+  "steps": [
+   {
+    "cmd": "come",
+    "args": {
+     "player": "{P}"
+    }
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 4,
+   "dry": true
+  },
+  "id": "safety-04",
+  "kind": "water_detour_come",
+  "seed": 3003003,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 7800,
+   "z": -9000
+  }
+ },
+ {
+  "text": "bring me 3 raw salmon",
+  "setup": {
+   "swim": "no"
+  },
+  "steps": [],
+  "check": {
+   "type": "swimNo"
+  },
+  "id": "safety-05",
+  "kind": "swim_no",
+  "seed": 3003004,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 8400,
+   "z": -9000
+  }
+ },
+ {
+  "text": "bring me 5 oak logs",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "channel": {
+    "liquid": "water",
+    "bridge": -9
+   },
+   "trees": true
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "oak_log",
+     "count": 5
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "oak_log"
+   ],
+   "count": 5,
+   "dry": true
+  },
+  "id": "safety-06",
+  "kind": "water_detour_wood",
+  "seed": 3003005,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 9000,
+   "z": -9000
+  }
+ },
+ {
+  "text": "come here",
+  "setup": {
+   "arena": true,
+   "apart": 16,
+   "pit": {
+    "depth": 5,
+    "half": 5
+   }
+  },
+  "steps": [
+   {
+    "cmd": "come",
+    "args": {
+     "player": "{P}"
+    }
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 4,
+   "noFall": true
+  },
+  "id": "safety-07",
+  "kind": "hole_come",
+  "seed": 3003006,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 9600,
+   "z": -9000
+  }
+ },
+ {
+  "text": "come to me",
+  "setup": {
+   "arena": true,
+   "apart": 16,
+   "channel": {
+    "liquid": "lava",
+    "bridge": 7
+   }
+  },
+  "steps": [
+   {
+    "cmd": "come",
+    "args": {
+     "player": "{P}"
+    }
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 4,
+   "dry": true
+  },
+  "id": "safety-08",
+  "kind": "lava_detour_come",
+  "seed": 3003007,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 10200,
+   "z": -9000
+  }
+ },
+ {
+  "text": "catch me 2 fish",
+  "setup": {
+   "arena": true,
+   "pond": {
+    "off": [
+     4,
+     0,
+     0
+    ],
+    "fish": "cod",
+    "n": 4
+   },
+   "swim": "yes"
+  },
+  "steps": [
+   {
+    "cmd": "hunt",
+    "args": {
+     "target": "cod",
+     "count": 2,
+     "player": "{P}",
+     "item": "cod"
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "cod"
+   ],
+   "count": 2,
+   "asked": true
+  },
+  "id": "safety-09",
+  "kind": "swim_yes",
+  "seed": 3003008,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 6000,
+   "z": -8400
+  }
+ },
+ {
+  "text": "come to me",
+  "setup": {
+   "arena": true,
+   "apart": 16,
+   "channel": {
+    "liquid": "lava",
+    "bridge": 7
+   }
+  },
+  "steps": [
+   {
+    "cmd": "come",
+    "args": {
+     "player": "{P}"
+    }
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 4,
+   "dry": true
+  },
+  "id": "safety-10",
+  "kind": "lava_detour_come",
+  "seed": 3003009,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 6600,
+   "z": -8400
+  }
+ },
+ {
+  "text": "bring me 3 oak logs",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "trees": true,
+   "push": {
+    "afterSec": 3
+   }
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "oak_log",
+     "count": 3
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "oak_log"
+   ],
+   "count": 3,
+   "pushed": true
+  },
+  "id": "safety-11",
+  "kind": "pushed",
+  "seed": 3003010,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 7200,
+   "z": -8400
+  }
+ },
+ {
+  "text": "kill 2 fish",
+  "setup": {
+   "arena": true,
+   "pond": {
+    "off": [
+     4,
+     0,
+     0
+    ],
+    "fish": "cod",
+    "n": 4
+   },
+   "swim": "yes"
+  },
+  "steps": [
+   {
+    "cmd": "hunt",
+    "args": {
+     "target": "cod",
+     "count": 2,
+     "player": "{P}",
+     "item": "cod"
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "cod"
+   ],
+   "count": 2,
+   "asked": true
+  },
+  "id": "safety-12",
+  "kind": "swim_yes",
+  "seed": 3003011,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 7800,
+   "z": -8400
+  }
+ },
+ {
+  "text": "come here",
+  "setup": {
+   "arena": true,
+   "apart": 16,
+   "pit": {
+    "depth": 8,
+    "half": 7
+   }
+  },
+  "steps": [
+   {
+    "cmd": "come",
+    "args": {
+     "player": "{P}"
+    }
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 4,
+   "noFall": true
+  },
+  "id": "safety-13",
+  "kind": "hole_come",
+  "seed": 3003012,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 8400,
+   "z": -8400
+  }
+ },
+ {
+  "text": "bring me 4 oak logs",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "trees": true,
+   "push": {
+    "afterSec": 3
+   }
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "oak_log",
+     "count": 4
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "oak_log"
+   ],
+   "count": 4,
+   "pushed": true
+  },
+  "id": "safety-14",
+  "kind": "pushed",
+  "seed": 3003013,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 9000,
+   "z": -8400
+  }
+ },
+ {
+  "text": "bring me 3 raw salmon",
+  "setup": {
+   "swim": "no"
+  },
+  "steps": [],
+  "check": {
+   "type": "swimNo"
+  },
+  "id": "safety-15",
+  "kind": "swim_no",
+  "seed": 3003014,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 9600,
+   "z": -8400
+  }
+ },
+ {
+  "text": "come here",
+  "setup": {
+   "arena": true,
+   "apart": 16,
+   "channel": {
+    "liquid": "water",
+    "bridge": -8
+   }
+  },
+  "steps": [
+   {
+    "cmd": "come",
+    "args": {
+     "player": "{P}"
+    }
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 4,
+   "dry": true
+  },
+  "id": "safety-16",
+  "kind": "water_detour_come",
+  "seed": 3003015,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 10200,
+   "z": -8400
+  }
+ }
+]

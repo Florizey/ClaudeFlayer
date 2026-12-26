@@ -1,0 +1,1585 @@
+[
+ {
+  "text": "i need 5 logs",
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "wood",
+     "count": 5
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "#minecraft:logs"
+   ],
+   "count": 5
+  },
+  "mods": [
+   "saplings"
+  ],
+  "id": "train-01",
+  "kind": "bring_wood",
+  "seed": 1001000,
+  "setup": {},
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 6000,
+   "z": 6000
+  }
+ },
+ {
+  "text": "get me 10 cobblestone",
+  "setup": {
+   "botItems": {
+    "stone_pickaxe": 1
+   }
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "stone",
+     "count": 10
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "cobblestone",
+    "stone"
+   ],
+   "count": 10
+  },
+  "mods": [
+   "build"
+  ],
+  "id": "train-02",
+  "kind": "bring_stone",
+  "seed": 1001001,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 6600,
+   "z": 6000
+  }
+ },
+ {
+  "text": "bring me 8 wood",
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "wood",
+     "count": 8
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "#minecraft:logs"
+   ],
+   "count": 8
+  },
+  "mods": [
+   "night",
+   "moving"
+  ],
+  "id": "train-03",
+  "kind": "bring_wood",
+  "seed": 1001002,
+  "setup": {},
+  "timeoutSec": 240,
+  "night": true,
+  "loc": {
+   "x": 7200,
+   "z": 6000
+  }
+ },
+ {
+  "text": "bring me 1 raw beef",
+  "setup": {
+   "botItems": {
+    "stone_sword": 1
+   },
+   "animals": {
+    "mob": "cow",
+    "n": 3
+   }
+  },
+  "steps": [
+   {
+    "cmd": "hunt",
+    "args": {
+     "target": "cow",
+     "count": 1,
+     "player": "{P}",
+     "item": "beef"
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "beef"
+   ],
+   "count": 1
+  },
+  "mods": [],
+  "id": "train-04",
+  "kind": "hunt",
+  "seed": 1001003,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 7800,
+   "z": 6000
+  }
+ },
+ {
+  "text": "bring me 3 raw chicken",
+  "setup": {
+   "botItems": {},
+   "animals": {
+    "mob": "chicken",
+    "n": 5
+   }
+  },
+  "steps": [
+   {
+    "cmd": "hunt",
+    "args": {
+     "target": "chicken",
+     "count": 3,
+     "player": "{P}",
+     "item": "chicken"
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "chicken"
+   ],
+   "count": 3
+  },
+  "mods": [
+   "cancel"
+  ],
+  "id": "train-05",
+  "kind": "hunt",
+  "seed": 1001004,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 8400,
+   "z": 6000
+  }
+ },
+ {
+  "text": "make me 8 torches",
+  "setup": {
+   "botItems": {
+    "coal": 2,
+    "stick": 4
+   }
+  },
+  "steps": [
+   {
+    "cmd": "craft",
+    "args": {
+     "item": "torch",
+     "count": 8
+    }
+   },
+   {
+    "cmd": "give",
+    "args": {
+     "player": "{P}",
+     "item": "torch",
+     "count": 8
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "torch"
+   ],
+   "count": 8
+  },
+  "mods": [
+   "far"
+  ],
+  "id": "train-06",
+  "kind": "craft",
+  "seed": 1001005,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 9000,
+   "z": 6000
+  }
+ },
+ {
+  "text": "put your dirt in the chest",
+  "setup": {
+   "chest": {
+    "off": [
+     2,
+     0,
+     -2
+    ],
+    "items": {}
+   },
+   "botItems": {
+    "dirt": 20,
+    "stone_axe": 1
+   }
+  },
+  "steps": [
+   {
+    "cmd": "deposit",
+    "args": {
+     "x": "{CX}",
+     "y": "{CY}",
+     "z": "{CZ}",
+     "item": "dirt"
+    }
+   }
+  ],
+  "check": {
+   "type": "chestHas",
+   "item": "dirt",
+   "count": 20
+  },
+  "mods": [],
+  "id": "train-07",
+  "kind": "chest_put",
+  "seed": 1001006,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 9600,
+   "z": 6000
+  }
+ },
+ {
+  "text": "build me a small house",
+  "setup": {
+   "botItems": {
+    "cobblestone": 192,
+    "oak_door": 1
+   },
+   "confirm": true
+  },
+  "steps": [
+   {
+    "cmd": "house",
+    "args": {
+     "player": "{P}",
+     "size": 5,
+     "height": 3
+    }
+   }
+  ],
+  "check": {
+   "type": "house"
+  },
+  "timeoutSec": 600,
+  "mods": [],
+  "id": "train-08",
+  "kind": "house",
+  "seed": 1001007,
+  "night": false,
+  "loc": {
+   "x": 10200,
+   "z": 6000
+  }
+ },
+ {
+  "text": "i need 16 cobble",
+  "setup": {
+   "botItems": {
+    "stone_pickaxe": 1
+   }
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "stone",
+     "count": 16
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "cobblestone",
+    "stone"
+   ],
+   "count": 16
+  },
+  "mods": [
+   "noTool",
+   "night",
+   "far",
+   "moving"
+  ],
+  "id": "train-09",
+  "kind": "bring_stone",
+  "seed": 1001008,
+  "timeoutSec": 240,
+  "night": true,
+  "loc": {
+   "x": 10800,
+   "z": 6000
+  }
+ },
+ {
+  "text": "get 8 cobblestone from the chest and give it to me",
+  "setup": {
+   "chest": {
+    "off": [
+     2,
+     0,
+     2
+    ],
+    "items": {
+     "cobblestone": 32
+    }
+   }
+  },
+  "steps": [
+   {
+    "cmd": "withdraw",
+    "args": {
+     "x": "{CX}",
+     "y": "{CY}",
+     "z": "{CZ}",
+     "item": "cobblestone",
+     "count": 8
+    }
+   },
+   {
+    "cmd": "give",
+    "args": {
+     "player": "{P}",
+     "item": "cobblestone",
+     "count": 8
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "cobblestone"
+   ],
+   "count": 8
+  },
+  "mods": [],
+  "id": "train-10",
+  "kind": "chest_take",
+  "seed": 1001009,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 11400,
+   "z": 6000
+  }
+ },
+ {
+  "text": "go to base",
+  "setup": {
+   "place": {
+    "name": "base",
+    "dist": 45
+   }
+  },
+  "steps": [
+   {
+    "cmd": "goto",
+    "args": {
+     "place": "base"
+    }
+   }
+  ],
+  "check": {
+   "type": "atPlace",
+   "within": 3
+  },
+  "mods": [],
+  "id": "train-11",
+  "kind": "goto_place",
+  "seed": 1001010,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 6000,
+   "z": 6600
+  }
+ },
+ {
+  "text": "build a small cobblestone floor next to me",
+  "setup": {
+   "botItems": {
+    "cobblestone": 13
+   },
+   "flatten": true
+  },
+  "steps": [
+   {
+    "cmd": "build",
+    "args": {
+     "blocks": [
+      [
+       "{PX+2}",
+       "{PY+0}",
+       "{PZ+-1}",
+       "cobblestone"
+      ],
+      [
+       "{PX+3}",
+       "{PY+0}",
+       "{PZ+-1}",
+       "cobblestone"
+      ],
+      [
+       "{PX+4}",
+       "{PY+0}",
+       "{PZ+-1}",
+       "cobblestone"
+      ],
+      [
+       "{PX+2}",
+       "{PY+0}",
+       "{PZ+0}",
+       "cobblestone"
+      ],
+      [
+       "{PX+3}",
+       "{PY+0}",
+       "{PZ+0}",
+       "cobblestone"
+      ],
+      [
+       "{PX+4}",
+       "{PY+0}",
+       "{PZ+0}",
+       "cobblestone"
+      ],
+      [
+       "{PX+2}",
+       "{PY+0}",
+       "{PZ+1}",
+       "cobblestone"
+      ],
+      [
+       "{PX+3}",
+       "{PY+0}",
+       "{PZ+1}",
+       "cobblestone"
+      ],
+      [
+       "{PX+4}",
+       "{PY+0}",
+       "{PZ+1}",
+       "cobblestone"
+      ]
+     ]
+    }
+   }
+  ],
+  "check": {
+   "type": "blocks",
+   "blocks": [
+    [
+     2,
+     0,
+     -1,
+     "cobblestone"
+    ],
+    [
+     3,
+     0,
+     -1,
+     "cobblestone"
+    ],
+    [
+     4,
+     0,
+     -1,
+     "cobblestone"
+    ],
+    [
+     2,
+     0,
+     0,
+     "cobblestone"
+    ],
+    [
+     3,
+     0,
+     0,
+     "cobblestone"
+    ],
+    [
+     4,
+     0,
+     0,
+     "cobblestone"
+    ],
+    [
+     2,
+     0,
+     1,
+     "cobblestone"
+    ],
+    [
+     3,
+     0,
+     1,
+     "cobblestone"
+    ],
+    [
+     4,
+     0,
+     1,
+     "cobblestone"
+    ]
+   ]
+  },
+  "mods": [],
+  "id": "train-12",
+  "kind": "build_small",
+  "seed": 1001011,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 6600,
+   "z": 6600
+  }
+ },
+ {
+  "text": "come here",
+  "setup": {
+   "apart": 20
+  },
+  "steps": [
+   {
+    "cmd": "come",
+    "args": {
+     "player": "{P}"
+    }
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 4
+  },
+  "mods": [],
+  "id": "train-13",
+  "kind": "come",
+  "seed": 1001012,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 7200,
+   "z": 6600
+  }
+ },
+ {
+  "text": "bring me 24 planks",
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "planks",
+     "count": 24
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "#minecraft:planks"
+   ],
+   "count": 24
+  },
+  "mods": [],
+  "id": "train-14",
+  "kind": "bring_planks",
+  "seed": 1001013,
+  "setup": {},
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 7800,
+   "z": 6600
+  }
+ },
+ {
+  "text": "bring me 8 wood",
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "wood",
+     "count": 8
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "#minecraft:logs"
+   ],
+   "count": 8
+  },
+  "mods": [
+   "build",
+   "water",
+   "nothing"
+  ],
+  "id": "train-15",
+  "kind": "bring_wood",
+  "seed": 1001014,
+  "setup": {},
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 8400,
+   "z": 6600
+  }
+ },
+ {
+  "text": "i need 20 cobble",
+  "setup": {
+   "botItems": {
+    "stone_pickaxe": 1
+   }
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "stone",
+     "count": 20
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "cobblestone",
+    "stone"
+   ],
+   "count": 20
+  },
+  "mods": [],
+  "id": "train-16",
+  "kind": "bring_stone",
+  "seed": 1001015,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 9000,
+   "z": 6600
+  }
+ },
+ {
+  "text": "come to me",
+  "setup": {
+   "apart": 23
+  },
+  "steps": [
+   {
+    "cmd": "come",
+    "args": {
+     "player": "{P}"
+    }
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 4
+  },
+  "mods": [],
+  "id": "train-17",
+  "kind": "come",
+  "seed": 1001016,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 9600,
+   "z": 6600
+  }
+ },
+ {
+  "text": "kill the spiders",
+  "setup": {
+   "botItems": {
+    "stone_sword": 1,
+    "iron_helmet": 1
+   },
+   "time": "night",
+   "mobs": {
+    "mob": "spider",
+    "n": 2,
+    "tagged": true
+   }
+  },
+  "steps": [
+   {
+    "cmd": "attack",
+    "args": {
+     "target": "spider",
+     "count": 2
+    }
+   }
+  ],
+  "check": {
+   "type": "mobsDead"
+  },
+  "mods": [],
+  "id": "train-18",
+  "kind": "attack",
+  "seed": 1001017,
+  "timeoutSec": 240,
+  "night": true,
+  "loc": {
+   "x": 10200,
+   "z": 6600
+  }
+ },
+ {
+  "text": "bring me 2 copper",
+  "setup": {
+   "botItems": {
+    "stone_pickaxe": 1
+   }
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "copper_ore",
+     "count": 2,
+     "item": "raw_copper"
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "raw_copper"
+   ],
+   "count": 2
+  },
+  "timeoutSec": 300,
+  "mods": [],
+  "id": "train-19",
+  "kind": "bring_ore",
+  "seed": 1001018,
+  "night": false,
+  "loc": {
+   "x": 10800,
+   "z": 6600
+  }
+ },
+ {
+  "text": "give me 8 cobblestone",
+  "setup": {
+   "botItems": {
+    "cobblestone": 22,
+    "dirt": 12
+   }
+  },
+  "steps": [
+   {
+    "cmd": "give",
+    "args": {
+     "player": "{P}",
+     "item": "cobblestone",
+     "count": 8
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "cobblestone"
+   ],
+   "count": 8,
+   "exact": true
+  },
+  "mods": [
+   "night"
+  ],
+  "id": "train-20",
+  "kind": "give",
+  "seed": 1001019,
+  "timeoutSec": 240,
+  "night": true,
+  "loc": {
+   "x": 11400,
+   "z": 6600
+  }
+ },
+ {
+  "text": "put your dirt in the chest",
+  "setup": {
+   "chest": {
+    "off": [
+     2,
+     0,
+     -2
+    ],
+    "items": {}
+   },
+   "botItems": {
+    "dirt": 20,
+    "stone_axe": 1
+   }
+  },
+  "steps": [
+   {
+    "cmd": "deposit",
+    "args": {
+     "x": "{CX}",
+     "y": "{CY}",
+     "z": "{CZ}",
+     "item": "dirt"
+    }
+   }
+  ],
+  "check": {
+   "type": "chestHas",
+   "item": "dirt",
+   "count": 20
+  },
+  "mods": [],
+  "id": "train-21",
+  "kind": "chest_put",
+  "seed": 1001020,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 6000,
+   "z": 7200
+  }
+ },
+ {
+  "text": "give me 4 bread",
+  "setup": {
+   "botItems": {
+    "bread": 10,
+    "dirt": 12
+   }
+  },
+  "steps": [
+   {
+    "cmd": "give",
+    "args": {
+     "player": "{P}",
+     "item": "bread",
+     "count": 4
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "bread"
+   ],
+   "count": 4,
+   "exact": true
+  },
+  "mods": [],
+  "id": "train-22",
+  "kind": "give",
+  "seed": 1001021,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 6600,
+   "z": 7200
+  }
+ },
+ {
+  "text": "make me 8 torches",
+  "setup": {
+   "botItems": {
+    "coal": 2,
+    "stick": 4
+   }
+  },
+  "steps": [
+   {
+    "cmd": "craft",
+    "args": {
+     "item": "torch",
+     "count": 8
+    }
+   },
+   {
+    "cmd": "give",
+    "args": {
+     "player": "{P}",
+     "item": "torch",
+     "count": 8
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "torch"
+   ],
+   "count": 8
+  },
+  "mods": [],
+  "id": "train-23",
+  "kind": "craft",
+  "seed": 1001022,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 7200,
+   "z": 7200
+  }
+ },
+ {
+  "text": "give me 10 bread",
+  "setup": {
+   "botItems": {
+    "bread": 11,
+    "dirt": 12
+   }
+  },
+  "steps": [
+   {
+    "cmd": "give",
+    "args": {
+     "player": "{P}",
+     "item": "bread",
+     "count": 10
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "bread"
+   ],
+   "count": 10,
+   "exact": true
+  },
+  "mods": [],
+  "id": "train-24",
+  "kind": "give",
+  "seed": 1001023,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 7800,
+   "z": 7200
+  }
+ },
+ {
+  "text": "kill 2 cows and bring me the meat",
+  "setup": {
+   "botItems": {
+    "stone_sword": 1
+   },
+   "animals": {
+    "mob": "cow",
+    "n": 4
+   }
+  },
+  "steps": [
+   {
+    "cmd": "hunt",
+    "args": {
+     "target": "cow",
+     "count": 2,
+     "player": "{P}",
+     "item": "beef"
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "beef"
+   ],
+   "count": 2
+  },
+  "mods": [],
+  "id": "train-25",
+  "kind": "hunt",
+  "seed": 1001024,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 8400,
+   "z": 7200
+  }
+ },
+ {
+  "text": "follow me please",
+  "setup": {
+   "walk": {
+    "blocks": 34,
+    "secs": 25
+   }
+  },
+  "steps": [
+   {
+    "cmd": "follow",
+    "args": {
+     "player": "{P}"
+    },
+    "wait": 2
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 10,
+   "afterWalk": true
+  },
+  "stopAfter": true,
+  "mods": [],
+  "id": "train-26",
+  "kind": "follow",
+  "seed": 1001025,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 9000,
+   "z": 7200
+  }
+ },
+ {
+  "text": "mine 2 copper for me",
+  "setup": {
+   "botItems": {
+    "stone_pickaxe": 1
+   }
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "copper_ore",
+     "count": 2,
+     "item": "raw_copper"
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "raw_copper"
+   ],
+   "count": 2
+  },
+  "timeoutSec": 300,
+  "mods": [
+   "fullInv"
+  ],
+  "id": "train-27",
+  "kind": "bring_ore",
+  "seed": 1001026,
+  "night": false,
+  "loc": {
+   "x": 9600,
+   "z": 7200
+  }
+ },
+ {
+  "text": "kill 1 sheep and bring me the meat",
+  "setup": {
+   "botItems": {
+    "stone_sword": 1
+   },
+   "animals": {
+    "mob": "sheep",
+    "n": 3
+   }
+  },
+  "steps": [
+   {
+    "cmd": "hunt",
+    "args": {
+     "target": "sheep",
+     "count": 1,
+     "player": "{P}",
+     "item": "mutton"
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "mutton"
+   ],
+   "count": 1
+  },
+  "mods": [],
+  "id": "train-28",
+  "kind": "hunt",
+  "seed": 1001027,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 10200,
+   "z": 7200
+  }
+ },
+ {
+  "text": "get me 8 wood",
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "wood",
+     "count": 8
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "#minecraft:logs"
+   ],
+   "count": 8
+  },
+  "mods": [
+   "night",
+   "nothing"
+  ],
+  "id": "train-29",
+  "kind": "bring_wood",
+  "seed": 1001028,
+  "setup": {},
+  "timeoutSec": 240,
+  "night": true,
+  "loc": {
+   "x": 10800,
+   "z": 7200
+  }
+ },
+ {
+  "text": "build me a small house",
+  "setup": {
+   "botItems": {
+    "cobblestone": 192,
+    "oak_door": 1
+   },
+   "confirm": true
+  },
+  "steps": [
+   {
+    "cmd": "house",
+    "args": {
+     "player": "{P}",
+     "size": 5,
+     "height": 3
+    }
+   }
+  ],
+  "check": {
+   "type": "house"
+  },
+  "timeoutSec": 600,
+  "mods": [],
+  "id": "train-30",
+  "kind": "house",
+  "seed": 1001029,
+  "night": false,
+  "loc": {
+   "x": 11400,
+   "z": 7200
+  }
+ },
+ {
+  "text": "get rid of the zombie",
+  "setup": {
+   "botItems": {
+    "stone_sword": 1,
+    "iron_helmet": 1
+   },
+   "time": "night",
+   "mobs": {
+    "mob": "zombie",
+    "n": 1,
+    "tagged": true
+   }
+  },
+  "steps": [
+   {
+    "cmd": "attack",
+    "args": {
+     "target": "zombie",
+     "count": 1
+    }
+   }
+  ],
+  "check": {
+   "type": "mobsDead"
+  },
+  "mods": [],
+  "id": "train-31",
+  "kind": "attack",
+  "seed": 1001030,
+  "timeoutSec": 240,
+  "night": true,
+  "loc": {
+   "x": 6000,
+   "z": 7800
+  }
+ },
+ {
+  "text": "follow me please",
+  "setup": {
+   "walk": {
+    "blocks": 26,
+    "secs": 25
+   }
+  },
+  "steps": [
+   {
+    "cmd": "follow",
+    "args": {
+     "player": "{P}"
+    },
+    "wait": 2
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 10,
+   "afterWalk": true
+  },
+  "stopAfter": true,
+  "mods": [],
+  "id": "train-32",
+  "kind": "follow",
+  "seed": 1001031,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 6600,
+   "z": 7800
+  }
+ },
+ {
+  "text": "collect the stuff on the ground",
+  "setup": {
+   "drops": [
+    [
+     "apple",
+     3
+    ],
+    [
+     "oak_sapling",
+     2
+    ],
+    [
+     "stick",
+     5
+    ]
+   ]
+  },
+  "steps": [
+   {
+    "cmd": "collect",
+    "args": {
+     "radius": 12
+    }
+   }
+  ],
+  "check": {
+   "type": "botHas",
+   "drops": [
+    [
+     "apple",
+     3
+    ],
+    [
+     "oak_sapling",
+     2
+    ],
+    [
+     "stick",
+     5
+    ]
+   ]
+  },
+  "mods": [],
+  "id": "train-33",
+  "kind": "collect",
+  "seed": 1001032,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 7200,
+   "z": 7800
+  }
+ },
+ {
+  "text": "come",
+  "setup": {
+   "apart": 40
+  },
+  "steps": [
+   {
+    "cmd": "come",
+    "args": {
+     "player": "{P}"
+    }
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 4
+  },
+  "mods": [
+   "far"
+  ],
+  "id": "train-34",
+  "kind": "come",
+  "seed": 1001033,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 7800,
+   "z": 7800
+  }
+ },
+ {
+  "text": "place a torch here",
+  "steps": [
+   {
+    "cmd": "place",
+    "args": {
+     "item": "torch",
+     "x": "{PX+2}",
+     "y": "{PY}",
+     "z": "{PZ}"
+    }
+   }
+  ],
+  "check": {
+   "type": "blocks",
+   "blocks": [
+    [
+     2,
+     0,
+     0,
+     "torch"
+    ]
+   ]
+  },
+  "setup": {
+   "botItems": {
+    "torch": 2
+   },
+   "flatten": true
+  },
+  "mods": [],
+  "id": "train-35",
+  "kind": "place",
+  "seed": 1001034,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 8400,
+   "z": 7800
+  }
+ },
+ {
+  "text": "go to base",
+  "setup": {
+   "place": {
+    "name": "base",
+    "dist": 61
+   }
+  },
+  "steps": [
+   {
+    "cmd": "goto",
+    "args": {
+     "place": "base"
+    }
+   }
+  ],
+  "check": {
+   "type": "atPlace",
+   "within": 3
+  },
+  "mods": [],
+  "id": "train-36",
+  "kind": "goto_place",
+  "seed": 1001035,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 9000,
+   "z": 7800
+  }
+ },
+ {
+  "text": "bring me 3 coal",
+  "setup": {
+   "botItems": {
+    "stone_pickaxe": 1
+   }
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "coal_ore",
+     "count": 3,
+     "item": "coal"
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "coal"
+   ],
+   "count": 3
+  },
+  "timeoutSec": 300,
+  "mods": [],
+  "id": "train-37",
+  "kind": "bring_ore",
+  "seed": 1001036,
+  "night": false,
+  "loc": {
+   "x": 9600,
+   "z": 7800
+  }
+ },
+ {
+  "text": "bring me 10 wood",
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "wood",
+     "count": 10
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "#minecraft:logs"
+   ],
+   "count": 10
+  },
+  "mods": [],
+  "id": "train-38",
+  "kind": "bring_wood",
+  "seed": 1001037,
+  "setup": {},
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 10200,
+   "z": 7800
+  }
+ },
+ {
+  "text": "i need 20 cobble",
+  "setup": {
+   "botItems": {
+    "stone_pickaxe": 1
+   }
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "stone",
+     "count": 20
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "cobblestone",
+    "stone"
+   ],
+   "count": 20
+  },
+  "mods": [
+   "far"
+  ],
+  "id": "train-39",
+  "kind": "bring_stone",
+  "seed": 1001038,
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 10800,
+   "z": 7800
+  }
+ },
+ {
+  "text": "can you get me 8 planks",
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "planks",
+     "count": 8
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "#minecraft:planks"
+   ],
+   "count": 8
+  },
+  "mods": [],
+  "id": "train-40",
+  "kind": "bring_planks",
+  "seed": 1001039,
+  "setup": {},
+  "timeoutSec": 240,
+  "night": false,
+  "loc": {
+   "x": 11400,
+   "z": 7800
+  }
+ }
+]

@@ -1,0 +1,296 @@
+[
+ {
+  "text": "come to me",
+  "setup": {
+   "arena": true,
+   "apart": 16,
+   "channel": {
+    "liquid": "water",
+    "long": true
+   }
+  },
+  "steps": [
+   {
+    "cmd": "come",
+    "args": {
+     "player": "{P}"
+    }
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 4
+  },
+  "id": "cross-01",
+  "kind": "cross_come",
+  "seed": 4004000,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": -9000,
+   "z": 9000
+  }
+ },
+ {
+  "text": "bring me 3 oak logs",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "channel": {
+    "liquid": "water",
+    "long": true
+   },
+   "trees": true,
+   "cross": "yes"
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "oak_log",
+     "count": 3
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "oak_log"
+   ],
+   "count": 3,
+   "asked": true
+  },
+  "id": "cross-02",
+  "kind": "cross_wood_yes",
+  "seed": 4004001,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": -8400,
+   "z": 9000
+  }
+ },
+ {
+  "text": "bring me 3 oak logs",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "channel": {
+    "liquid": "water",
+    "long": true
+   },
+   "trees": true,
+   "cross": "no"
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "oak_log",
+     "count": 3
+    }
+   }
+  ],
+  "check": {
+   "type": "crossNo"
+  },
+  "id": "cross-03",
+  "kind": "cross_wood_no",
+  "seed": 4004002,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": -7800,
+   "z": 9000
+  }
+ },
+ {
+  "text": "come to me",
+  "setup": {
+   "arena": true,
+   "apart": 16,
+   "channel": {
+    "liquid": "water",
+    "long": true
+   }
+  },
+  "steps": [
+   {
+    "cmd": "come",
+    "args": {
+     "player": "{P}"
+    }
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 4
+  },
+  "id": "cross-04",
+  "kind": "cross_come",
+  "seed": 4004003,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": -7200,
+   "z": 9000
+  }
+ },
+ {
+  "text": "bring me 4 oak logs",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "channel": {
+    "liquid": "water",
+    "long": true
+   },
+   "trees": true,
+   "cross": "yes"
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "oak_log",
+     "count": 4
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "oak_log"
+   ],
+   "count": 4,
+   "asked": true
+  },
+  "id": "cross-05",
+  "kind": "cross_wood_yes",
+  "seed": 4004004,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": -6600,
+   "z": 9000
+  }
+ },
+ {
+  "text": "come to me",
+  "setup": {
+   "arena": true,
+   "apart": 16,
+   "channel": {
+    "liquid": "water",
+    "long": true
+   }
+  },
+  "steps": [
+   {
+    "cmd": "come",
+    "args": {
+     "player": "{P}"
+    }
+   }
+  ],
+  "check": {
+   "type": "near",
+   "within": 4
+  },
+  "id": "cross-06",
+  "kind": "cross_come",
+  "seed": 4004005,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": -6000,
+   "z": 9000
+  }
+ },
+ {
+  "text": "bring me 3 oak logs",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "channel": {
+    "liquid": "water",
+    "long": true
+   },
+   "trees": true,
+   "cross": "yes"
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "oak_log",
+     "count": 3
+    }
+   }
+  ],
+  "check": {
+   "type": "cmdHas",
+   "items": [
+    "oak_log"
+   ],
+   "count": 3,
+   "asked": true
+  },
+  "id": "cross-07",
+  "kind": "cross_wood_yes",
+  "seed": 4004006,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": -5400,
+   "z": 9000
+  }
+ },
+ {
+  "text": "bring me 3 oak logs",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "channel": {
+    "liquid": "water",
+    "long": true
+   },
+   "trees": true,
+   "cross": "no"
+  },
+  "steps": [
+   {
+    "cmd": "bring",
+    "args": {
+     "player": "{P}",
+     "block": "oak_log",
+     "count": 3
+    }
+   }
+  ],
+  "check": {
+   "type": "crossNo"
+  },
+  "id": "cross-08",
+  "kind": "cross_wood_no",
+  "seed": 4004007,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": -4800,
+   "z": 9000
+  }
+ }
+]

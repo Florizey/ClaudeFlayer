@@ -1,0 +1,8 @@
+# local only: test servers (jar, worlds), the clean world copy, run results and logs
+server/
+server2/
+server3/
+world-clean/
+results/
+*.out
+queue.log

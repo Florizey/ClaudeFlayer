@@ -1,0 +1,299 @@
+[
+ {
+  "text": "store your dirt in my base",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "base": true,
+   "botItems": {
+    "dirt": 16
+   }
+  },
+  "steps": [
+   {
+    "cmd": "deposit",
+    "args": {
+     "place": "base",
+     "item": "dirt"
+    }
+   }
+  ],
+  "check": {
+   "type": "chestHas",
+   "item": "dirt",
+   "count": 16
+  },
+  "id": "base-01",
+  "kind": "base_ask",
+  "seed": 5005000,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 9000,
+   "z": -3000
+  }
+ },
+ {
+  "text": "store your dirt in my base",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "base": true,
+   "botItems": {
+    "dirt": 16
+   }
+  },
+  "steps": [
+   {
+    "cmd": "deposit",
+    "args": {
+     "place": "base",
+     "item": "dirt"
+    }
+   }
+  ],
+  "check": {
+   "type": "chestHas",
+   "item": "dirt",
+   "count": 16
+  },
+  "id": "base-02",
+  "kind": "base_ask",
+  "seed": 5005001,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 9600,
+   "z": -3000
+  }
+ },
+ {
+  "text": "store your dirt in my base",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "base": true,
+   "botItems": {
+    "dirt": 16
+   }
+  },
+  "steps": [
+   {
+    "cmd": "deposit",
+    "args": {
+     "place": "base",
+     "item": "dirt"
+    }
+   }
+  ],
+  "check": {
+   "type": "chestHas",
+   "item": "dirt",
+   "count": 16
+  },
+  "id": "base-03",
+  "kind": "base_ask",
+  "seed": 5005002,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 10200,
+   "z": -3000
+  }
+ },
+ {
+  "text": "put the dirt in the chest",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "freeChests": true,
+   "botItems": {
+    "dirt": 16
+   }
+  },
+  "steps": [
+   {
+    "cmd": "deposit",
+    "args": {
+     "item": "dirt"
+    }
+   }
+  ],
+  "check": {
+   "type": "chestHas",
+   "item": "dirt",
+   "count": 16
+  },
+  "id": "base-04",
+  "kind": "free_chest",
+  "seed": 5005003,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 10800,
+   "z": -3000
+  }
+ },
+ {
+  "text": "put your dirt in a chest",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "freeChests": true,
+   "botItems": {
+    "dirt": 16
+   }
+  },
+  "steps": [
+   {
+    "cmd": "deposit",
+    "args": {
+     "item": "dirt"
+    }
+   }
+  ],
+  "check": {
+   "type": "chestHas",
+   "item": "dirt",
+   "count": 16
+  },
+  "id": "base-05",
+  "kind": "free_chest",
+  "seed": 5005004,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 11400,
+   "z": -3000
+  }
+ },
+ {
+  "text": "put the dirt in the chest",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "freeChests": true,
+   "botItems": {
+    "dirt": 16
+   }
+  },
+  "steps": [
+   {
+    "cmd": "deposit",
+    "args": {
+     "item": "dirt"
+    }
+   }
+  ],
+  "check": {
+   "type": "chestHas",
+   "item": "dirt",
+   "count": 16
+  },
+  "id": "base-06",
+  "kind": "free_chest",
+  "seed": 5005005,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 12000,
+   "z": -3000
+  }
+ },
+ {
+  "text": "put the dirt in a chest in my base",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "base": true,
+   "botItems": {
+    "dirt": 16
+   }
+  },
+  "steps": [
+   {
+    "cmd": "remember",
+    "args": {
+     "name": "home",
+     "x": "{BX}",
+     "y": "{BY}",
+     "z": "{BZ}",
+     "owner": "{P}"
+    }
+   },
+   {
+    "cmd": "deposit",
+    "args": {
+     "place": "base",
+     "item": "dirt"
+    }
+   }
+  ],
+  "check": {
+   "type": "chestHas",
+   "item": "dirt",
+   "count": 16
+  },
+  "id": "base-07",
+  "kind": "base_known",
+  "seed": 5005006,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 12600,
+   "z": -3000
+  }
+ },
+ {
+  "text": "put the dirt in a chest in my base",
+  "setup": {
+   "arena": true,
+   "apart": 3,
+   "base": true,
+   "botItems": {
+    "dirt": 16
+   }
+  },
+  "steps": [
+   {
+    "cmd": "remember",
+    "args": {
+     "name": "home",
+     "x": "{BX}",
+     "y": "{BY}",
+     "z": "{BZ}",
+     "owner": "{P}"
+    }
+   },
+   {
+    "cmd": "deposit",
+    "args": {
+     "place": "base",
+     "item": "dirt"
+    }
+   }
+  ],
+  "check": {
+   "type": "chestHas",
+   "item": "dirt",
+   "count": 16
+  },
+  "id": "base-08",
+  "kind": "base_known",
+  "seed": 5005007,
+  "mods": [],
+  "timeoutSec": 180,
+  "night": false,
+  "loc": {
+   "x": 13200,
+   "z": -3000
+  }
+ }
+]

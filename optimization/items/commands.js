@@ -153,8 +153,22 @@ module.exports = function (ctx, actions) {
           if (!recipe) throw new Error(`missing ingredients for ${item}`)
           await smartGoto(new goals.GoalNear(table.position.x, table.position.y, table.position.z, 2), token)
         }
-        await bot.craft(recipe, runs(recipe, count), table)
-        return `crafted ${item}; have ${ctx.countItem(item)}`
+        // one run at a time: on a busy server a run can leave its ingredients in the 2x2 grid with nothing made. Closing
+        // the inventory gives them back (a table's window is closed by mineflayer itself); then that run is done again
+        const want = ctx.countItem(item) + runs(recipe, count) * recipe.result.count
+        let tries = S('items').craftRetries
+        for (let i = runs(recipe, count); i > 0;) {
+          const before = ctx.countItem(item)
+          await bot.craft(recipe, 1, table)
+          if (!table) bot.closeWindow(bot.inventory)
+          await sleep(S('items').craftSettleMs)
+          if (ctx.countItem(item) > before) { i--; continue }
+          if (--tries < 0) break
+          ctx.log('task', `a craft of ${item} made nothing, again`)
+        }
+        const have = ctx.countItem(item)
+        if (have < want) throw new Error(`crafted only part: have ${have} ${item}`)
+        return `crafted ${item}; have ${have}`
       },
       async deposit ({ item = 'all', count, ...where }, token) {
         const bot = B()

@@ -23,6 +23,7 @@ module.exports = {
     containerSearch: 3, // a chest within this distance of the given spot counts
     keepOnDeposit: /_sword$|_pickaxe$|_axe$|_shovel$/, // deposit item=all never stores these
     keepFoodOnDeposit: true,
-    craftingTableSearch: 32
+    craftingTableSearch: 32,
+    craftRetries: 3, craftSettleMs: 150, // a run that made nothing (ingredients left in the grid) is done again, this many times
   }
 }

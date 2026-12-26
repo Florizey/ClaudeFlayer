@@ -15,7 +15,7 @@ function createBot () {
   const { Recipe } = real('prismarine-recipe')(registry)
   const bot = new EventEmitter()
   const blocks = new Map()
-  let ids = 100; let inv = {}; let takes = true; let failWalks = 0; let digMs = 1; let loseDrops = 0; let goal = null; let unloadedDig = false
+  let ids = 100; let inv = {}; let takes = true; let failWalks = 0; let digMs = 1; let loseDrops = 0; let goal = null; let unloadedDig = false; let stuckCraft = 0; let grid = []
   const K = p => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`
   const drops = require('../optimization/mining/settings').settings.drops
   const add = (n, c) => { inv[n] = (inv[n] || 0) + c; if (inv[n] <= 0) delete inv[n] }
@@ -46,7 +46,8 @@ function createBot () {
     attack: e => { (world.hits = world.hits || []).push(world.held || 'hand'); if (--e.hp <= 0) { remove(e); if (e.drop) spawnItem(e.drop, 2, e.position) } },
     recipesAll: (id, m, table) => Recipe.find(id, null).filter(r => !r.requiresTable || table),
     recipesFor: (id, m, n = 1, table) => bot.recipesAll(id, m, table).filter(r => r.delta.every(d => d.count >= 0 || (inv[registry.items[d.id].name] || 0) >= -d.count * Math.ceil(n / r.result.count))), // like mineflayer: enough for n items
-    craft: async (r, n) => { for (const d of r.delta) add(registry.items[d.id].name, d.count * n) }
+    craft: async (r, n) => { for (let i = 0; i < n; i++) { if (stuckCraft) { stuckCraft--; for (const d of r.delta) if (d.count < 0) { add(registry.items[d.id].name, d.count); grid.push([registry.items[d.id].name, -d.count]) } continue } for (const d of r.delta) add(registry.items[d.id].name, d.count) } }, // stuckCraft: like the server, the ingredients stay in the 2x2 grid
+    closeWindow: w => { if (w === bot.inventory) { for (const [n, c] of grid) add(n, c); grid = [] } }, // closing the inventory gives the grid back
   })
   bot.entities = { 1: bot.entity, 2: P, 3: Q }
   bot.equip = async i => { world.held = i.name; bot.heldItem = i }
@@ -69,7 +70,7 @@ function createBot () {
     if (m.change) for (const [x, y, z, n] of m.change) { const p = new Vec3(x, y, z); const old = bot.blockAt(p); blocks.set(K(p), n); bot.emit('blockUpdate', old, bot.blockAt(p)) }
     if (m.mobs) for (const [n, x, drop] of m.mobs) { const known = registry.entitiesByName[n]; const e = { id: ++ids, type: known.type, kind: known.category, name: n, position: new Vec3(x, 64, 0), height: 1, isValid: true, hp: 1, drop }; bot.entities[e.id] = e }
     if (m.item) spawnItem(m.item[0], m.item[1], bot.entity.position.offset(4, 0, 0))
-    if (m.set) { if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('digMs' in m.set) digMs = m.set.digMs; if ('unloadedDig' in m.set) unloadedDig = m.set.unloadedDig }
+    if (m.set) { if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('digMs' in m.set) digMs = m.set.digMs; if ('unloadedDig' in m.set) unloadedDig = m.set.unloadedDig; if ('stuckCraft' in m.set) stuckCraft = m.set.stuckCraft }
     if (m.hurt) bot.emit('entityHurt', bot.entity)
     if (m.ask) process.send({ hits: world.hits || [], inv, block: m.ask.block && name(new Vec3(...m.ask.block)) })
   })

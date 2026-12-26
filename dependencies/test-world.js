@@ -25,7 +25,7 @@ function createBot () {
   const spawnItem = (n, c, position) => { const e = { id: ++ids, type: 'other', name: 'item', position, isValid: true, n: c, getDroppedItem: () => ({ name: n, count: e.n }) }; bot.entities[e.id] = e; return e }
   const remove = e => { e.isValid = false; delete bot.entities[e.id] }
   const pick = () => { for (const e of Object.values(bot.entities)) if (e.name === 'item' && e.position.distanceTo(bot.entity.position) < 1.6) { trace.push('pick'); bot.emit('playerCollect', bot.entity, e); add(e.getDroppedItem().name, e.n); remove(e) } }
-  const moveTo = g => { if (g.p) bot.entity.position = g.p(); if (g.ring) bot.entity.position = bot.entity.position.offset(g.ring - 0.5, 0, 0.5); pick(); if (climbCost && g.ring) { add('dirt', -climbCost); climbCost = 0 } } // climbCost: dirt used to get out of a hole
+  const moveTo = g => { if (g.p) { const q = g.p(); if (q) bot.entity.position = q } if (g.ring) bot.entity.position = bot.entity.position.offset(g.ring - 0.5, 0, 0.5); pick(); if (climbCost && g.ring) { add('dirt', -climbCost); climbCost = 0 } } // climbCost: dirt used to get out of a hole
   Object.assign(bot, {
     username: 'Bot', version: 'test', registry, health: 20, food: 20, oxygenLevel: 20, game: { dimension: 'overworld', serverViewDistance: 5 }, time: { timeOfDay: 0 },
     entity: { id: 1, position: new Vec3(0, 64, 0), yaw: 0, eyeHeight: 1.62 }, players: { Bot: {}, P: { username: 'P', entity: P }, Q: { username: 'Q', entity: Q } }, world: { raycast: () => null },
@@ -68,7 +68,7 @@ function createBot () {
     if (m.blocks) for (const [x, y, z, n] of m.blocks) blocks.set(`${x},${y},${z}`, n)
     // blocks that change while the bot watches: [x, y, z, new name], in the order the server sends them
     if (m.change) for (const [x, y, z, n] of m.change) { const p = new Vec3(x, y, z); const old = bot.blockAt(p); blocks.set(K(p), n); bot.emit('blockUpdate', old, bot.blockAt(p)) }
-    if (m.mobs) for (const [n, x, drop] of m.mobs) { const known = registry.entitiesByName[n]; const e = { id: ++ids, type: known.type, kind: known.category, name: n, position: new Vec3(x, 64, 0), height: 1, isValid: true, hp: 1, drop }; bot.entities[e.id] = e }
+    if (m.mobs) for (const [n, x, drop, fenced] of m.mobs) { const known = registry.entitiesByName[n]; const e = { id: ++ids, type: known.type, kind: known.category, name: n, position: new Vec3(x, 64, 0), height: 1, isValid: true, hp: 1, drop, fenced }; bot.entities[e.id] = e }
     if (m.item) spawnItem(m.item[0], m.item[1], bot.entity.position.offset(4, 0, 0))
     if (m.set) { if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('hangAt' in m.set) hangAt = m.set.hangAt; if ('climbCost' in m.set) climbCost = m.set.climbCost; if ('hangs' in m.set) hangs = m.set.hangs; if ('realDrops' in m.set) realDrops = m.set.realDrops; if ('digMs' in m.set) digMs = m.set.digMs; if ('unloadedDig' in m.set) unloadedDig = m.set.unloadedDig }
     if (m.hurt) bot.emit('entityHurt', bot.entity)
@@ -93,7 +93,7 @@ Module._load = function (request, ...rest) {
     goals: {
       GoalNear: near, GoalBlock: near, GoalLookAtBlock: at, GoalPlaceBlock: at,
       GoalNearXZ: class { constructor (x, z) { this.x = x; this.z = z; this.p = () => new Vec3(x, 64, z) } isEnd () { return true } },
-      GoalFollow: class { constructor (e) { this.entity = e; this.p = () => e.position.offset(1, 0, 0) } isEnd () { return true } }
+      GoalFollow: class { constructor (e) { this.entity = e; this.p = () => e.fenced ? null : e.position.offset(1, 0, 0) } isEnd () { return true } }, // fenced: no way to it
     }
   }
   return lib

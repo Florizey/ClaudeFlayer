@@ -57,6 +57,12 @@ const CASES = {
     t.is(await t.cmd('hunt', { target: 'cow', count: 2, player: 'P', last: true }), 'gave 4 beef'); await t.saysOnly('OK', 'Done')
     t.is((await t.info()).inv, { beef: 5 })
   },
+  'a mob it cannot get to is left for another one': async t => {
+    t.world({ reset: true, inv: { stone_sword: 1 }, mobs: [['cow', 8, 'beef', true], ['cow', 20, 'beef']] }); t.order('kill a cow') // the near one is fenced in
+    t.has(await t.cmd('attack', { target: 'cow', count: 1, last: true }), '1 cow defeated'); t.has(await t.cmd('events', { n: 30 }), 'could not get to the cow')
+    t.world({ reset: true, inv: { stone_sword: 1 }, mobs: [['cow', 8, 'beef', true]] }); t.order('kill a cow')
+    t.has(await t.cmd('attack', { target: 'cow', count: 1, last: true }), 'could not get to any cow')
+  },
   'hunt with too few animals': async t => {
     t.world({ mobs: [['pig', 12, 'porkchop']] }); t.order('kill 3 pigs and bring the meat')
     t.is(await t.cmd('hunt', { target: 'pig', count: 3, player: 'P', last: true }), 'gave 2 porkchop; only 1 of 3 pig found')
@@ -399,6 +405,7 @@ async function runCase (name, fn, port) {
   edit('metadata/metadata.json', [['"port": 3000', `"port": ${port}`], ['"minIntervalMs": 1100', '"minIntervalMs": 10'], ['"confirmWindowSec": 20', '"confirmWindowSec": 1.5']]) // only the waiting is shorter
   edit('optimization/items/settings.js', [['[3000, 5000, 5000, 5000]', '[400, 400, 400, 400]'], ['dropGiveUpSec: 5', 'dropGiveUpSec: 1']])
   edit('optimization/movement/settings.js', [['lookMs: 700', 'lookMs: 5'], ['stallSec: 6', 'stallSec: 0.6']])
+  edit('optimization/combat/settings.js', [['chaseGiveUpSec: 15', 'chaseGiveUpSec: 0.8']])
   edit('static-configs/bot.js', [['Date.now() - lastSaid.t < 5000', 'Date.now() - lastSaid.t < 5']])
   const bot = fork(path.join(dir, 'static-configs', 'bot.js'), ['localhost', '1', 'Bot'], { execArgv: ['-r', path.join(dir, 'dependencies', 'test-world.js')], silent: true, env: { ...process.env, TEST_MC: fn.mc || '1.21.11' } })
   let output = ''; bot.stdout.on('data', d => { output += d }); bot.stderr.on('data', d => { output += d })

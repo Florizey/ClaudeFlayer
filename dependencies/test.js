@@ -152,6 +152,27 @@ const CASES = {
     await t.cmd('remember', { name: 'keep', player: 'P' }); t.order('drop the notes'); let r = t.cmd('forgetworld'); await sleep(100); t.chat('P', 'no'); t.has(await r, 'did not confirm'); t.has(await t.cmd('places'), 'keep')
     t.order('drop the notes'); r = t.cmd('forgetworld'); await sleep(100); t.chat('P', 'yes'); t.has(await r, 'deleted saved data'); t.is(await t.cmd('places'), 'no places')
   },
+  'a build with blocks it could not place is not "Done"': async t => {
+    t.world({ inv: { cobblestone: 3 }, blocks: [[3, 64, 0, 'stone']] }); t.order('build a small wall next to me'); t.said.length = 0
+    t.has(await t.cmd('build', { blocks: [[2, 64, 0], [3, 64, 0], [4, 64, 0]], item: 'cobblestone', last: true }), 'failed 1')
+    await sleep(100); t.is(t.said.includes(MSG.done), false); t.has(t.said.join('|'), 'I could only get 2 of 3')
+  },
+  'a build with coordinates that are not numbers is refused': async t => {
+    t.world({ inv: { cobblestone: 2 } }); t.order('build a small floor')
+    t.has(await t.cmd('build', { blocks: [[2, 64, 0], [3, 64, '{PZ+-1}']], item: 'cobblestone', last: true }), 'error: ')
+  },
+  'a block in an unloaded chunk on the path does not crash the bot': async t => {
+    t.world({ set: { unloadedDig: true } }); t.order('come here'); await t.cmd('come', { player: 'P' }).catch(() => {}); await sleep(100)
+    t.has(await t.cmd('order'), 'come here') // still answering
+  },
+  'no sword sweep when a player stands next to the target': async t => {
+    t.world({ reset: true, inv: { stone_sword: 1, stone_axe: 1 }, mobs: [['zombie', 6]] }); t.order('kill the zombie') // P stands at x=5
+    await t.cmd('attack', { target: 'zombie', last: true }); t.is((await t.info()).hits.includes('stone_sword'), false)
+    t.world({ reset: true, inv: { stone_sword: 1 }, mobs: [['zombie', 6]] }); t.order('kill the zombie')
+    await t.cmd('attack', { target: 'zombie', last: true }); t.is((await t.info()).hits, ['hand'])
+    t.world({ reset: true, inv: { stone_sword: 1 }, mobs: [['zombie', 20]] }); t.order('kill the zombie') // nobody near it: the sword
+    await t.cmd('attack', { target: 'zombie', last: true }); t.is((await t.info()).hits, ['stone_sword'])
+  },
   'crafting names what is missing': async t => {
     t.world({ inv: { stick: 1 } }); t.order('make a torch'); await t.cmd('craft', { item: 'torch', count: 1 }); t.has(t.said.join('|'), 'I need 1 '); t.has(t.said.join('|'), 'coal')
     t.world({ inv: { stick: 1, coal: 1 } }); t.has(await t.cmd('craft', { item: 'torch', count: 1, last: true }), 'have 4')

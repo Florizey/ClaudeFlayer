@@ -33,13 +33,16 @@ module.exports = function (ctx, actions) {
     }
     return 'placed'
   }
-  async function buildList (list, token) {
+  // out (optional): { got, total } is filled in: blocks that stand there now, of all asked
+  async function buildList (list, token, out = {}) {
     let placed = 0; let already = 0; const failed = []; const placedAt = []
+    out.total = list.length; out.got = 0
     for (let i = 0; i < list.length; i++) {
       check(token)
       const b = list[i]
       if (!ctx.countItem(b.item)) {
         const need = list.slice(i).filter(x => x.item === b.item).length
+        out.got = placed + already
         return `placed ${placed}; stopped: out of ${b.item} (need ${need} more)`
       }
       try {
@@ -50,6 +53,7 @@ module.exports = function (ctx, actions) {
         failed.push(`${key(b.pos)}: ${e.message}`)
       }
     }
+    out.got = placed + already
     return `placed ${placed}${placed && placed <= 8 ? ` (${placedAt.join(' ')})` : ''}, already ${already}, failed ${failed.length}${failed.length ? ': ' + failed.slice(0, 6).join('; ') : ''}`
   }
   function groundY (x, z, fromY) {
@@ -106,12 +110,16 @@ module.exports = function (ctx, actions) {
         return `${item} at ${x},${y},${z}`
       },
       // blocks: [[x,y,z,item?], ...] placed in order. name= registers the build as a protected zone.
-      async build ({ blocks, item, name, owner }, token) {
-        if (!Array.isArray(blocks)) throw new Error('blocks must be [[x,y,z,item?], ...]')
+      async build (args, token) {
+        const { blocks, item, name, owner } = args
+        const num = n => n !== '' && n !== null && Number.isFinite(Number(n))
+        if (!Array.isArray(blocks) || !blocks.every(b => Array.isArray(b) && b.slice(0, 3).every(num))) throw new Error('blocks must be [[x,y,z,item?], ...] with numbers')
         const list = blocks.map(b => ({ pos: v(b[0], b[1], b[2]), item: b[3] || item }))
         if (list.length >= S('building').confirmBlocks) await ctx.requireConfirm(token)
         needBlocks(list)
-        const out = await buildList(list, token)
+        const counts = {}
+        const out = await buildList(list, token, counts)
+        args.result = counts // fewer than asked: the bot says so instead of "Done"
         if (name) {
           const xs = list.map(b => b.pos.x); const ys = list.map(b => b.pos.y); const zs = list.map(b => b.pos.z)
           memory.addZone({ name, owner, min: [Math.min(...xs), Math.min(...ys), Math.min(...zs)], max: [Math.max(...xs), Math.max(...ys), Math.max(...zs)] })

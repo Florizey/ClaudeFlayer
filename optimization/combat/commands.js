@@ -21,7 +21,7 @@ module.exports = function (ctx, actions, tasks) {
       check(token)
       e = bot.entities[e.id]
       if (!e || !e.isValid) return
-      if (ctx.dist(e) < c.hitRange) { await bot.lookAt(e.position.offset(0, e.height * 0.8, 0), true); bot.attack(e) }
+      if (ctx.dist(e) < c.hitRange) await ctx.hit(e) // no sword sweep next to a player
       await sleep(c.swingMs)
     }
   }

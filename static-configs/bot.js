@@ -175,6 +175,10 @@ async function start () {
     viewDistance: VIEW_CHUNKS
   })
   bot.loadPlugin(pathfinder)
+  // the library asks for the best tool while digging along a path, also for a block in a chunk that is not loaded (null):
+  // that threw inside the physics timer and ended the whole bot. No block → no tool; its dig then fails and it plans again.
+  const bestTool = bot.pathfinder.bestHarvestTool
+  bot.pathfinder.bestHarvestTool = block => block ? bestTool(block) : null
   bot.once('spawn', onFirstSpawn)
   bot.on('chat', (u, m) => onChat(u, m, false))
   bot.on('whisper', (u, m) => onChat(u, m, true))

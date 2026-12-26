@@ -9,7 +9,7 @@ module.exports = {
     drops: ['', 'items it dropped that nobody took, with coordinates'],
     deposit: ['[place=|x= y= z=] item=<name|all> [count=]', 'put into a chest (all keeps tools and food). No place: the nearest chest with room. place=base [player=]: a chest in the player\'s base; asks where it is if not known'],
     withdraw: ['place=|x= y= z= item= count=', 'take from a chest'],
-    craft: ['item= count=(items wanted, not recipe runs)', 'asks for missing ingredients'],
+    craft: ['item= count=(items wanted, not recipe runs)', 'makes planks, sticks and a table itself and gets the wood for them. Other things missing: the error names them, get them (mine ...) and craft again. Diamond and netherite things: asks the player first'],
     drop: ['item=<name|all> [count=]', 'drop on the spot']
   },
   triggers: /\b(give|drop|collect|pick up|chest|barrel|store|deposit|withdraw|take|craft|make|inventory)\b/i,
@@ -27,6 +27,12 @@ module.exports = {
     keepOnDeposit: /_sword$|_pickaxe$|_axe$|_shovel$/, // deposit item=all never stores these
     keepFoodOnDeposit: true,
     craftingTableSearch: 32,
+    craft: {
+      confirm: /^(diamond|netherite)_|^(enchanting_table|beacon|jukebox)$/, // valuable: needs the player's yes first (filter.js asks already when the order names it)
+      parts: /_planks$|^stick$/, // made on the way when missing
+      gather: /^(?!stripped_)\w+_log$/, // cut by itself when missing
+      gatherRounds: 3
+    },
     craftRetries: 3, craftSettleMs: 150, // a run that made nothing (ingredients left in the grid) is done again, this many times
   }
 }

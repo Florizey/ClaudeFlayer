@@ -5,6 +5,7 @@ module.exports = {
   help: {
     say: ['msg=<key> [to=] [item=]', 'send a message (text= for free text); done, harm, unknown, cant, notFound also end the order'],
     reply: ['text=', 'answer casual talk: playful, at most 5 words; ends the order'],
+    answer: ['text=', 'answer a question about the game or its work, one short factual line; a running order goes on'],
     state: ['', 'position, health, food, order, nearby, inventory'],
     nearby: ['[radius=]', 'players, mobs and items around'],
     order: ['', 'whose order is running'],
@@ -22,6 +23,7 @@ module.exports = {
     shutdown: ['', 'end the bot process']
   },
   settings: {
+    answerMax: 100, // characters of one `answer`
     nearbyRadius: 32 // `state` and `nearby` list players, mobs and items this close
   }
 }

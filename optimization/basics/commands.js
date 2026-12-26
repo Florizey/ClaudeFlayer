@@ -25,6 +25,7 @@ module.exports = function (ctx, actions) {
         const out = args.msg ? ctx.template(args.msg, args) : args.text
         if (out == null) throw new Error(`unknown message key "${args.msg}". Keys: ${Object.keys(ctx.config.messages).join(', ')}`)
         ctx.say(out)
+        if ((args.msg === 'unknown' || args.over || args.msg === 'outOfContext') && ctx.openQuestion()) { ctx.closeQuestion(); return 'sent; the order goes on' }
         if (['ok', 'understood'].includes(args.msg)) ctx.acked()
         const to = args.to || ctx.orderPlayer()
         if (to && ['confirm', 'protected'].includes(args.msg)) ctx.setAwaitConfirm(to, args.msg)
@@ -39,7 +40,19 @@ module.exports = function (ctx, actions) {
         const { words, MAX_WORDS } = ctx.smalltalk()
         const n = words(text ?? '')
         if (!n || n > MAX_WORDS) throw new Error(`${n} words; a reply has 1 to ${MAX_WORDS}`)
-        ctx.say(text); ctx.endOrder('small talk')
+        ctx.say(text)
+        if (ctx.openQuestion()) { ctx.closeQuestion(); return 'sent; the order goes on' }
+        ctx.endOrder('small talk')
+        return 'sent'
+      },
+      // a question about the game or the bot's work. Asked during an order: the order goes on; else the question was the order
+      answer: ({ text }) => {
+        const max = ctx.opt('basics').answerMax
+        text = String(text ?? '').trim()
+        if (!text || text.length > max) throw new Error(`${text.length} characters; an answer has 1 to ${max}`)
+        ctx.say(text)
+        if (ctx.openQuestion()) { ctx.closeQuestion(); return 'sent; the order goes on' }
+        ctx.endOrder('answered')
         return 'sent'
       },
       chat: ({ text }) => { ctx.say(text); return 'sent' },

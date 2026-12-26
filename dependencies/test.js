@@ -207,13 +207,32 @@ const CASES = {
     await t.cmd('remember', { name: 'P house', x: 30, y: 64, z: 0, owner: 'P' }); t.order('go to my base'); t.said.length = 0
     t.has(await t.cmd('goto', { place: 'base', player: 'P', last: true }), 'at the base of P'); t.is(t.said.includes(MSG.whereBase), false)
   },
-  'crafting names what is missing': async t => {
-    t.world({ inv: { stick: 1 } }); t.order('make a torch'); await t.cmd('craft', { item: 'torch', count: 1 }); t.has(t.said.join('|'), 'I need 1 '); t.has(t.said.join('|'), 'coal')
+  'something missing: Claude hears it, the chat does not': async t => {
+    t.world({ inv: { stick: 1 } }); t.order('make a torch'); t.has(await t.cmd('craft', { item: 'torch', count: 1, last: true }), 'missing 1 c'); t.is(t.said.filter(m => /need/i.test(m)), [])
+    t.has(await t.cmd('order'), 'make a torch') // still open: Claude gets it
     t.world({ inv: { stick: 1, coal: 1 } }); t.has(await t.cmd('craft', { item: 'torch', count: 1, last: true }), 'have 4')
+  },
+  'an axe from nothing: wood, planks, sticks and table by itself, only OK and Done in the chat': async t => {
+    t.world({ blocks: trees('birch', 5) }); t.order('craft an axe for you')
+    t.has(await t.cmd('craft', { item: 'wooden_axe', last: true }), 'crafted wooden_axe; have 1'); await t.saysOnly('OK', 'Done')
+    const inv = (await t.info()).inv; t.is([inv.wooden_axe, inv.crafting_table], [1, 1]) // the table is taken along
+    t.is(await t.cmd('findblock', { block: 'crafting_table' }), 'no crafting_table within 80')
+  },
+  'a table that stands there is used and left; a kind of wood is kept': async t => {
+    t.world({ inv: { oak_log: 9 }, blocks: [[4, 64, 0, 'crafting_table'], ...trees('oak', 2, 6), ...trees('birch', 5)] }); t.order('craft a birch door')
+    t.has(await t.cmd('craft', { item: 'birch_door', count: 1, last: true }), 'crafted birch_door'); t.is((await t.info([4, 64, 0])).block, 'crafting_table')
+    t.is((await t.info()).inv.oak_log, 9)
+  },
+  'diamond things: the player is asked first, once': async t => {
+    t.order('craft a diamond sword'); await sleep(150); await t.saysOnly(MSG.confirm); t.is(await t.events(), '')
+    t.chat('P', 'yes'); await sleep(50); t.has(await t.events(), '(confirmed)'); t.world({ inv: { diamond: 2, oak_log: 2 } })
+    t.has(await t.cmd('craft', { item: 'diamond_sword', last: true }), 'crafted diamond_sword'); t.is(t.said.filter(m => m === MSG.confirm).length, 1); t.is(t.said.filter(m => /need/i.test(m)), [])
+    t.order('craft your best sword'); t.said.length = 0; const r = t.cmd('craft', { item: 'diamond_sword', last: true }); await sleep(200)
+    t.has(t.said.join('|'), MSG.confirm); t.chat('P', 'no'); t.has(await r, '[player told]')
   },
   'count is items, not recipe runs: 8 torches use 2 coal and 2 sticks': async t => {
     t.world({ inv: { stick: 2, coal: 2 } }); t.order('make me 8 torches'); t.has(await t.cmd('craft', { item: 'torch', count: 8, last: true }), 'have 8')
-    t.world({ inv: { stick: 1, coal: 1 } }); t.order('make me 8 torches'); await t.cmd('craft', { item: 'torch', count: 8 }); t.has(t.said.join('|'), 'I need 1 ')
+    t.world({ inv: { stick: 1, coal: 1 } }); t.order('make me 8 torches'); t.has(await t.cmd('craft', { item: 'torch', count: 8 }), 'missing 1 ')
   },
   'hungry: picks up food, asks when there is none': async t => {
     t.world({ set: { food: 3 } }); await sleep(400); t.is(t.said, [MSG.askFood]); t.world({ item: ['bread', 1] }); await sleep(900); t.has(await t.cmd('events', { n: 5 }), 'ate bread')
@@ -263,18 +282,24 @@ const CASES = {
     t.is(await t.cmd('mine', { block: 'stone', count: 1, last: true }), 'mined 1/1 stone')
     t.is((await t.info([2, 62, 0])).block, 'stone'); t.is((await t.info([9, 62, 0])).block, 'air')
   },
-  'only blocks under water: asks the swim question; no ends the order': async t => {
-    t.world({ inv: { stone_pickaxe: 1 }, blocks: [[2, 62, 0, 'stone'], [2, 63, 0, 'water']] }); t.order('get 1 stone')
+  'only blocks under water: asks the swim question before any work; no ends the order': async t => {
+    const world = { reset: true, inv: { stone_pickaxe: 1 }, blocks: [[2, 62, 0, 'stone'], [2, 63, 0, 'water']] }
+    t.world(world); t.order('get 1 stone')
     const r = t.cmd('mine', { block: 'stone', count: 1, last: true })
-    for (let i = 0; i < 50 && !t.said.includes(MSG.swim); i++) await sleep(100)
-    t.has(t.said.join('|'), MSG.swim); t.chat('P', 'no')
+    for (let i = 0; i < 10 && !t.said.includes(MSG.swim); i++) await sleep(100)
+    t.has(t.said.join('|'), MSG.swim); t.is((await t.cmd('events', { n: 40 })).includes('looking further'), false); t.chat('P', 'no')
     t.has(await r, '[player told]'); t.is((await t.info([2, 62, 0])).block, 'stone'); t.is(await t.cmd('order'), 'none')
-    t.world({ reset: true, inv: { stone_pickaxe: 1 }, blocks: [[2, 62, 0, 'stone'], [2, 63, 0, 'water']] }); t.order('get 1 stone')
+    t.world(world); t.order('get 1 stone')
     t.said.length = 0; const y = t.cmd('mine', { block: 'stone', count: 1, last: true })
-    for (let i = 0; i < 50 && !t.said.includes(MSG.swim); i++) await sleep(100) // answers only once asked
+    for (let i = 0; i < 10 && !t.said.includes(MSG.swim); i++) await sleep(100) // answers only once asked
     t.has(t.said.join('|'), MSG.swim); t.chat('P', 'yes')
     // yes allows swimming, but stone is dug by staircase, and that never opens a block water would flood in (lib/stairs.js)
     t.has(await y, '[player told]'); t.is((await t.info([2, 62, 0])).block, 'stone'); t.is(t.said.filter(m => m === MSG.swim).length, 1)
+  },
+  'the rest lies under water: not asked in the middle of the work, left alone': async t => {
+    t.world({ blocks: [[10, 63, 5, 'clay'], [2, 62, 0, 'clay'], [2, 63, 0, 'water']] }); t.order('get 2 clay')
+    t.has(await t.cmd('mine', { block: 'clay', count: 2, last: true }), 'mined 1/2 clay')
+    t.is(t.said.includes(MSG.swim), false); t.is((await t.info([2, 62, 0])).block, 'clay')
   },
   'cannot surface by jumping (under a ledge): swims out to dry land instead': async t => {
     t.world({ blocks: [[3, 63, 0, 'dirt']], set: { pos: [0, 55, 0], inWater: true, onGround: false, oxygen: 6 } }); await sleep(3500)
@@ -322,19 +347,23 @@ const CASES = {
     t.is((await t.info(null, [23, 64, 29])).cost, 0) // dry land next to it: the way around stays open
     t.world({ set: { pos: [28, 64, 23], inWater: false, onGround: true } }); t.has(await r, 'gave 4 dirt')
   },
-  'the way of a task leads through water: asks first; yes crosses, no ends the order': async t => {
+  'the way of a task leads through water: crossed without a question, also when it plans again halfway': async t => {
     const river = [[5, 62, 0, 'water'], [5, 63, 0, 'water'], [6, 62, 0, 'water'], [6, 63, 0, 'water']]
-    t.world({ blocks: [...row('dirt', 6), ...river], set: { digMs: 400 } }); t.order('bring me 2 dirt')
-    let r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
-    t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 63, 0], [7, 64, 0]] })
-    for (let i = 0; i < 30 && !t.said.includes(MSG.swim); i++) await sleep(100)
-    t.has(t.said.join('|'), MSG.swim); t.chat('P', 'yes'); await sleep(200)
-    t.has(await t.cmd('events', { n: 30 }), 'ask swim ended: the player said yes'); t.has(await r, 'gave 2 dirt')
-    t.world({ reset: true, blocks: [...row('dirt', 6), ...river], set: { digMs: 400 } }); t.order('bring me 2 dirt'); t.said.length = 0
-    r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
-    t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 63, 0], [7, 64, 0]] })
-    for (let i = 0; i < 30 && !t.said.includes(MSG.swim); i++) await sleep(100)
-    t.chat('P', 'no'); await sleep(300); t.is(await t.cmd('order'), 'none'); await r.catch(() => {})
+    t.world({ blocks: [...row('dirt', 6), ...river], set: { digMs: 1200 } }); t.order('bring me 2 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
+    t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 63, 0], [7, 64, 0]] }); await sleep(100)
+    t.world({ set: { pos: [5, 63, 0], inWater: true, onGround: false }, path: [] }); await sleep(600)
+    t.world({ set: { pos: [7, 64, 0], inWater: false, onGround: true } }); t.has(await r, 'gave 2 dirt')
+    const log = await t.cmd('events', { n: 40 }); t.is([t.said.includes(MSG.swim), log.includes('[danger]'), log.includes('[reflex]')], [false, false, false])
+  },
+  'after a crossing, falling in is handled again': async t => {
+    t.world({ blocks: [...row('dirt', 6), [5, 63, 0, 'water']], set: { digMs: 3000 } }); t.order('bring me 2 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
+    t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 64, 0]] }); t.world({ set: { pos: [5, 63, 0], inWater: true, onGround: false } }); await sleep(400)
+    t.world({ set: { pos: [7, 64, 0], inWater: false, onGround: true }, path: [[8, 64, 0]] }); await sleep(400)
+    t.world({ set: { pos: [20, 62, 20], inWater: true, onGround: false } }); await sleep(500)
+    t.has(await t.cmd('events', { n: 40 }), 'fell into the water during a task')
+    t.world({ set: { digMs: 1, pos: [23, 64, 20], inWater: false, onGround: true } }); await r
   },
   'in the water already (it fell in): its way out is no reason to ask': async t => {
     t.world({ blocks: [...row('dirt', 6), [5, 63, 0, 'water']], set: { digMs: 2000 } }); t.order('bring me 2 dirt'); t.said.length = 0
@@ -435,6 +464,32 @@ CASES['progress questions get facts'] = async t => {
   t.is(['status', 'how long?', 'are you done', 'any progress?', 'how much is left'].map(s => ask(s, true)), Array(5).fill('Still working on it.'))
   t.is(['how are you', 'done', 'ready', 'bring 3 dirt', 'how is the house built'].map(s => ask(s, true)), Array(5).fill(null)); t.is(ask("how's it going", false), null)
   t.order('fly to the moon'); await sleep(200); t.said.length = 0; await t.cmd('say', { msg: 'cant' }); await sleep(1200); t.is([MSG.cant.includes(t.said[0]), await t.cmd('order')], [true, 'none'])
+}
+CASES['questions during an order are answered, the order goes on'] = async t => {
+  t.world({ inv: { stone_axe: 1 }, blocks: row('dirt', 9), set: { digMs: 700 } }); t.order('bring me 7 dirt'); const job = t.cmd('bring', { player: 'P', block: 'dirt', count: 7, last: true })
+  await sleep(1500); await t.events(); t.said.length = 0
+  const ask = async (q, re, who = 'P') => { t.said.length = 0; t.chat(who, `@claude ${q}`); await sleep(120); t.is([q, t.said.length, re.test(t.said[0])], [q, 1, true]) }
+  await ask('How many have you collected so far?', /^Collected [1-6] of 7 dirt/)
+  await ask("What's your healthbar", /^Health: 20\/20\.$/); await ask('where are you?', /^I'm at -?\d+ \d+ -?\d+\.$/, 'Q'); await ask('do you have an axe?', /^Yes, 1 stone_axe\.$/)
+  t.said.length = 0; await t.events(); t.chat('P', '@claude why is the grass so green here?'); await sleep(150); t.has(await t.events(), '[question] P: why is the grass'); t.is(t.said, [])
+  t.is(await t.cmd('answer', { text: 'It is a warm biome.' }), 'sent; the order goes on'); t.is(t.said, ['It is a warm biome.']); t.has(await t.cmd('order'), 'bring me 7 dirt')
+  t.chat('P', '@claude what is the capital of France'); await sleep(100); t.has(await t.cmd('say', { msg: 'unknown' }), 'the order goes on')
+  t.is(await job, 'gave 7 dirt of 7 asked'); await sleep(100); t.is([t.said.at(-1), t.said.includes(MSG.stillWorking), await t.cmd('order')], ['Done', false, 'none'])
+}
+CASES['questions and orders are told apart'] = async t => {
+  const { classify } = require('../static-configs/filter'); const q = s => !!classify('@claude ' + s, { botName: 'Jarvis' }).question
+  const yes = ['how many logs have you collected?', "what's your healthbar", 'how many fish did you catch', 'tell me your health', 'can you tell me where you are', 'is the house finished', 'have you found diamonds?', 'which axe do you use']
+  const no = ['can you bring me wood?', 'bring me 3 dirt', 'could you craft an axe?', 'how about you bring me wood', "why don't you come here", 'show me a tree', 'do it again', 'craft a diamond sword', 'mine some iron?']
+  t.is(yes.filter(s => !q(s)), []); t.is(no.filter(q), [])
+  const { facts } = require('../static-configs/questions'); const registry = require('prismarine-registry')('1.21.11')
+  const inv = { spruce_log: 40, oak_log: 2, stone_axe: 1, bread: 3 }
+  const bot = { registry, health: 13.2, food: 17, heldItem: { name: 'stone_axe' }, inventory: { items: () => Object.entries(inv).map(([name, count]) => ({ name, count })) } }
+  const job = { args: { count: 128, giveArgs: null, mineArgs: { block: 'spruce_log', item: 'spruce_log', before: 10, count: 118, done: 34 } } }
+  const f = (s, j = null) => facts(s, { bot, pos: '1,64,-3', job: j })
+  t.is(['How many logs have you collected?', 'how many have you collected so far?', 'how much wood did you gather'].map(s => f(s, job)), Array(3).fill('Collected 40 of 128 spruce_log, 4 more to pick up.'))
+  t.is(['how many logs do you have', 'how much hp do you have', 'health?', 'whats your health bar', 'how many hearts do you have left', 'how hungry are you', 'your coords', 'what do you have', 'what are you holding', 'do you have a pickaxe', 'got any food?', 'how many cobblestone do you have'].map(s => f(s)),
+    ['I have 40 spruce_log, 2 oak_log.', 'Health: 14/20.', 'Health: 14/20.', 'Health: 14/20.', 'Health: 14/20.', 'Food: 17/20.', "I'm at 1 64 -3.", 'Carrying 40 spruce_log, 3 bread, 2 oak_log, 1 stone_axe.', 'Holding stone_axe.', 'No, no pickaxe.', 'Yes, 3 bread.', 'I have no cobblestone.'])
+  t.is(['bring me 3 logs', 'how many cows are there', 'where are you from', 'how do i get more health', 'where is my base', 'get food', 'inventory chest', 'how are you'].map(s => f(s, job)), Array(8).fill(null))
 }
 CASES['a new order of the same player asks first'] = async t => {
   const n = m => t.said.filter(s => s === MSG[m]).length

@@ -38,6 +38,9 @@ confirmations, checking hand-overs, "OK"/"Done". You do what code cannot: unders
   explanations. Common small talk is answered by code (`static-configs/smalltalk.js`).
 - **Tone: professional.** Humour only in casual talk and when an order cannot be done, never about work or progress.
   Never insult, mock or tease a player, also not back; joke about yourself or blocks. No slang, no shouting.
+- `question` event: asked while an order runs. `answer text="..."`: one short factual line (look at `state`), then listen
+  again; the order goes on, do not touch it. Health, position, inventory and progress are answered by code
+  (`static-configs/questions.js`).
 - A player's new order during their own running one: the bot asks them itself. `(instead of the previous order ...)` =
   they said yes: forget the old order, do only the new one.
 - On a `cancel` or `stop` event: drop the order, do not continue it.
@@ -53,7 +56,7 @@ New behaviour is code, not text: values in `optimization/<task>/settings.js`, lo
 | Path | What it holds |
 |---|---|
 | `optimization/<task>/` | `settings.js` (values, triggers, help shown to you) and `commands.js` (the commands) |
-| `static-configs/` | `bot.js` (core), `filter.js` (what is an order), `smalltalk.js` (personality), `ctl.js`, `wait.js`, `start.sh` / `start.cmd` + `start.js` |
+| `static-configs/` | `bot.js` (core), `filter.js` (what is an order), `smalltalk.js` (personality), `questions.js` (facts about itself), `ctl.js`, `wait.js`, `start.sh` / `start.cmd` + `start.js` |
 | `lib/` | server version (`versions.js`), reflexes, idle, protection, memory, walking and searching (`actions.js`), per-server settings |
 | `metadata/` | `metadata.json` (servers, allowed players, messages), `server-settings.json` (defaults for new servers) |
 | `cache/` | generated: `shared/` (npm libraries), `<host>_<port>/` (`memory.json`, `settings.json`, `logs/`) |

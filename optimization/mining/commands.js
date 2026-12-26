@@ -286,12 +286,14 @@ module.exports = function (ctx, actions, tasks) {
                 args.protectedAt = args.protectedAt || found[0]
                 if (answers.get(args)) b = bot.blockAt(found[0])
               }
+              // the first look finds it only in the water: the player decides now, before any work. Later on it is never asked
+              // again: blocks in the water are then left alone
+              if (!args.looked) { args.looked = true; if (wetOnly && ctx.hasOrder()) { await ctx.requireSwim(token); continue } }
               if (!b) { await collect(); await goUp() } // before it walks away or gives up
               // cutting may have opened the way to blocks it could not reach before
               if (!b && args.skip.size && args.done > (args.retriedAt || 0)) { args.retriedAt = args.done; args.skip.clear(); continue }
               if (!b && await explore(args, args.block, token)) continue
-              // only in the water, also further away: the player decides (the swim question), once per order
-              if (!b && wetOnly) { if (!ctx.hasOrder()) { b = wetOnly } else { await ctx.requireSwim(token); continue } }
+              if (!b && wetOnly && !ctx.hasOrder()) b = wetOnly
               // rule 2: only protected ones exist → the player decides, once per command
               if (!b && args.protectedAt && ctx.hasOrder() && !answers.has(args)) {
                 answers.set(args, await ctx.ask('protected', token))
@@ -385,7 +387,7 @@ module.exports = function (ctx, actions, tasks) {
             if (now < dug && now < count && !args.mineArgs.protectedAt) {
               args.topped = true
               log('mine', `${dug - now} ${item} used for climbing, replacing it`)
-              try { await tasks.mine({ block: args.mineArgs.block, item, max: args.max, count: count - now + 2 }, token) } catch (e) { check(token) }
+              try { await tasks.mine({ block: args.mineArgs.block, item, max: args.max, count: count - now + 2, looked: true }, token) } catch (e) { check(token) }
             }
           }
           const have = Math.min(count, ctx.countItem(item))

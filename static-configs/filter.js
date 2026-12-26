@@ -9,7 +9,8 @@
 //   reject  - harm to players (rule 3), obviously off-topic or too vague (rule 4)
 //             → the bot answers with a message template; Claude is not woken
 //   confirm - big task (rule 6), or into/under water (msg: 'swim') → the bot asks the player first; Claude only sees it after "yes"
-//   order   - everything else → queued for Claude (wait.js), tagged with the names of the matching optimization/ folders
+//   order   - everything else; question: true when it only asks something (never needs a confirmation, never replaces an order)
+//              → queued for Claude (wait.js), tagged with the names of the matching optimization/ folders
 // Only obvious cases are decided here; anything unclear goes to Claude, who applies the rules itself.
 // Edit the lists below to tune it; `node static-configs/ctl.js reload` applies the change without reconnecting.
 const optimization = require('../optimization')
@@ -36,12 +37,22 @@ const GREETED = new Set(['', 'there', 'again', 'claude', 'bot', 'buddy', 'friend
 // a question, with or without "?"
 const QUESTION = /\?\s*$|^(who|whom|whose|what|when|where|why|how|which|is|are|am|was|were|does|did)(\b|s\b)|^do (you|i|we|they)\b/i
 
+// Asks for an answer, not for work: "how many logs do you have", "tell me your health". "can you bring me wood?" is work.
+const TELL = /^((can|could|would|will) (you|u) )?(please )?(tell|show) me (?=(your|ur|the|how|what|where|who|why|when|which|if)\b)/i
+const ASKS = /^(who|whom|whose|what|when|where|why|how|which|is|are|am|was|were|does|did|do|have|has|had|got)(\b|s\b)/i
+const SUGGESTS = /^(how|what) about\b|^why (don'?t|not|won'?t)\b|^(do|have) (it|this|that|a|an|the|some|me|my)\b/i
+function isQuestion (text) {
+  const t = text.replace(GREETING, '').replace(/['’]s\b/, 's')
+  return TELL.test(t) || (ASKS.test(t) && !SUGGESTS.test(t))
+}
+
 // ---- rule 6: big tasks need the player's confirmation before any tokens are spent
 const BIG = [
   [/\b(beat|finish|complete|win|speedrun)\b.*\b(game|minecraft)\b/i, 'beat the game'],
   [/\b(ender\s*dragon|the dragon|wither)\b/i, 'boss fight'],
   // the building must be the object: "make a table and bring it to my house" is not a building job
   [/\b(build|make|construct|create)\b(?:(?!\b(?:and|then|to|at|in|near|for|from|inside)\b)[^.,])*\b(house|home|base|farm|castle|tower|village|city|mansion|bridge|pool|shelter|hut|cabin|fort)\b/i, 'building'],
+  [/\b(craft|make|create)\b(?:(?!\b(?:and|then|with|using|from)\b)[^.,])*\b(diamond|netherite|enchant(ing|ment) table|beacon|jukebox)\b/i, 'valuable item'],
   [/\b(expedition|explore|adventure)\b/i, 'expedition'],
   [/\b(find|locate|go to|travel to|enter)\b.*\b(stronghold|fortress|end portal|ancient city|mansion|monument|bastion|nether|the end)\b/i, 'long trip'],
   [/\b(delete|remove|forget|wipe|erase|clear|reset)\b.*\b(worlds?|servers?|memory|memories|everything|all (the )?(data|info\w*))\b/i, 'delete saved world data'], // cannot be undone
@@ -92,6 +103,7 @@ function classify (msg, { prefix = '@claude', players = [], botName = '' } = {})
   if (OFF_TOPIC.some(r => r.test(text))) return { kind: 'reject', reply: offContext(text), reason: 'off-topic', text }
   if (VAGUE.test(text)) return { kind: 'reject', reply: offContext(text), reason: 'too vague', text }
   const playbooks = optimization.match(text)
+  if (isQuestion(text)) return { kind: 'order', question: true, text, playbooks }
   if (WATER.test(text)) return { kind: 'confirm', reason: 'water', msg: 'swim', text, playbooks }
   const big = BIG.find(([r]) => r.test(text))
   if (big) return { kind: 'confirm', reason: big[1], text, playbooks }

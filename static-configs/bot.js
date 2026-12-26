@@ -268,6 +268,7 @@ function template (key, vars = {}) {
 // reflex, while the bot waits for that player's answer, and for orders.graceSec after the last activity
 // (Claude thinking between commands). `free`, @cancel, !stop and stop end it at once.
 let order = null // { player, text, at, last, acked, understood, confirmed }
+let question = null // { player, text, until }  asked during an order, Claude has not answered yet
 let blockedUntil = 0 // after a player's stop/cancel: late commands of the dropped order are refused
 let lastOrderPlayer = null // whom the bot goes back to when it is free
 let awaitAnswer = null // { player, until, text }  the bot asked a question with a free answer (askText)
@@ -351,19 +352,6 @@ function allowSwim (o) {
   o.swim = true
   if (spawned && !reflex) setMoves(movesOpts)
 }
-// the planned way of a task leads through water and nobody allowed swimming: ask once per order (a reflex holds the
-// task meanwhile). yes → it goes on, across the water; no → the order ends, like a no to any water order
-async function askSwimForPath () {
-  const o = order
-  if (!o || o.swim || o.swimAsked || reflex) return
-  o.swimAsked = true
-  const id = beginReflex('ask swim', 'the way leads through water: asking first')
-  const yes = await ask('swim')
-  if (!reflex || reflex.id !== id) return
-  if (yes) return endReflex('the player said yes')
-  reflex = null
-  if (order === o) dropWork('the player did not want the bot in the water')
-}
 // into or under water (aquatic mobs ...): ask the swim question once per order
 async function requireSwim (token) {
   if (order && !order.swim && !await ask('swim', token)) throw fail('the player did not want the bot in the water', { ends: true })
@@ -436,6 +424,11 @@ function onChat (username, message, whisper) {
   }
 
   if (r.kind === 'ignore') return
+  // about the bot itself (health, position, what it has): facts, at once, whatever it is doing
+  if (['talk', 'order', 'confirm'].includes(r.kind)) {
+    const line = require('./questions').facts(r.text, { bot, pos: helpers.pos(), job: task || suspended })
+    if (line) return say(line)
+  }
   // questions about the work get facts, not jokes (unless the player is answering a question of the bot)
   if (['talk', 'order', 'reject'].includes(r.kind) && !(order && waitingFor(username))) {
     const facts = require('./smalltalk').progress(r.text, task || suspended, orderBusy())
@@ -449,6 +442,13 @@ function onChat (username, message, whisper) {
 
   // busy with someone's order: answer locally (no tokens), unless this player is answering the bot's question
   const answering = !!(order && order.player === username && waitingFor(username))
+  // any other question while it works: Claude answers, the order goes on untouched, nothing to confirm
+  if (r.question && orderBusy()) {
+    if (awaitConfirm && awaitConfirm.player === username) awaitConfirm.until = confirmUntil()
+    question = { player: username, text: r.text, until: Date.now() + 120000 }
+    log('question', `${username}: ${r.text} → answer text="..." (short, facts from \`state\`; not about Minecraft: say msg=unknown). The running order goes on by itself: do not repeat its commands`, true)
+    return
+  }
   if (orderBusy() && !answering && order.player === username) { // the same player wants something else: which one counts?
     awaitSwitch = { player: username, until: confirmUntil(), r, whisper }
     say(MSG().stillWorking)
@@ -613,8 +613,11 @@ Object.assign(ctx, {
   goals, Vec3, sleep, log, optimization, opt,
   spawned: () => spawned,
   smalltalk: () => require('./smalltalk'),
-  orderWords: () => order ? order.text : '',
-  offContext: () => order ? filter.offContext(order.text) : 'unknown', // which answer fits an order that is none
+  // a question asked during an order: answering it does not end the order
+  openQuestion: () => question && Date.now() < question.until ? question : null,
+  closeQuestion: () => { question = null },
+  orderWords: () => (ctx.openQuestion() || order || { text: '' }).text,
+  offContext: () => ctx.openQuestion() || order ? filter.offContext(ctx.orderWords()) : 'unknown', // which answer fits an order that is none
   task: () => task,
   startTask: (name, args = {}) => runTask(name, skills.tasks[name], args).catch(e => log('task', `${name} failed: ${e.message}`)), // the bot's own idea, not an order
   reflex: () => reflex,
@@ -625,7 +628,7 @@ Object.assign(ctx, {
   // with a token, only the task that owns it may change movements (a cancelled task can't clobber a newer one)
   setMoves: (opts = {}, token) => { if (token && !isCurrent(token)) return; setMoves(opts) },
   getMoves: () => movesOpts,
-  fail, ask, askText, requireConfirm, requireSwim, askSwimForPath,
+  fail, ask, askText, requireConfirm, requireSwim,
   swimAllowed: () => !!(order && order.swim),
   hasOrder: () => !!order,
   acked: () => { if (order) order.acked = true },
@@ -667,7 +670,7 @@ const CORE = {
   events: ({ n = 30 }) => ctx.events(n),
   reload: () => {
     config = loadJson(METADATA_FILE, config)
-    for (const f of ['./smalltalk', './filter']) delete require.cache[require.resolve(f)]
+    for (const f of ['./smalltalk', './questions', './filter']) delete require.cache[require.resolve(f)]
     filter = require('./filter')
     const books = optimization.reload()
     if (spawned) applyServerSettings()

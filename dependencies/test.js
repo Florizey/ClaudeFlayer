@@ -296,6 +296,12 @@ const CASES = {
     for (let i = 0; i < 30 && !t.said.includes(MSG.swim); i++) await sleep(100)
     t.chat('P', 'no'); await sleep(300); t.is(await t.cmd('order'), 'none'); await r.catch(() => {})
   },
+  'in the water already (it fell in): its way out is no reason to ask': async t => {
+    t.world({ blocks: [...row('dirt', 6), [5, 63, 0, 'water']], set: { digMs: 2000 } }); t.order('bring me 2 dirt'); t.said.length = 0
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
+    t.world({ set: { pos: [5, 63, 0], inWater: true, onGround: false }, path: [[5, 63, 0], [6, 64, 0]] }); await sleep(500)
+    t.is(t.said.includes(MSG.swim), false); t.world({ set: { pos: [7, 64, 0], inWater: false, onGround: true } }); await r
+  },
   'come: the way across water is taken without a question': async t => {
     t.world({ blocks: [[5, 63, 0, 'water']] }); t.order('come here'); t.said.length = 0
     const r = t.cmd('come', { player: 'P' }); t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 64, 0]] }); await sleep(300)

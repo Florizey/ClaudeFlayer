@@ -222,6 +222,15 @@ const CASES = {
     t.world({ set: { pos: [3, 64, 0], inWater: false, onGround: true, oxygen: 20 } }); await sleep(500)
     t.has(await t.cmd('events', { n: 40 }), 'get out ended: on dry land')
   },
+  'swimming out of deep water: low air comes first (surfaces, then goes on)': async t => {
+    t.world({ blocks: row('dirt', 6), set: { digMs: 300 } }); t.order('bring me 4 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    t.world({ set: { pos: [20, 58, 20], inWater: true, onGround: false } }); await sleep(400)
+    t.world({ set: { oxygen: 5 } }); await sleep(400)
+    t.has(await t.cmd('events', { n: 40 }), 'low air (5) while swimming out: surfacing first')
+    t.world({ set: { oxygen: 20 } }); await sleep(400); t.has(await t.cmd('events', { n: 40 }), 'breathing again, swimming on')
+    t.world({ set: { pos: [23, 64, 20], inWater: false, onGround: true } }); t.has(await r, 'gave 4 dirt')
+  },
   'in water while following a player: no reflex': async t => {
     t.order('follow me'); await t.cmd('follow', { player: 'P' }); t.world({ set: { inWater: true, onGround: false } }); await sleep(400)
     t.is((await t.cmd('events', { n: 40 })).includes('[danger]'), false)

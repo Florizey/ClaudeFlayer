@@ -273,7 +273,8 @@ const CASES = {
     t.said.length = 0; const y = t.cmd('mine', { block: 'stone', count: 1, last: true })
     for (let i = 0; i < 50 && !t.said.includes(MSG.swim); i++) await sleep(100) // answers only once asked
     t.has(t.said.join('|'), MSG.swim); t.chat('P', 'yes')
-    t.is(await y, 'mined 1/1 stone')
+    // yes allows swimming, but stone is dug by staircase, and that never opens a block water would flood in (lib/stairs.js)
+    t.has(await y, '[player told]'); t.is((await t.info([2, 62, 0])).block, 'stone'); t.is(t.said.filter(m => m === MSG.swim).length, 1)
   },
   'cannot surface by jumping (under a ledge): swims out to dry land instead': async t => {
     t.world({ blocks: [[3, 63, 0, 'dirt']], set: { pos: [0, 55, 0], inWater: true, onGround: false, oxygen: 6 } }); await sleep(3500)

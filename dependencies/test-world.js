@@ -69,7 +69,7 @@ function createBot () {
     if (m.change) for (const [x, y, z, n] of m.change) { const p = new Vec3(x, y, z); const old = bot.blockAt(p); blocks.set(K(p), n); bot.emit('blockUpdate', old, bot.blockAt(p)) }
     if (m.mobs) for (const [n, x, drop] of m.mobs) { const known = registry.entitiesByName[n]; const e = { id: ++ids, type: known.type, kind: known.category, name: n, position: new Vec3(x, 64, 0), height: 1, isValid: true, hp: 1, drop }; bot.entities[e.id] = e }
     if (m.item) spawnItem(m.item[0], m.item[1], bot.entity.position.offset(4, 0, 0))
-    if (m.set) { if ('inWater' in m.set) bot.entity.isInWater = m.set.inWater; if ('onGround' in m.set) bot.entity.onGround = m.set.onGround; if (m.set.pos) bot.entity.position = new Vec3(...m.set.pos); if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('digMs' in m.set) digMs = m.set.digMs }
+    if (m.set) { if ('inWater' in m.set) bot.entity.isInWater = m.set.inWater; if ('oxygen' in m.set) bot.oxygenLevel = m.set.oxygen; if ('onGround' in m.set) bot.entity.onGround = m.set.onGround; if (m.set.pos) bot.entity.position = new Vec3(...m.set.pos); if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('digMs' in m.set) digMs = m.set.digMs }
     if (m.hurt) bot.emit('entityHurt', bot.entity)
     if (m.ask) {
       const mv = world.moves

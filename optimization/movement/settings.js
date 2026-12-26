@@ -40,6 +40,7 @@ module.exports = {
       fallBlocks: 4, // a fall this deep during a task marks the edge it fell from
       landRadius: 16, // how far it looks for dry land after falling into water
       getOutMs: 20000, // gives up swimming out after this long
+      surfaceStuckMs: 2500, // low air and jumping has not lifted it a block after this long: swims to dry land instead
       noReflexTasks: /^(follow|come)$/ // following or coming to a player: water is the player's choice
     }
   }

@@ -41,6 +41,7 @@ module.exports = function (ctx, actions, tasks) {
     check(token)
     await bot.dig(block, true)
   }
+  const wet = p => [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([x, y, z]) => { const n = B().blockAt(p.offset(x, y, z)); return n && /^(water|bubble_column)$/.test(n.name) })
   const leftLying = new WeakSet() // drops it could not get: not tried again after every block
   async function pickUpDrops (around, token, radius = 5) {
     const bot = B()
@@ -136,20 +137,24 @@ module.exports = function (ctx, actions, tasks) {
           while (args.done < total || await digMore()) {
             check(token)
             const look = count => bot.findBlocks({ matching: id, maxDistance: radius, count }).filter(p => !args.skip.has(key(p)))
-            const free = list => list.map(p => bot.blockAt(p)).find(bl => bl && !ctx.isProtected(bl.position))
+            // wetOk: also blocks under or next to water (only after the player said yes to swimming)
+            const free = (list, wetOk = ctx.swimAllowed()) => list.map(p => bot.blockAt(p)).find(bl => bl && !ctx.isProtected(bl.position) && (wetOk || !wet(bl.position)))
             let found = look(s.candidates + args.skip.size)
             if (found.length) memory.addResource(args.block, found.slice(0, 10))
             // finish the tree / vein it is on before walking to the next one
             if (s.nextNearLast && args.last) found = found.slice().sort((a, b) => a.distanceTo(args.last) - b.distanceTo(args.last))
             let b = free(found)
             if (!b && found.length >= s.candidates) b = free(look(s.candidatesMax))
-            if (!b && found.length) {
+            const wetOnly = !b && !ctx.swimAllowed() && free(look(s.candidatesMax), true) // reachable only through water
+            if (!b && found.length && !wetOnly) {
               args.protectedAt = args.protectedAt || found[0]
               if (answers.get(args)) b = bot.blockAt(found[0])
             }
             // cutting may have opened the way to blocks it could not reach before
             if (!b && args.skip.size && args.done > (args.retriedAt || 0)) { args.retriedAt = args.done; args.skip.clear(); continue }
             if (!b && await explore(args, args.block, token)) continue
+            // only in the water, also further away: the player decides (the swim question), once per order
+            if (!b && wetOnly) { if (!ctx.hasOrder()) { b = wetOnly } else { await ctx.requireSwim(token); continue } }
             // rule 2: only protected ones exist → the player decides, once per command
             if (!b && args.protectedAt && ctx.hasOrder() && !answers.has(args)) {
               answers.set(args, await ctx.ask('protected', token))

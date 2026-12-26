@@ -199,6 +199,29 @@ const CASES = {
     t.world({ set: { pos: [23, 64, 20], inWater: false, onGround: true } })
     t.has(await r, 'gave 4 dirt'); t.has(await t.cmd('events', { n: 40 }), 'get out ended: on dry land')
   },
+  'mining takes the dry block, not the one under water': async t => {
+    t.world({ inv: { stone_pickaxe: 1 }, blocks: [[2, 62, 0, 'stone'], [2, 63, 0, 'water'], [9, 62, 0, 'stone']] }); t.order('get 1 stone')
+    t.is(await t.cmd('mine', { block: 'stone', count: 1, last: true }), 'mined 1/1 stone')
+    t.is((await t.info([2, 62, 0])).block, 'stone'); t.is((await t.info([9, 62, 0])).block, 'air')
+  },
+  'only blocks under water: asks the swim question; no ends the order': async t => {
+    t.world({ inv: { stone_pickaxe: 1 }, blocks: [[2, 62, 0, 'stone'], [2, 63, 0, 'water']] }); t.order('get 1 stone')
+    const r = t.cmd('mine', { block: 'stone', count: 1, last: true })
+    for (let i = 0; i < 50 && !t.said.includes(MSG.swim); i++) await sleep(100)
+    t.has(t.said.join('|'), MSG.swim); t.chat('P', 'no')
+    t.has(await r, '[player told]'); t.is((await t.info([2, 62, 0])).block, 'stone'); t.is(await t.cmd('order'), 'none')
+    t.world({ reset: true, inv: { stone_pickaxe: 1 }, blocks: [[2, 62, 0, 'stone'], [2, 63, 0, 'water']] }); t.order('get 1 stone')
+    t.said.length = 0; const y = t.cmd('mine', { block: 'stone', count: 1, last: true })
+    for (let i = 0; i < 50 && !t.said.includes(MSG.swim); i++) await sleep(100) // answers only once asked
+    t.has(t.said.join('|'), MSG.swim); t.chat('P', 'yes')
+    t.is(await y, 'mined 1/1 stone')
+  },
+  'cannot surface by jumping (under a ledge): swims out to dry land instead': async t => {
+    t.world({ blocks: [[3, 63, 0, 'dirt']], set: { pos: [0, 55, 0], inWater: true, onGround: false, oxygen: 6 } }); await sleep(3500)
+    const log = await t.cmd('events', { n: 40 }); t.has(log, 'low air (6)'); t.has(log, 'could not surface'); t.has(log, 'swimming out')
+    t.world({ set: { pos: [3, 64, 0], inWater: false, onGround: true, oxygen: 20 } }); await sleep(500)
+    t.has(await t.cmd('events', { n: 40 }), 'get out ended: on dry land')
+  },
   'in water while following a player: no reflex': async t => {
     t.order('follow me'); await t.cmd('follow', { player: 'P' }); t.world({ set: { inWater: true, onGround: false } }); await sleep(400)
     t.is((await t.cmd('events', { n: 40 })).includes('[danger]'), false)

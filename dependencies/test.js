@@ -307,6 +307,11 @@ const CASES = {
     const r = t.cmd('come', { player: 'P' }); t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 64, 0]] }); await sleep(300)
     t.is(t.said.includes(MSG.swim), false); await r
   },
+  'idle in the water (an order ended there): it gets out': async t => {
+    t.world({ reset: true }); await sleep(100)
+    t.world({ set: { pos: [20, 62, 20], inWater: true, onGround: false } }); await sleep(900)
+    t.has(await t.cmd('events', { n: 30 }), 'in the water while idle'); t.world({ set: { pos: [23, 64, 20], inWater: false, onGround: true } })
+  },
   'in water while following a player: no reflex': async t => {
     t.order('follow me'); await t.cmd('follow', { player: 'P' }); t.world({ set: { inWater: true, onGround: false } }); await sleep(400)
     t.is((await t.cmd('events', { n: 40 })).includes('[danger]'), false)
@@ -534,7 +539,7 @@ async function runCase (name, fn, port) {
   const edit = (f, pairs) => { const p = path.join(dir, f); let s = fs.readFileSync(p, 'utf8'); for (const [a, b] of pairs) { if (!s.includes(a)) throw new Error(`test.js: "${a}" not in ${f}`); s = s.replace(a, b) } fs.writeFileSync(p, s) }
   edit('metadata/metadata.json', [['"port": 3000', `"port": ${port}`], ['"minIntervalMs": 1100', '"minIntervalMs": 10'], ['"confirmWindowSec": 20', '"confirmWindowSec": 1.5']]) // only the waiting is shorter
   edit('optimization/items/settings.js', [['[3000, 5000, 5000, 5000]', '[400, 400, 400, 400]'], ['dropGiveUpSec: 5', 'dropGiveUpSec: 1']])
-  edit('optimization/movement/settings.js', [['lookMs: 700', 'lookMs: 5'], ['stallSec: 6', 'stallSec: 0.6']])
+  edit('optimization/movement/settings.js', [['lookMs: 700', 'lookMs: 5'], ['stallSec: 6', 'stallSec: 0.6'], ['idleWaterMs: 4000', 'idleWaterMs: 300']])
   edit('static-configs/bot.js', [['Date.now() - lastSaid.t < 5000', 'Date.now() - lastSaid.t < 5']])
   const bot = fork(path.join(dir, 'static-configs', 'bot.js'), ['localhost', '1', 'Bot'], { execArgv: ['-r', path.join(dir, 'dependencies', 'test-world.js')], silent: true, env: { ...process.env, TEST_MC: fn.mc || '1.21.11' } })
   let output = ''; bot.stdout.on('data', d => { output += d }); bot.stderr.on('data', d => { output += d })

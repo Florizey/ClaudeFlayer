@@ -76,7 +76,7 @@ module.exports = function (ctx, actions, tasks) {
       if (args.mineArgs.count > 0) await tasks.mine(args.mineArgs, token)
       const planks = args.planks || args.mineArgs.block.replace(/_(log|stem)$/, '_planks')
       const logs = Math.min(Math.ceil((count - ctx.countItem(planks)) / 4), ctx.countItem(args.mineArgs.block))
-      if (logs > 0) await tasks.craft({ item: planks, count: logs }, token)
+      if (logs > 0) await tasks.craft({ item: planks, count: logs * 4 }, token) // count = planks; one log makes 4
       check(token)
       if (!ctx.countItem(planks)) throw new Error(`no ${planks} to bring`)
       args.giveArgs = { player, item: planks, count: Math.min(count, ctx.countItem(planks)) }

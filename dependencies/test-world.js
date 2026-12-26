@@ -45,7 +45,7 @@ function createBot () {
     placeBlock: async (ref, d) => { const h = world.held; blocks.set(K(ref.position.plus(d)), h); add(h, -1) },
     attack: e => { (world.hits = world.hits || []).push(world.held || 'hand'); if (--e.hp <= 0) { remove(e); if (e.drop) spawnItem(e.drop, 2, e.position) } },
     recipesAll: (id, m, table) => Recipe.find(id, null).filter(r => !r.requiresTable || table),
-    recipesFor: (id, m, n, table) => bot.recipesAll(id, m, table).filter(r => r.delta.every(d => d.count >= 0 || (inv[registry.items[d.id].name] || 0) >= -d.count)),
+    recipesFor: (id, m, n = 1, table) => bot.recipesAll(id, m, table).filter(r => r.delta.every(d => d.count >= 0 || (inv[registry.items[d.id].name] || 0) >= -d.count * Math.ceil(n / r.result.count))), // like mineflayer: enough for n items
     craft: async (r, n) => { for (const d of r.delta) add(registry.items[d.id].name, d.count * n) }
   })
   bot.entities = { 1: bot.entity, 2: P, 3: Q }

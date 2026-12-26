@@ -24,6 +24,11 @@ module.exports = {
     // logs are natural when upright; lying sideways (axis x or z) they are almost always part of a build
     logs: /_log$|_wood$|_stem$|_hyphae$/,
 
+    // Large oaks and cherries grow sideways branches. They are no build when all logs connected to them look like one wild tree:
+    // at most one trunk on the ground, nothing sideways lying on something, enough leaves nobody placed, no log a player placed.
+    tree: { maxLogs: 150, minLeaves: 6, ground: /^(grass_block|dirt|coarse_dirt|rooted_dirt|podzol|mycelium|mud|moss_block|snow_block|clay)$/ },
+    ownDigMs: 15000, // a block the bot dug itself and the server puts back within this time was not placed by a player
+
     // a sapling turning into a log = a growing tree: logs of that kind this close, at that moment, are not a build
     grown: { sapling: /_sapling$|_propagule$|_fungus$|azalea$/, reach: 5, withinMs: 1000 },
 

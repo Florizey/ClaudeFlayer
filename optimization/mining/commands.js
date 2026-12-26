@@ -4,7 +4,8 @@
 const { digGoal } = require('../../lib/reach')
 module.exports = function (ctx, actions, tasks) {
   const { goals, sleep, memory, check, log } = ctx
-  const { B, v, key, S, smartGoto, explore, reachPlayer, walkOrGiveUp, fetchDrop } = actions
+  const { B, v, key, S, smartGoto, explore, reachPlayer, walkOrGiveUp, fetchDrop, stairs, digSure } = actions
+  ctx.trapped = stairs.trapped // for lib/idle.js
 
   // ---------------------------------------------------------------- digging (protected)
   // `wood` and `log` mean any kind: see settings.js groups
@@ -30,16 +31,16 @@ module.exports = function (ctx, actions, tasks) {
     if (b.harvestTools && !items.some(i => b.harvestTools[i.type])) throw ctx.fail(`${name} needs a ${have ? 'better ' : ''}${tool}`, { reply: { msg: 'needTool', item: `${have ? 'better ' : ''}${tool}` } })
     if (count >= S('mining').heavy && !have && tool !== 'hoe') throw ctx.fail(`${count} ${name} without a ${tool}`, { reply: { msg: 'needTool', item: tool } })
   }
-  async function digAt (block, token, force = false) {
+  // thinkMs: plan the way no longer than this (default: movement.thinkTimeoutMs)
+  async function digAt (block, token, force = false, thinkMs = 0) {
     const bot = B()
     if (!force) { const why = ctx.isProtected(block.position); if (why) throw new Error(`protected: ${why}`) }
-    await smartGoto(digGoal(goals, block.position, bot.world), token)
+    const usual = bot.pathfinder.thinkTimeout
+    if (thinkMs) bot.pathfinder.thinkTimeout = Math.min(usual, thinkMs)
+    try { await smartGoto(digGoal(goals, block.position, bot.world), token) } finally { if (thinkMs) bot.pathfinder.thinkTimeout = S('movement').thinkTimeoutMs }
     check(token)
     while (ctx.isEating()) await sleep(200)
-    const tool = bot.pathfinder.bestHarvestTool(block)
-    if (tool) await bot.equip(tool, 'hand')
-    check(token)
-    await bot.dig(block, true)
+    await digSure(block, token)
   }
   const leftLying = new WeakSet() // drops it could not get: not tried again
   const itemsNow = () => Object.values(B().entities).filter(e => e.name === 'item' && e.position && !leftLying.has(e))
@@ -83,6 +84,34 @@ module.exports = function (ctx, actions, tasks) {
     }
     await sleep(150) // the inventory follows a moment later
   }
+  // One tree at a time: what is left of the tree it is on, nearest to the last log first. Logs it could not reach get another
+  // try once more of the tree is gone. Kept in the args, so a reflex in between does not lose the tree.
+  function restOfTree (args, ids) {
+    const t = args.tree
+    if (!t) return []
+    const left = () => t.logs.filter(p => !args.skip.has(key(p)) && ids.includes((B().blockAt(p) || {}).type) && !ctx.isProtected(p))
+      .sort((a, b) => a.distanceTo(args.last || a) - b.distanceTo(args.last || b) || a.y - b.y)
+    const now = left()
+    if (now.length || !t.missed.length || args.done <= t.retriedAt) return now
+    for (const p of t.missed) args.skip.delete(key(p))
+    t.missed = []; t.retriedAt = args.done
+    return left()
+  }
+  // in: the log it wants → out: the one to start with: the lowest of a new tree
+  const startTree = (args, b, ids) => {
+    if (args.tree && args.tree.logs.some(p => p.equals(b.position))) return b
+    args.tree = { logs: ctx.treeOf(b.position), missed: [], fails: 0, retriedAt: args.done }
+    const [low] = restOfTree(args, ids).sort((x, y) => x.y - y.y)
+    return low ? B().blockAt(low) : b
+  }
+  function missedLog (args, b) {
+    const t = args.tree
+    log('mine', `cannot get to ${b.name} at ${key(b.position)}`)
+    t.missed.push(b.position)
+    if (++t.fails < S('mining').treeTries) return
+    for (const p of t.logs) args.skip.add(key(p)) // the rest is out of reach too
+    t.missed = []
+  }
   // movement profile for one task; ignored (and not reset) once the task is no longer the current one
   function withMoves (opts, token, fn) { ctx.setMoves(opts, token); return fn().finally(() => ctx.setMoves({}, token)) }
 
@@ -111,6 +140,58 @@ module.exports = function (ctx, actions, tasks) {
     }
     return `${await tasks.give(args.giveArgs, token)} of ${count} asked`
   }
+  // ---------------------------------------------------------------- mining underground
+  // Lies open on the surface and leaves no pit: dug from beside it. Everything else for a pickaxe or shovel: staircase.
+  function onSurface (b) {
+    const p = b.position; const above = p.offset(0, 1, 0)
+    if (!stairs.isOpen(bot().blockAt(above)) || !stairs.skyAbove(above)) return false
+    // a side that is open, or that it can step out to
+    return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, z]) => stairs.isOpen(bot().blockAt(p.offset(x, 0, z))) ||
+      (stairs.isFloor(bot().blockAt(p.offset(x, 0, z))) && stairs.isOpen(bot().blockAt(p.offset(x, 1, z))) && stairs.isOpen(bot().blockAt(p.offset(x, 2, z)))))
+  }
+  const bot = () => B()
+  const needsStairs = b => /pickaxe|shovel/.test(toolFor(b) || '') && !onSurface(b)
+  // from cell q the block t is right beside it (at the feet or head) or above its head; never below
+  const beside = (q, t) => (Math.abs(q.x - t.x) + Math.abs(q.z - t.z) === 1 && (t.y === q.y || t.y === q.y + 1)) || (q.x === t.x && q.z === t.z && t.y === q.y + 2)
+  // Digs one of the blocks from inside a staircase or tunnel. look(n): the n nearest ones. → true, or false when none can be
+  // reached safely. enough: () → true when the way there already gave all it needs
+  async function mineUnder (look, args, token, enough) {
+    const s = S('mining').stairs
+    if (!args.maxFeet) { // first block: from the surface at least `depth` down; already in a cave or mine: right there
+      const here = stairs.feet()
+      const r = stairs.underground() ? stairs.route() : null
+      if (!r) stairs.forget()
+      const entry = r ? r.entry[1] : here.y
+      args.maxFeet = r || stairs.atSurface(here) ? { y: entry - s.depth, entry } : { y: Infinity, entry }
+      stairs.begin(here)
+    }
+    const deep = args.maxFeet
+    // The balance: what lies bare (cliff, cave, tunnel wall) is taken right where it is, and ore is worth the straight way.
+    // Only buried dirt, stone and the like wait until it is `depth` down.
+    const bare = p => SIDES.some(([x, y, z]) => stairs.isOpen(bot().blockAt(p.offset(x, y, z))))
+    const limit = p => ORE.test(bot().blockAt(p).name) || bare(p) ? Infinity : deep.y
+    for (const many of [S('mining').candidates, S('mining').candidatesMax]) {
+      const here = stairs.feet(); const keep = stairs.keepSet()
+      const list = look(many).filter(p => !keep.has(key(p)) && !ctx.protectedCached(p) && !stairs.floods(p)).map(p => ({ p, limit: limit(p) })).filter(t => t.p.y <= t.limit + 2)
+      const next = list.find(t => here.y <= t.limit && beside(here, t.p)); const near = next && next.p
+      if (near) {
+        try { await stairs.digBlock(near, token); return true } catch (e) { check(token); args.skip.add(key(near)); return true }
+      }
+      if (!list.length) continue
+      // a way to whichever of them is cheapest to reach
+      const cells = new Set()
+      for (const t of list) for (const [x, y, z] of BESIDE) { const q = t.p.offset(x, y, z); if (q.y <= t.limit) cells.add(key(q)) }
+      const some = list.slice(0, 30)
+      const guess = q => { let d = Infinity; for (const { p, limit } of some) d = Math.min(d, Math.max(Math.abs(q.y - p.y) - 1, Math.abs(q.x - p.x) + Math.abs(q.z - p.z) - 1, q.y - limit)); return d > 6 ? 8 * d - 36 : 2 * Math.max(0, d) } // far away: straight there; close by: the cheapest one
+      if (await stairs.go(q => cells.has(key(q)), guess, token, { enough })) return true
+    }
+    // the ground is too shallow or wet for the full depth: one less, but still a staircase
+    if (deep.y < deep.entry - 1) { deep.y++; return mineUnder(look, args, token, enough) }
+    return false
+  }
+  const ORE = /_ore$|^ancient_debris$/
+  const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+  const BESIDE = [[0, -2, 0], ...[[1, 0], [-1, 0], [0, 1], [0, -1]].flatMap(([x, z]) => [[x, 0, z], [x, -1, z]])]
   const allowed = new WeakSet() // args of the dig commands a player said yes to
   const answers = new WeakMap() // args of a mine command → may it take protected blocks? (the player's answer)
 
@@ -131,6 +212,17 @@ module.exports = function (ctx, actions, tasks) {
         await pickUpDrops(b.position, token)
         return `dug ${b.name}`
       },
+      async climb (args, token) {
+        if (!stairs.underground() && !stairs.trapped()) return 'already in the open'
+        if (!await stairs.climbOut(token)) throw new Error('found no safe way up')
+        return `up at ${ctx.pos()}`
+      },
+      async stairs ({ depth = S('mining').stairs.depth }, token) {
+        const from = stairs.feet()
+        stairs.begin(from)
+        if (!await stairs.go(q => q.y <= from.y - depth, q => Math.max(0, q.y - from.y + depth) * 9, token)) throw new Error(`no safe way ${depth} blocks down here`)
+        return `down at ${ctx.pos()}`
+      },
       // mine natural blocks only; at or near player builds only after the player's yes; never crafts tools on its own.
       // Tuning per block: settings.js, overridden by the task whose `blocks` matches (optimization/wood for logs).
       async mine (args, token) {
@@ -149,7 +241,17 @@ module.exports = function (ctx, actions, tasks) {
           const total = args.count || 1
           if (!args.skip) args.skip = new Set()
           if (!args.spots) args.spots = new Map()
-          const collect = () => collectDrops(args.spots, token, s.pickupRadius)
+          const collect = async () => {
+            if (stairs.underground()) ctx.setMoves({}, token) // walk to them, dig nothing: the steps have to stay
+            try { await collectDrops(args.spots, token, s.pickupRadius) } finally { ctx.setMoves({ dig: true, scaffold: true }, token) }
+          }
+          const dugOne = b => {
+            args.done++
+            args.last = b.position
+            args.spots.set(key(b.position), { pos: b.position, at: Date.now() })
+          }
+          // back to the surface; it stays down only when a player stops it
+          const goUp = async () => { if (stairs.underground()) await stairs.climbOut(token) }
           try {
             if (args.done < total) needTool(args.block, total - args.done)
             // Dug enough, but drops got lost: dig that many more. Not when nothing arrives at all (creative mode, a block without
@@ -172,13 +274,16 @@ module.exports = function (ctx, actions, tasks) {
               if (found.length) memory.addResource(args.block, found.slice(0, 10))
               // finish the tree / vein it is on before walking to the next one
               if (s.nextNearLast && args.last) found = found.slice().sort((a, b) => a.distanceTo(args.last) - b.distanceTo(args.last))
-              let b = free(found)
+              const [log1] = s.nextNearLast ? restOfTree(args, [].concat(id)) : []
+              let b = log1 ? bot.blockAt(log1) : free(found)
               if (!b && found.length >= s.candidates) b = free(look(s.candidatesMax))
+              // sand and gravel fall into every tunnel: what lies open on the surface first
+              if (b && /sand$|gravel$/.test(b.name) && !onSurface(b)) b = found.map(p => bot.blockAt(p)).find(o => o && onSurface(o) && !ctx.isProtected(o.position)) || b
               if (!b && found.length) {
                 args.protectedAt = args.protectedAt || found[0]
                 if (answers.get(args)) b = bot.blockAt(found[0])
               }
-              if (!b) await collect() // before it walks away or gives up
+              if (!b) { await collect(); await goUp() } // before it walks away or gives up
               // cutting may have opened the way to blocks it could not reach before
               if (!b && args.skip.size && args.done > (args.retriedAt || 0)) { args.retriedAt = args.done; args.skip.clear(); continue }
               if (!b && await explore(args, args.block, token)) continue
@@ -198,23 +303,51 @@ module.exports = function (ctx, actions, tasks) {
               if (!b) return report(`mined ${args.done}/${total} ${args.block}; no more unprotected ${args.block} within ${radius}`)
               needTool(b.name, 1)
               if (args.before === undefined) { args.item = args.item || dropOf(b.name); args.before = ctx.countItem(args.item) }
-              try { await digAt(b, token, answers.get(args) === true) } catch (e) {
-                if (token.cancelled) throw e
-                args.skip.add(key(b.position))
-                if (args.skip.size > s.maxUnreachable) throw new Error(`${s.maxUnreachable} ${args.block} unreachable; mined ${args.done}/${total}`)
+              if (answers.get(args) !== true && needsStairs(b)) {
+                const wanted = new Set([].concat(id))
+                const r = await stairs.watching(d => { if (wanted.has(d.type)) dugOne(d) }, () => mineUnder(look, args, token, () => args.done >= total)) // dirt on the way to dirt counts too
+                if (!r) {
+                  log('mine', `no safe staircase to ${args.block} here`)
+                  await collect(); await goUp(); args.maxFeet = null
+                  args.tried = args.tried || []; args.tried.push(stairs.feet())
+                  const dry = args.tried.length <= S('mining').stairs.places && stairs.dryPlace(args.tried)
+                  if (dry) {
+                    log('mine', `trying from dry ground at ${key(dry)}`)
+                    args.tried.push(dry)
+                    try { await smartGoto(new goals.GoalNear(dry.x, dry.y, dry.z, 1), token) } catch (e) { check(token) }
+                    continue
+                  }
+                  for (const p of found) args.skip.add(key(p))
+                  if (await explore(args, args.block, token)) continue
+                  if (!args.done) throw ctx.fail(`no safe way to ${args.block}`, { reply: { msg: 'notFound', item: args.block } })
+                  return report(`mined ${args.done}/${total} ${args.block}; no safe way to more`)
+                }
+                forgetCollected(args.spots, s.pickupRadius)
+                const [first] = args.spots.values()
+                if (first && Date.now() - first.at > s.dropMaxAgeSec * 1000) await collect()
                 continue
               }
-              args.done++
+              if (s.nextNearLast) b = startTree(args, b, [].concat(id))
+              const near = s.nextNearLast && bot.entity.position.distanceTo(b.position) < 10 // at the tree: no way within a second means out of reach
+              try { await digAt(b, token, answers.get(args) === true, near ? S('mining').treeThinkMs : 0) } catch (e) {
+                if (token.cancelled) throw e
+                args.skip.add(key(b.position))
+                if (s.nextNearLast) missedLog(args, b)
+                args.fails = (args.fails || 0) + 1
+                if (args.fails > s.maxUnreachable) throw new Error(`${s.maxUnreachable} ${args.block} unreachable; mined ${args.done}/${total}`)
+                continue
+              }
+              args.fails = 0; if (args.tree) args.tree.fails = 0
+              dugOne(b)
               if (S('mining').groups[args.block]) { args.block = b.name; id = blockIds(b.name) } // stay with the first kind it got
-              args.last = b.position
-              args.spots.set(key(b.position), { pos: b.position, at: Date.now() })
               forgetCollected(args.spots, s.pickupRadius)
               const [oldest] = args.spots.values() // drops vanish after 5 minutes
               if (oldest && Date.now() - oldest.at > s.dropMaxAgeSec * 1000) await collect()
             }
+            await goUp()
             return report(`mined ${args.done}/${total} ${args.block}`)
           } catch (e) { // tool broken, nothing reachable: still take what it dug
-            if (!token.cancelled) await collect()
+            if (!token.cancelled) { await collect(); await goUp() }
             throw e
           }
         })

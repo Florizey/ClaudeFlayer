@@ -34,6 +34,7 @@ try {
   process.exit(1)
 }
 const { pathfinder, Movements, goals } = pathfinderLib
+try { require('../lib/physics-fix')(require('prismarine-physics/lib/aabb')) } catch (e) { console.error(`physics fix not applied: ${String(e.message).split('\n')[0]}`) }
 const optimization = require('../optimization')
 let filter = require('./filter')
 
@@ -104,6 +105,11 @@ function makeMoves ({ dig = false, scaffold = false } = {}) {
   m.allowParkour = s.parkour
   m.canOpenDoors = false // pathfinder's own door logic is unreliable; lib/actions.js handles doors
   m.canDig = dig
+  if (dig) { // never straight down: neither the block under its feet nor a drop of more than one
+    m.getMoveDown = () => {}
+    m.maxDropDown = 2 // counted to the floor: one step
+    m.infiniteLiquidDropdownDistance = false
+  }
   if (!scaffold) { m.scafoldingBlocks = []; m.allow1by1towers = false }
   m.exclusionAreasBreak = [b => protection.protectedCached(b.position) ? 1000 : 0]
   m.exclusionAreasPlace = [b => protection.placeBlockedCached(b.position) ? 1000 : 0]
@@ -524,6 +530,7 @@ Object.assign(ctx, {
   orderWords: () => order ? order.text : '',
   offContext: () => order ? filter.offContext(order.text) : 'unknown', // which answer fits an order that is none
   task: () => task,
+  startTask: (name, args = {}) => runTask(name, skills.tasks[name], args).catch(e => log('task', `${name} failed: ${e.message}`)), // the bot's own idea, not an order
   reflex: () => reflex,
   lastCommandAt: () => lastCommandAt,
   taskText: () => task ? task.name : suspended ? `${suspended.name} (paused by reflex)` : 'none',

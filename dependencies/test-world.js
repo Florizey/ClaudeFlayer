@@ -15,7 +15,7 @@ function createBot () {
   const { Recipe } = real('prismarine-recipe')(registry)
   const bot = new EventEmitter()
   const blocks = new Map()
-  let ids = 100; let inv = {}; let takes = true; let failWalks = 0; let digMs = 1; let loseDrops = 0; let goal = null
+  let ids = 100; let inv = {}; let takes = true; let failWalks = 0; let digMs = 1; let loseDrops = 0; let goal = null; let unloadedDig = false
   const K = p => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`
   const drops = require('../optimization/mining/settings').settings.drops
   const add = (n, c) => { inv[n] = (inv[n] || 0) + c; if (inv[n] <= 0) delete inv[n] }
@@ -56,9 +56,9 @@ function createBot () {
   }
   bot.tossStack = i => bot.toss(i.type, null, i.count)
   bot.pathfinder = {
-    setMovements () {}, bestHarvestTool: () => null, isMoving: () => false,
+    setMovements () {}, bestHarvestTool: b => { if (!b) throw new TypeError("Cannot read properties of null (reading 'digTime')"); return null }, isMoving: () => false, // like the library: no block → throws
     setGoal: g => { goal = g; if (g) setTimeout(() => { if (goal === g) moveTo(g) }, 20) },
-    goto: async g => { await new Promise(resolve => setTimeout(resolve, 2)); if (failWalks > 0) { failWalks--; throw new Error('No path to the goal!') } moveTo(g) }
+    goto: async g => { await new Promise(resolve => setTimeout(resolve, 2)); if (unloadedDig) { unloadedDig = false; setTimeout(() => bot.pathfinder.bestHarvestTool(bot.blockAt(new Vec3(0, -999, 0), false) && null), 1) } if (failWalks > 0) { failWalks--; throw new Error('No path to the goal!') } moveTo(g) }
   }
   process.on('message', m => {
     if (m.reset) { blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 1; loseDrops = 0; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
@@ -69,7 +69,7 @@ function createBot () {
     if (m.change) for (const [x, y, z, n] of m.change) { const p = new Vec3(x, y, z); const old = bot.blockAt(p); blocks.set(K(p), n); bot.emit('blockUpdate', old, bot.blockAt(p)) }
     if (m.mobs) for (const [n, x, drop] of m.mobs) { const known = registry.entitiesByName[n]; const e = { id: ++ids, type: known.type, kind: known.category, name: n, position: new Vec3(x, 64, 0), height: 1, isValid: true, hp: 1, drop }; bot.entities[e.id] = e }
     if (m.item) spawnItem(m.item[0], m.item[1], bot.entity.position.offset(4, 0, 0))
-    if (m.set) { if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('digMs' in m.set) digMs = m.set.digMs }
+    if (m.set) { if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('digMs' in m.set) digMs = m.set.digMs; if ('unloadedDig' in m.set) unloadedDig = m.set.unloadedDig }
     if (m.hurt) bot.emit('entityHurt', bot.entity)
     if (m.ask) process.send({ inv, block: m.ask.block && name(new Vec3(...m.ask.block)) })
   })

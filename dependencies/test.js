@@ -161,6 +161,10 @@ const CASES = {
     t.world({ inv: { cobblestone: 2 } }); t.order('build a small floor')
     t.has(await t.cmd('build', { blocks: [[2, 64, 0], [3, 64, '{PZ+-1}']], item: 'cobblestone', last: true }), 'error: ')
   },
+  'a block in an unloaded chunk on the path does not crash the bot': async t => {
+    t.world({ set: { unloadedDig: true } }); t.order('come here'); await t.cmd('come', { player: 'P' }).catch(() => {}); await sleep(100)
+    t.has(await t.cmd('order'), 'come here') // still answering
+  },
   'crafting names what is missing': async t => {
     t.world({ inv: { stick: 1 } }); t.order('make a torch'); await t.cmd('craft', { item: 'torch', count: 1 }); t.has(t.said.join('|'), 'I need 1 '); t.has(t.said.join('|'), 'coal')
     t.world({ inv: { stick: 1, coal: 1 } }); t.has(await t.cmd('craft', { item: 'torch', count: 1, last: true }), 'have 4')

@@ -3,7 +3,7 @@
 // Help and tuning: settings.js. Apply edits with `ctl.js reload`.
 module.exports = function (ctx, actions) {
   const { goals, sleep, check, memory } = ctx
-  const { B, S, smartGoto, resolveTarget, reachPlayer } = actions
+  const { B, S, smartGoto, resolveTarget, reachPlayer, fetchDrop } = actions
 
   function chestAt (args) {
     const bot = B()
@@ -15,7 +15,15 @@ module.exports = function (ctx, actions) {
     if (!near) throw new Error('no chest or barrel there')
     return near
   }
-  async function tossItems (item, count) {
+  // Items fly where the bot looks. The server only learns that a moment after looking, so wait before dropping.
+  async function aimAtFace (e) {
+    const d = Math.hypot(e.position.x - B().entity.position.x, e.position.z - B().entity.position.z)
+    const face = d >= S('items').handover.throwDistance - 1 // too close: thrown at the face it would fly past them, so at the feet
+    await B().lookAt(e.position.offset(0, face ? e.height * 0.9 : 0, 0), true)
+    await sleep(S('items').handover.aimMs)
+  }
+  // target: the player to throw them to, without: where it looks now
+  async function tossItems (item, count, target) {
     const bot = B()
     ctx.invItem(item)
     let left = Math.min(count || Infinity, ctx.countItem(item))
@@ -23,6 +31,7 @@ module.exports = function (ctx, actions) {
     while (left > 0) {
       const stack = bot.inventory.items().find(i => i.name === item)
       if (!stack) break
+      if (target && target.isValid !== false) await aimAtFace(target) // for every stack: they may have moved
       const n = Math.min(stack.count, left)
       if (n === stack.count) await bot.tossStack(stack); else await bot.toss(stack.type, null, n)
       left -= n
@@ -73,7 +82,7 @@ module.exports = function (ctx, actions) {
     st.drop = memory.addDrop({ item, count: n, player: playerEntity.username, pos: st.at.split(',').map(Number), at: new Date().toISOString() })
     bot.on('playerCollect', onCollect)
     try {
-      await tossItems(item, n)
+      await tossItems(item, n, playerEntity)
       for (const end = Date.now() + waitMs; Date.now() < end;) {
         await sleep(100)
         check(token)
@@ -114,9 +123,14 @@ module.exports = function (ctx, actions) {
         const st = args.state || (args.state = { total: 0, left: 0, tries: 0, ids: new Set(), base: 0, at: '' })
         if (st.tries) st.left = missing(st, item) // resumed after a reflex
         while (!st.tries || (st.left > 0 && st.tries < h.waitsMs.length)) {
-          if (st.tries) await takeBack(st, token)
-          const e = await reachPlayer(player, st.tries ? h.retryRange : S('movement').giveRange, token, st.reach = st.reach || {})
-          await B().lookAt(e.position.offset(0, e.height * 0.5, 0), true)
+          let e
+          try {
+            if (st.tries) await takeBack(st, token)
+            e = await reachPlayer(player, S('movement').giveRange, token, st.reach = st.reach || {}, true)
+          } catch (err) { // cannot get there again: tell the player where the items lie
+            if (token.cancelled || !onGround(st).length) throw err
+            break
+          }
           check(token)
           await handOver(st, e, item, st.tries ? st.left : count, h.waitsMs[st.tries], token)
         }
@@ -128,15 +142,15 @@ module.exports = function (ctx, actions) {
       async collect ({ item, radius = S('items').collectRadius }, token) {
         const bot = B()
         let n = 0
+        const skipped = new Set()
         for (let i = 0; i < S('items').collectMax; i++) {
           check(token)
-          const drop = bot.nearestEntity(e => e.name === 'item' && e.position.distanceTo(bot.entity.position) <= radius &&
+          const drop = bot.nearestEntity(e => e.name === 'item' && !skipped.has(e) && e.position.distanceTo(bot.entity.position) <= radius &&
             (!item || (e.getDroppedItem && e.getDroppedItem() && e.getDroppedItem().name === item)))
           if (!drop) break
-          await bot.pathfinder.goto(new goals.GoalNear(drop.position.x, drop.position.y, drop.position.z, 1)).catch(() => {})
-          await sleep(300); n++
+          if (await fetchDrop(drop, token, 300, 700)) n++; else skipped.add(drop)
         }
-        return `collected ${n} drops. ${ctx.invText()}`
+        return `collected ${n} drops${skipped.size ? `, ${skipped.size} out of reach` : ''}. ${ctx.invText()}`
       },
       async craft ({ item, count = 1 }, token) {
         const bot = B()

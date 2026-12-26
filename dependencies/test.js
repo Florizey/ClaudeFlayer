@@ -173,9 +173,17 @@ const CASES = {
     t.world({ reset: true, inv: { stone_sword: 1 }, mobs: [['zombie', 20]] }); t.order('kill the zombie') // nobody near it: the sword
     await t.cmd('attack', { target: 'zombie', last: true }); t.is((await t.info()).hits, ['stone_sword'])
   },
+  'a craft whose result stayed in the crafting grid is done again': async t => {
+    t.world({ inv: { coal: 2, stick: 4 }, set: { stuckCraft: 1 } }); t.order('make me 8 torches')
+    t.has(await t.cmd('craft', { item: 'torch', count: 8 }), 'have 8'); t.is((await t.info()).inv.coal || 0, 0)
+  },
   'crafting names what is missing': async t => {
     t.world({ inv: { stick: 1 } }); t.order('make a torch'); await t.cmd('craft', { item: 'torch', count: 1 }); t.has(t.said.join('|'), 'I need 1 '); t.has(t.said.join('|'), 'coal')
     t.world({ inv: { stick: 1, coal: 1 } }); t.has(await t.cmd('craft', { item: 'torch', count: 1, last: true }), 'have 4')
+  },
+  'count is items, not recipe runs: 8 torches use 2 coal and 2 sticks': async t => {
+    t.world({ inv: { stick: 2, coal: 2 } }); t.order('make me 8 torches'); t.has(await t.cmd('craft', { item: 'torch', count: 8, last: true }), 'have 8')
+    t.world({ inv: { stick: 1, coal: 1 } }); t.order('make me 8 torches'); await t.cmd('craft', { item: 'torch', count: 8 }); t.has(t.said.join('|'), 'I need 1 ')
   },
   'hungry: picks up food, asks when there is none': async t => {
     t.world({ set: { food: 3 } }); await sleep(400); t.is(t.said, [MSG.askFood]); t.world({ item: ['bread', 1] }); await sleep(900); t.has(await t.cmd('events', { n: 5 }), 'ate bread')

@@ -152,6 +152,10 @@ const CASES = {
     await t.cmd('remember', { name: 'keep', player: 'P' }); t.order('drop the notes'); let r = t.cmd('forgetworld'); await sleep(100); t.chat('P', 'no'); t.has(await r, 'did not confirm'); t.has(await t.cmd('places'), 'keep')
     t.order('drop the notes'); r = t.cmd('forgetworld'); await sleep(100); t.chat('P', 'yes'); t.has(await r, 'deleted saved data'); t.is(await t.cmd('places'), 'no places')
   },
+  'a block in an unloaded chunk on the path does not crash the bot': async t => {
+    t.world({ set: { unloadedDig: true } }); t.order('come here'); await t.cmd('come', { player: 'P' }).catch(() => {}); await sleep(100)
+    t.has(await t.cmd('order'), 'come here') // still answering
+  },
   'crafting names what is missing': async t => {
     t.world({ inv: { stick: 1 } }); t.order('make a torch'); await t.cmd('craft', { item: 'torch', count: 1 }); t.has(t.said.join('|'), 'I need 1 '); t.has(t.said.join('|'), 'coal')
     t.world({ inv: { stick: 1, coal: 1 } }); t.has(await t.cmd('craft', { item: 'torch', count: 1, last: true }), 'have 4')

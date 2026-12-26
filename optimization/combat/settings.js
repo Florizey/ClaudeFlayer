@@ -25,6 +25,7 @@ module.exports = {
     sweepGuard: 3, // a player this close to the target: no sword (its sweep would hit them too), an axe or the hand
     swingMs: 600, // time between swings
     chaseDistance: 2,
+    chaseGiveUpSec: 15, // a mob it gets no closer to (fenced in, across water) for this long is left for another one
     fight: { maxDistance: 16, timeoutMs: 30000 }, // fighting back for itself
     guard: { maxDistance: 40, timeoutMs: 60000 }, // defending a player: no retreat; keep above helpRange
     attackSearchRange: 32, // `attack target=` looks this far

@@ -2,7 +2,7 @@
 // Attacking mobs. Fighting back and defending players is automatic (lib/reflexes.js).
 // Help and tuning: settings.js. Apply edits with `ctl.js reload`.
 module.exports = function (ctx, actions, tasks) {
-  const { goals, sleep, check } = ctx
+  const { goals, sleep, check, log } = ctx
   const { B, S, explore } = actions
 
   async function killOne (args, token) {
@@ -11,17 +11,29 @@ module.exports = function (ctx, actions, tasks) {
     const c = S('combat')
     if (bot.players[target] || c.neverAttack.test(target)) throw ctx.fail('refused: players are never attacked', { reply: { msg: 'harm' } })
     if (!bot.registry.entitiesByName[target]) throw new Error(`unknown mob ${target}`)
-    const find = () => bot.nearestEntity(e => e !== bot.entity && e.type !== 'player' && e.name === target && ctx.dist(e) < c.attackSearchRange)
+    const skip = args.unreachable = args.unreachable || new Set() // ids of mobs it could not get to
+    const find = () => bot.nearestEntity(e => e !== bot.entity && e.type !== 'player' && e.name === target && !skip.has(e.id) && ctx.dist(e) < c.attackSearchRange)
     let e = find()
     while (!e && await explore(args, target, token)) e = find()
+    if (!e && skip.size) throw ctx.fail(`could not get to any ${target} (${skip.size} tried)`, { reply: { msg: 'cant' } })
     if (!e) throw ctx.fail(`no ${target} within ${c.attackSearchRange} blocks, searched further ${args.exploreStep} times`, { reply: { msg: 'notFound', item: target } })
     await ctx.equipWeapon()
     bot.pathfinder.setGoal(new goals.GoalFollow(e, c.chaseDistance), true)
+    // gave up on when it gets no closer and lands no hit for a while: then the next one (it used to follow it until the order timed out)
+    let best = Infinity; let progressAt = Date.now()
     while (true) {
       check(token)
-      e = bot.entities[e.id]
+      const id = e.id
+      e = bot.entities[id]
       if (!e || !e.isValid) return
-      if (ctx.dist(e) < c.hitRange) await ctx.hit(e) // no sword sweep next to a player
+      const d = ctx.dist(e)
+      if (d < best - 1) { best = d; progressAt = Date.now() }
+      if (d < c.hitRange) { await ctx.hit(e); progressAt = Date.now() } // no sword sweep next to a player
+      if (Date.now() - progressAt > c.chaseGiveUpSec * 1000) {
+        skip.add(id); bot.pathfinder.setGoal(null)
+        log('combat', `could not get to the ${target} at ${e.position.floored()} in ${c.chaseGiveUpSec}s, trying another`)
+        return killOne(args, token)
+      }
       await sleep(c.swingMs)
     }
   }

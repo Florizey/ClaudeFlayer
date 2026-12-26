@@ -15,9 +15,10 @@ module.exports = {
   triggers: /\b(give|drop|collect|pick up|chest|barrel|store|deposit|withdraw|take|craft|make|inventory)\b/i,
   settings: {
     // give: how long the player has to pick the items up after each drop. Too late → the bot takes them back and drops
-    // them again; after the last one it says `notReceived` with the coordinates. One number per drop.
-    handover: { waitsMs: [3000, 5000, 5000, 5000], retryRange: 1, trackRadius: 6 },
+    // them again (throwDistance: an item thrown at the face lands that many blocks away); after the last one it says `notReceived` with the coordinates. One number per drop.
+    handover: { waitsMs: [3000, 5000, 5000, 5000], throwDistance: 3, trackRadius: 6, aimMs: 200 },
     collectRadius: 8,
+    dropGiveUpSec: 5, // any drop, also after mining: skip it after this long without getting closer to it
     collectMax: 30, // drops picked up per collect
     containers: /^(chest|trapped_chest|barrel)$/,
     containerSearch: 3, // a chest within this distance of the given spot counts

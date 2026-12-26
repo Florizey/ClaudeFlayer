@@ -20,7 +20,13 @@ module.exports = {
     candidates: 80, // how many found blocks to consider per step
     candidatesMax: 600, // when all of those are protected: look at this many before giving up
     maxUnreachable: 15, // give up after this many blocks it could not get to
+    // Drops are collected after all blocks are dug, not after each one.
     pickupRadius: 5, // collect drops within this distance of the dug block
+    dropSettleMs: 400, // a drop needs this long to appear and land
+    pickupWaitMs: 700, // wait this long for a fresh drop to be picked up (the game allows it after 500)
+    oldPickupWaitMs: 300, // the same for drops that have been lying there
+    dropViewRadius: 24, // further away than this the bot cannot be sure a drop is gone: it goes there to look
+    dropMaxAgeSec: 180, // long jobs: collect in between once a drop is this old (the game removes it after 300)
     nextNearLast: false, // true: take the block closest to the last one dug (finish one tree/vein first)
 
     oldMaterials: { wood: 'axe', dirt: 'shovel', rock: 'pickaxe' }, // Minecraft 1.16

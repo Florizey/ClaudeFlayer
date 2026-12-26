@@ -4,7 +4,7 @@
 const { digGoal } = require('../../lib/reach')
 module.exports = function (ctx, actions, tasks) {
   const { goals, sleep, memory, check, log } = ctx
-  const { B, v, key, S, smartGoto, explore } = actions
+  const { B, v, key, S, smartGoto, explore, reachPlayer, walkOrGiveUp, fetchDrop } = actions
 
   // ---------------------------------------------------------------- digging (protected)
   // `wood` and `log` mean any kind: see settings.js groups
@@ -41,20 +41,47 @@ module.exports = function (ctx, actions, tasks) {
     check(token)
     await bot.dig(block, true)
   }
-  const leftLying = new WeakSet() // drops it could not get: not tried again after every block
-  async function pickUpDrops (around, token, radius = 5) {
-    const bot = B()
-    await sleep(400)
-    const drops = Object.values(bot.entities).filter(e => e.name === 'item' && !leftLying.has(e) && e.position.distanceTo(around) < radius)
-    for (const d of drops) {
-      for (const near of [1, 0]) { // close by is mostly enough; if it still lies there, step onto it
-        check(token)
-        if (!d.isValid) break
-        await bot.pathfinder.goto(new goals.GoalNear(d.position.x, d.position.y, d.position.z, near)).catch(() => {})
-        for (let i = 0; i < 7 && d.isValid; i++) await sleep(100) // a fresh drop can be picked up after half a second
-      }
-      if (d.isValid) leftLying.add(d)
+  const leftLying = new WeakSet() // drops it could not get: not tried again
+  const itemsNow = () => Object.values(B().entities).filter(e => e.name === 'item' && e.position && !leftLying.has(e))
+  const grab = async (d, token, firstWaitMs) => { if (!await fetchDrop(d, token, firstWaitMs, S('mining').pickupWaitMs)) leftLying.add(d) }
+  // right away, around one block
+  async function pickUpDrops (around, token, radius = S('mining').pickupRadius) {
+    await sleep(S('mining').dropSettleMs)
+    for (const d of itemsNow().filter(e => e.position.distanceTo(around) < radius)) await grab(d, token, S('mining').pickupWaitMs) // a fresh drop can be picked up after half a second
+  }
+  // `mine` digs first and collects at the end. spots: key → { pos, at } of the dug blocks whose drops may still lie around;
+  // kept in the args of the command, so a reflex in between does not lose them.
+  const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+  const belongs = (e, pos, radius) => flat(e.position, pos) < radius && e.position.y < pos.y + 2 // may have fallen far down (trees)
+  // forget the spots with nothing left: picked up while walking by
+  function forgetCollected (spots, radius) {
+    const s = S('mining'); const items = itemsNow(); const me = B().entity.position
+    for (const [k, { pos, at }] of spots) {
+      if (Date.now() - at < s.dropSettleMs || flat(me, pos) > s.dropViewRadius) continue // not there yet, or too far away to know
+      if (!items.some(e => belongs(e, pos, radius))) spots.delete(k)
     }
+  }
+  async function collectDrops (spots, token, radius) {
+    if (!spots.size) return
+    const s = S('mining')
+    const visited = new Set()
+    await sleep(s.dropSettleMs) // the last one has to land
+    while (true) {
+      check(token)
+      forgetCollected(spots, radius)
+      if (!spots.size) break
+      const me = B().entity.position
+      const nearest = (list, posOf) => list.sort((a, b) => posOf(a).distanceTo(me) - posOf(b).distanceTo(me))[0]
+      const all = [...spots.values()]
+      const d = nearest(itemsNow().filter(e => all.some(({ pos }) => belongs(e, pos, radius))), e => e.position)
+      if (d) { await grab(d, token, s.oldPickupWaitMs); continue }
+      const [k, { pos }] = nearest([...spots], ([, spot]) => spot.pos) // out of view: go and look
+      if (visited.has(k)) { spots.delete(k); continue }
+      visited.add(k)
+      await walkOrGiveUp(new goals.GoalNearXZ(pos.x, pos.z, 4), () => pos, token)
+      await sleep(s.dropSettleMs) // the server sends what lies there
+    }
+    await sleep(150) // the inventory follows a moment later
   }
   // movement profile for one task; ignored (and not reset) once the task is no longer the current one
   function withMoves (opts, token, fn) { ctx.setMoves(opts, token); return fn().finally(() => ctx.setMoves({}, token)) }
@@ -121,63 +148,75 @@ module.exports = function (ctx, actions, tasks) {
           if (args.done === undefined) args.done = 0
           const total = args.count || 1
           if (!args.skip) args.skip = new Set()
-          if (args.done < total) needTool(args.block, total - args.done)
-          // Dug enough, but drops got lost: dig that many more. Not when nothing arrives at all (creative mode, a block without
-          // a drop), and not in a player build: that yes was for the amount asked.
-          const digMore = async () => {
-            if (answers.get(args) || !(got() > (args.gotBefore || 0)) || got() >= total) return false
-            if (args.last) await pickUpDrops(args.last, token, 16)
-            const missing = total - got()
-            if (missing <= 0) return false
-            log('mine', `${missing} ${args.item} got lost, digging more`)
-            args.gotBefore = got(); args.done = total - Math.min(missing, total)
-            return args.done < total
-          }
-          while (args.done < total || await digMore()) {
-            check(token)
-            const look = count => bot.findBlocks({ matching: id, maxDistance: radius, count }).filter(p => !args.skip.has(key(p)))
-            const free = list => list.map(p => bot.blockAt(p)).find(bl => bl && !ctx.isProtected(bl.position))
-            let found = look(s.candidates + args.skip.size)
-            if (found.length) memory.addResource(args.block, found.slice(0, 10))
-            // finish the tree / vein it is on before walking to the next one
-            if (s.nextNearLast && args.last) found = found.slice().sort((a, b) => a.distanceTo(args.last) - b.distanceTo(args.last))
-            let b = free(found)
-            if (!b && found.length >= s.candidates) b = free(look(s.candidatesMax))
-            if (!b && found.length) {
-              args.protectedAt = args.protectedAt || found[0]
-              if (answers.get(args)) b = bot.blockAt(found[0])
+          if (!args.spots) args.spots = new Map()
+          const collect = () => collectDrops(args.spots, token, s.pickupRadius)
+          try {
+            if (args.done < total) needTool(args.block, total - args.done)
+            // Dug enough, but drops got lost: dig that many more. Not when nothing arrives at all (creative mode, a block without
+            // a drop), and not in a player build: that yes was for the amount asked.
+            const digMore = async () => {
+              await collect()
+              if (answers.get(args) || !(got() > (args.gotBefore || 0)) || got() >= total) return false
+              if (args.last) await pickUpDrops(args.last, token, 16)
+              const missing = total - got()
+              if (missing <= 0) return false
+              log('mine', `${missing} ${args.item} got lost, digging more`)
+              args.gotBefore = got(); args.done = total - Math.min(missing, total)
+              return args.done < total
             }
-            // cutting may have opened the way to blocks it could not reach before
-            if (!b && args.skip.size && args.done > (args.retriedAt || 0)) { args.retriedAt = args.done; args.skip.clear(); continue }
-            if (!b && await explore(args, args.block, token)) continue
-            // rule 2: only protected ones exist → the player decides, once per command
-            if (!b && args.protectedAt && ctx.hasOrder() && !answers.has(args)) {
-              answers.set(args, await ctx.ask('protected', token))
-              if (answers.get(args)) {
-                if (!found.length) await smartGoto(new goals.GoalNear(args.protectedAt.x, args.protectedAt.y, args.protectedAt.z, 6), token)
+            while (args.done < total || await digMore()) {
+              check(token)
+              const look = count => bot.findBlocks({ matching: id, maxDistance: radius, count }).filter(p => !args.skip.has(key(p)))
+              const free = list => list.map(p => bot.blockAt(p)).find(bl => bl && !ctx.isProtected(bl.position))
+              let found = look(s.candidates + args.skip.size)
+              if (found.length) memory.addResource(args.block, found.slice(0, 10))
+              // finish the tree / vein it is on before walking to the next one
+              if (s.nextNearLast && args.last) found = found.slice().sort((a, b) => a.distanceTo(args.last) - b.distanceTo(args.last))
+              let b = free(found)
+              if (!b && found.length >= s.candidates) b = free(look(s.candidatesMax))
+              if (!b && found.length) {
+                args.protectedAt = args.protectedAt || found[0]
+                if (answers.get(args)) b = bot.blockAt(found[0])
+              }
+              if (!b) await collect() // before it walks away or gives up
+              // cutting may have opened the way to blocks it could not reach before
+              if (!b && args.skip.size && args.done > (args.retriedAt || 0)) { args.retriedAt = args.done; args.skip.clear(); continue }
+              if (!b && await explore(args, args.block, token)) continue
+              // rule 2: only protected ones exist → the player decides, once per command
+              if (!b && args.protectedAt && ctx.hasOrder() && !answers.has(args)) {
+                answers.set(args, await ctx.ask('protected', token))
+                if (answers.get(args)) {
+                  if (!found.length) await smartGoto(new goals.GoalNear(args.protectedAt.x, args.protectedAt.y, args.protectedAt.z, 6), token)
+                  continue
+                }
+              }
+              if (!b && !args.done && args.protectedAt) {
+                const text = `the only ${args.block} is protected (${key(args.protectedAt)}: ${ctx.isProtected(args.protectedAt) || 'near a build'})`
+                throw ctx.hasOrder() ? ctx.fail(`${text}; the player did not allow it`, { ends: true }) : new Error(text)
+              }
+              if (!b && !args.done) throw ctx.fail(`no unprotected ${args.block} within ${radius}, also further away`, { reply: { msg: 'notFound', item: args.block } })
+              if (!b) return report(`mined ${args.done}/${total} ${args.block}; no more unprotected ${args.block} within ${radius}`)
+              needTool(b.name, 1)
+              if (args.before === undefined) { args.item = args.item || dropOf(b.name); args.before = ctx.countItem(args.item) }
+              try { await digAt(b, token, answers.get(args) === true) } catch (e) {
+                if (token.cancelled) throw e
+                args.skip.add(key(b.position))
+                if (args.skip.size > s.maxUnreachable) throw new Error(`${s.maxUnreachable} ${args.block} unreachable; mined ${args.done}/${total}`)
                 continue
               }
+              args.done++
+              if (S('mining').groups[args.block]) { args.block = b.name; id = blockIds(b.name) } // stay with the first kind it got
+              args.last = b.position
+              args.spots.set(key(b.position), { pos: b.position, at: Date.now() })
+              forgetCollected(args.spots, s.pickupRadius)
+              const [oldest] = args.spots.values() // drops vanish after 5 minutes
+              if (oldest && Date.now() - oldest.at > s.dropMaxAgeSec * 1000) await collect()
             }
-            if (!b && !args.done && args.protectedAt) {
-              const text = `the only ${args.block} is protected (${key(args.protectedAt)}: ${ctx.isProtected(args.protectedAt) || 'near a build'})`
-              throw ctx.hasOrder() ? ctx.fail(`${text}; the player did not allow it`, { ends: true }) : new Error(text)
-            }
-            if (!b && !args.done) throw ctx.fail(`no unprotected ${args.block} within ${radius}, also further away`, { reply: { msg: 'notFound', item: args.block } })
-            if (!b) return report(`mined ${args.done}/${total} ${args.block}; no more unprotected ${args.block} within ${radius}`)
-            needTool(b.name, 1)
-            if (args.before === undefined) { args.item = args.item || dropOf(b.name); args.before = ctx.countItem(args.item) }
-            try { await digAt(b, token, answers.get(args) === true) } catch (e) {
-              if (token.cancelled) throw e
-              args.skip.add(key(b.position))
-              if (args.skip.size > s.maxUnreachable) throw new Error(`${s.maxUnreachable} ${args.block} unreachable; mined ${args.done}/${total}`)
-              continue
-            }
-            args.done++
-            if (S('mining').groups[args.block]) { args.block = b.name; id = blockIds(b.name) } // stay with the first kind it got
-            args.last = b.position
-            await pickUpDrops(b.position, token, s.pickupRadius)
+            return report(`mined ${args.done}/${total} ${args.block}`)
+          } catch (e) { // tool broken, nothing reachable: still take what it dug
+            if (!token.cancelled) await collect()
+            throw e
           }
-          return report(`mined ${args.done}/${total} ${args.block}`)
         })
       },
       // "bring me N <block>": mine what is missing, then hand everything over. One task, so it survives
@@ -199,6 +238,18 @@ module.exports = function (ctx, actions, tasks) {
         check(token)
         const item = args.item || dropOf(args.mineArgs.block)
         if (!args.giveArgs) { // kept in args: a give paused by a reflex goes on where it was
+          // Climbing out of the hole may cost some of the dirt or stone it just dug: get out first, then replace that
+          // (2 more, for climbing out again). Not from a player build: that yes was for the amount asked.
+          const dug = ctx.countItem(item)
+          if (dug && args.mineArgs.done && !args.topped) {
+            await reachPlayer(player, S('movement').giveRange, token, args.reach = args.reach || {}, true)
+            const now = ctx.countItem(item)
+            if (now < dug && now < count && !args.mineArgs.protectedAt) {
+              args.topped = true
+              log('mine', `${dug - now} ${item} used for climbing, replacing it`)
+              try { await tasks.mine({ block: args.mineArgs.block, item, max: args.max, count: count - now + 2 }, token) } catch (e) { check(token) }
+            }
+          }
           const have = Math.min(count, ctx.countItem(item))
           if (!have) throw refused || ctx.fail(`no ${item} to bring${note}`, { reply: { msg: 'notFound', item: block } })
           args.giveArgs = { player, item, count: have }

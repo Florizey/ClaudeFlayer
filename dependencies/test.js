@@ -231,6 +231,9 @@ const CASES = {
     t.world({ set: { oxygen: 20 } }); await sleep(400); t.has(await t.cmd('events', { n: 40 }), 'breathing again, swimming on')
     t.world({ set: { pos: [23, 64, 20], inWater: false, onGround: true } }); t.has(await r, 'gave 4 dirt')
   },
+  'a block in an unloaded chunk (no position) costs nothing and crashes nothing': async t => {
+    t.order('come here'); await t.cmd('come', { player: 'P' }); t.is((await t.info(null, 'unloaded')).cost, 0)
+  },
   'in water while following a player: no reflex': async t => {
     t.order('follow me'); await t.cmd('follow', { player: 'P' }); t.world({ set: { inWater: true, onGround: false } }); await sleep(400)
     t.is((await t.cmd('events', { n: 40 })).includes('[danger]'), false)

@@ -112,9 +112,10 @@ function makeMoves ({ dig = false, scaffold = false, swim = false } = {}) {
   m.liquidCost = swim || (order && order.swim) ? s.waterCostSwim : s.waterCost
   m.maxDropDown = s.maxDropDown
   m.infiniteLiquidDropdownDistance = false
-  m.exclusionAreasStep = [b => memory.dangerCost(b.position) + edgeCost(b.position, s)] // where it fell in before, lava and hole edges
-  m.exclusionAreasBreak = [b => protection.protectedCached(b.position) ? 1000 : 0]
-  m.exclusionAreasPlace = [b => protection.placeBlockedCached(b.position) ? 1000 : 0]
+  // b.position is missing for a block in a chunk that is not loaded (the pathfinder's stand-in): no extra cost then
+  m.exclusionAreasStep = [b => b && b.position ? memory.dangerCost(b.position) + edgeCost(b.position, s) : 0] // where it fell in before, lava and hole edges
+  m.exclusionAreasBreak = [b => b && b.position && protection.protectedCached(b.position) ? 1000 : 0]
+  m.exclusionAreasPlace = [b => b && b.position && protection.placeBlockedCached(b.position) ? 1000 : 0]
   return m
 }
 // extra path cost of standing at p (feet): next to lava, or at the edge of a deep hole

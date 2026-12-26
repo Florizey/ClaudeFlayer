@@ -74,7 +74,8 @@ function createBot () {
     if (m.ask) {
       const mv = world.moves
       const moves = mv && { liquidCost: mv.liquidCost, maxDropDown: mv.maxDropDown, infiniteLiquidDropdownDistance: mv.infiniteLiquidDropdownDistance }
-      const cost = m.ask.cost && mv ? mv.exclusionAreasStep.reduce((s, f) => s + f({ position: new Vec3(...m.ask.cost) }), 0) : undefined
+      const at = m.ask.cost === 'unloaded' ? {} : m.ask.cost && { position: new Vec3(...m.ask.cost) } // unloaded: the pathfinder's stand-in block, no position
+      const cost = at && mv ? [...mv.exclusionAreasStep, ...(mv.exclusionAreasBreak || []), ...(mv.exclusionAreasPlace || [])].reduce((s, f) => s + f(at), 0) : undefined
       process.send({ inv, block: m.ask.block && name(new Vec3(...m.ask.block)), moves, cost })
     }
   })

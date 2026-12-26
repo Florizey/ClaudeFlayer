@@ -3,7 +3,7 @@
 // Help and tuning: settings.js. Apply edits with `ctl.js reload`.
 module.exports = function (ctx, actions) {
   const { goals, sleep, check } = ctx
-  const { B, v, S, smartGoto, resolveTarget, reachPlayer } = actions
+  const { B, v, S, smartGoto, resolveTarget, reachPlayer, isBase, baseOf, goToBase } = actions
 
   // a walk that fails is tried once more before it is reported
   const twice = async (walk, token) => { try { return await walk() } catch (e) { check(token); if (e.final) throw e; await sleep(500); return walk() } }
@@ -12,6 +12,7 @@ module.exports = function (ctx, actions) {
     // may take time; cancelled by stop, paused by reflexes
     tasks: {
       async goto (args, token) {
+        if (isBase(args.place)) { const base = await baseOf(args.player || ctx.orderPlayer(), token); await goToBase(base, token); return `at the base of ${args.player || ctx.orderPlayer()}: ${ctx.pos()}` }
         if (args.player) { await twice(() => reachPlayer(args.player, args.range ?? S('movement').comeRange, token, args.reach = args.reach || {}), token); return `at ${args.player}: ${ctx.pos()}` }
         const { pos, what } = resolveTarget(args)
         const range = args.range ?? S('movement').gotoRange

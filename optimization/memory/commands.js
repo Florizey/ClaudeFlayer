@@ -8,7 +8,8 @@ module.exports = function (ctx, actions) {
   return {
     // answer immediately
     instant: {
-      places: () => Object.entries(memory.places).map(([n, p]) => `${n}: ${p.x},${p.y},${p.z}${p.owner ? ' (' + p.owner + ')' : ''}${p.note ? ' - ' + p.note : ''}`).join('\n') || 'no places',
+      places: () => [...Object.entries(memory.places).map(([n, p]) => `${n}: ${p.x},${p.y},${p.z}${p.owner ? ' (' + p.owner + ')' : ''}${p.note ? ' - ' + p.note : ''}`),
+        ...Object.entries(memory.bases || {}).map(([pl, b]) => `base of ${pl}: ${b.pos.map(c => c ?? '?').join(',')}${Object.keys(b.objects || {}).length ? ' - ' + Object.entries(b.objects).map(([k, l]) => `${l.length} ${k}`).join(', ') : ''}`)].join('\n') || 'no places',
       // remember name=.. [x y z | player=..] [owner note]; with x2 y2 z2 it also becomes a protected zone
       remember: ({ name, x, y, z, player, owner, note, x2, y2, z2 }) => {
         if (!name) throw new Error('name required')

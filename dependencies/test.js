@@ -173,6 +173,29 @@ const CASES = {
     t.world({ reset: true, inv: { stone_sword: 1 }, mobs: [['zombie', 20]] }); t.order('kill the zombie') // nobody near it: the sword
     await t.cmd('attack', { target: 'zombie', last: true }); t.is((await t.info()).hits, ['stone_sword'])
   },
+  'no chest named: the nearest one with room; a full one is left for the next': async t => {
+    t.world({ reset: true, inv: { dirt: 5, stone_pickaxe: 1 }, blocks: [[2, 64, 0, 'chest'], [4, 64, 0, 'chest']], set: { fullChests: [[2, 64, 0]] } }); t.order('put the dirt in a chest')
+    t.has(await t.cmd('deposit', { item: 'dirt', last: true }), 'deposited 5 dirt'); t.is((await t.info()).chests, { '4,64,0': { dirt: 5 } })
+    t.world({ reset: true, inv: { dirt: 5 }, blocks: [[2, 64, 0, 'chest']], set: { fullChests: [[2, 64, 0]] } }); t.order('put the dirt in a chest')
+    t.has(await t.cmd('deposit', { item: 'dirt', last: true }), 'chests are full')
+  },
+  'my base: asks where it is once, saves it and uses it after': async t => {
+    t.world({ reset: true, inv: { dirt: 5 }, blocks: [[12, 64, 0, 'chest'], [11, 64, 3, 'oak_door']] }); t.order('put the items to a chest in my base'); t.said.length = 0
+    const r = t.cmd('deposit', { item: 'dirt', place: 'base', last: true })
+    for (let i = 0; i < 20 && !t.said.includes(MSG.whereBase); i++) await sleep(100)
+    t.has(t.said.join('|'), MSG.whereBase); t.chat('P', '10 64 0')
+    t.has(await r, 'deposited 5 dirt'); t.is((await t.info()).chests, { '12,64,0': { dirt: 5 } })
+    t.has(await t.cmd('places'), 'base of P: 10,64,0 - 1 chest, 1 door')
+    t.world({ inv: { dirt: 2 } }); t.order('put the dirt in a chest in my base'); t.said.length = 0
+    t.has(await t.cmd('deposit', { item: 'dirt', place: 'my base', last: true }), 'deposited 2 dirt'); t.is(t.said.includes(MSG.whereBase), false)
+  },
+  'my base: no answer ends the order; a saved house of the player is used without asking': async t => {
+    t.world({ reset: true, inv: { dirt: 5 } }); t.order('go to my base'); t.said.length = 0
+    await t.cmd('goto', { place: 'base', last: true }).catch(() => {}); await sleep(200)
+    t.has(t.said.join('|'), MSG.noAnswer); t.is(await t.cmd('order'), 'none')
+    await t.cmd('remember', { name: 'P house', x: 30, y: 64, z: 0, owner: 'P' }); t.order('go to my base'); t.said.length = 0
+    t.has(await t.cmd('goto', { place: 'base', player: 'P', last: true }), 'at the base of P'); t.is(t.said.includes(MSG.whereBase), false)
+  },
   'crafting names what is missing': async t => {
     t.world({ inv: { stick: 1 } }); t.order('make a torch'); await t.cmd('craft', { item: 'torch', count: 1 }); t.has(t.said.join('|'), 'I need 1 '); t.has(t.said.join('|'), 'coal')
     t.world({ inv: { stick: 1, coal: 1 } }); t.has(await t.cmd('craft', { item: 'torch', count: 1, last: true }), 'have 4')
@@ -398,7 +421,7 @@ async function runCase (name, fn, port) {
   const edit = (f, pairs) => { const p = path.join(dir, f); let s = fs.readFileSync(p, 'utf8'); for (const [a, b] of pairs) { if (!s.includes(a)) throw new Error(`test.js: "${a}" not in ${f}`); s = s.replace(a, b) } fs.writeFileSync(p, s) }
   edit('metadata/metadata.json', [['"port": 3000', `"port": ${port}`], ['"minIntervalMs": 1100', '"minIntervalMs": 10'], ['"confirmWindowSec": 20', '"confirmWindowSec": 1.5']]) // only the waiting is shorter
   edit('optimization/items/settings.js', [['[3000, 5000, 5000, 5000]', '[400, 400, 400, 400]'], ['dropGiveUpSec: 5', 'dropGiveUpSec: 1']])
-  edit('optimization/movement/settings.js', [['lookMs: 700', 'lookMs: 5'], ['stallSec: 6', 'stallSec: 0.6']])
+  edit('optimization/movement/settings.js', [['lookMs: 700', 'lookMs: 5'], ['stallSec: 6', 'stallSec: 0.6'], ['answerSec: 60', 'answerSec: 1.5']])
   edit('static-configs/bot.js', [['Date.now() - lastSaid.t < 5000', 'Date.now() - lastSaid.t < 5']])
   const bot = fork(path.join(dir, 'static-configs', 'bot.js'), ['localhost', '1', 'Bot'], { execArgv: ['-r', path.join(dir, 'dependencies', 'test-world.js')], silent: true, env: { ...process.env, TEST_MC: fn.mc || '1.21.11' } })
   let output = ''; bot.stdout.on('data', d => { output += d }); bot.stderr.on('data', d => { output += d })

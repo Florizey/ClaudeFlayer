@@ -15,7 +15,7 @@ function createBot () {
   const { Recipe } = real('prismarine-recipe')(registry)
   const bot = new EventEmitter()
   const blocks = new Map()
-  let ids = 100; let inv = {}; let takes = true; let failWalks = 0; let digMs = 1; let loseDrops = 0; let realDrops = false; let hangAt = null; let hangs = Infinity; let unhang = null; let climbCost = 0; let looked = null; let throws = []; let trace = []; let goal = null; let unloadedDig = false; const plugins = []
+  let ids = 100; let inv = {}; let takes = true; let failWalks = 0; let digMs = 1; let loseDrops = 0; let realDrops = false; let hangAt = null; let hangs = Infinity; let unhang = null; let climbCost = 0; let looked = null; let throws = []; let trace = []; let goal = null; let unloadedDig = false; const plugins = []; let chests = {}; let fullChests = new Set() // chests: 'x,y,z' -> { item: count }
   const K = p => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`
   const drops = require('../optimization/mining/settings').settings.drops
   const add = (n, c) => { inv[n] = (inv[n] || 0) + c; if (inv[n] <= 0) delete inv[n] }
@@ -56,13 +56,15 @@ function createBot () {
     if (takes) setTimeout(() => { if (e.isValid) { bot.emit('playerCollect', P, e); remove(e); process.send({ got: e.getDroppedItem().name, n: e.n }) } }, 150)
   }
   bot.tossStack = i => bot.toss(i.type, null, i.count)
+  // chests: what is put in stays there; a full one refuses like the library ("destination full")
+  bot.openContainer = async b => { const k = [b.position.x, b.position.y, b.position.z].join(','); return { deposit: async (type, meta, n) => { if (fullChests.has(k)) throw new Error('destination full'); const it = registry.items[type].name; add(it, -n); (chests[k] = chests[k] || {})[it] = (chests[k][it] || 0) + n }, withdraw: async (type, meta, n) => { const it = registry.items[type].name; chests[k][it] -= n; add(it, n) }, containerItems: () => Object.entries(chests[k] || {}).map(([name, count]) => ({ name, count, type: registry.itemsByName[name].id })), close () {} } }
   const pathfinderApi = {
     setMovements () {}, bestHarvestTool: b => { if (!b) throw new TypeError("Cannot read properties of null (reading 'digTime')"); return null }, isMoving: () => false, // like the library: no block → throws
     setGoal: g => { goal = g; if (unhang) { unhang(); unhang = null } if (g) setTimeout(() => { if (goal === g) moveTo(g) }, 20) },
     goto: async g => { await new Promise(resolve => setTimeout(resolve, 2)); if (unloadedDig) { unloadedDig = false; setTimeout(() => bot.pathfinder.bestHarvestTool(bot.blockAt(new Vec3(0, -999, 0), false) && null), 1) } if (failWalks > 0) { failWalks--; throw new Error('No path to the goal!') } if (hangAt !== null && g.x === hangAt && hangs-- > 0) { await new Promise(resolve => { unhang = resolve }); throw new Error('goal changed') } moveTo(g) } // hangAt: a walk to this x never ends
   }
   process.on('message', m => {
-    if (m.reset) { world.hits = []; world.held = null; bot.heldItem = null; blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 1; loseDrops = 0; realDrops = false; hangAt = null; hangs = Infinity; climbCost = 0; trace = []; throws = []; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
+    if (m.reset) { chests = {}; fullChests = new Set(); world.hits = []; world.held = null; bot.heldItem = null; blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 1; loseDrops = 0; realDrops = false; hangAt = null; hangs = Infinity; climbCost = 0; trace = []; throws = []; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
     if (m.chat) bot.emit('chat', m.chat[0], m.chat[1])
     if (m.inv) inv = { ...m.inv }
     if (m.blocks) for (const [x, y, z, n] of m.blocks) blocks.set(`${x},${y},${z}`, n)
@@ -70,9 +72,9 @@ function createBot () {
     if (m.change) for (const [x, y, z, n] of m.change) { const p = new Vec3(x, y, z); const old = bot.blockAt(p); blocks.set(K(p), n); bot.emit('blockUpdate', old, bot.blockAt(p)) }
     if (m.mobs) for (const [n, x, drop] of m.mobs) { const known = registry.entitiesByName[n]; const e = { id: ++ids, type: known.type, kind: known.category, name: n, position: new Vec3(x, 64, 0), height: 1, isValid: true, hp: 1, drop }; bot.entities[e.id] = e }
     if (m.item) spawnItem(m.item[0], m.item[1], bot.entity.position.offset(4, 0, 0))
-    if (m.set) { if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('hangAt' in m.set) hangAt = m.set.hangAt; if ('climbCost' in m.set) climbCost = m.set.climbCost; if ('hangs' in m.set) hangs = m.set.hangs; if ('realDrops' in m.set) realDrops = m.set.realDrops; if ('digMs' in m.set) digMs = m.set.digMs; if ('unloadedDig' in m.set) unloadedDig = m.set.unloadedDig }
+    if (m.set) { if (m.set.fullChests) fullChests = new Set(m.set.fullChests.map(p => p.join(','))); if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('hangAt' in m.set) hangAt = m.set.hangAt; if ('climbCost' in m.set) climbCost = m.set.climbCost; if ('hangs' in m.set) hangs = m.set.hangs; if ('realDrops' in m.set) realDrops = m.set.realDrops; if ('digMs' in m.set) digMs = m.set.digMs; if ('unloadedDig' in m.set) unloadedDig = m.set.unloadedDig }
     if (m.hurt) bot.emit('entityHurt', bot.entity)
-    if (m.ask) process.send({ hits: world.hits || [], inv, trace, throws, block: m.ask.block && name(new Vec3(...m.ask.block)) })
+    if (m.ask) process.send({ hits: world.hits || [], chests, inv, trace, throws, block: m.ask.block && name(new Vec3(...m.ask.block)) })
   })
   // like mineflayer: plugins are put in later (once the server lets it), in the order they were loaded
   setImmediate(() => { bot.pathfinder = pathfinderApi; for (const p of plugins) if (typeof p === 'function') p(bot) })

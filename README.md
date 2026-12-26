@@ -1,3 +1,3 @@
 ClaudeBot is a Minecraft helper bot that players control through game chat. A player types an order starting with @claude. Claude reads it through a small local API and makes the bot carry it out with Mineflayer: gathering, mining, building, bringing items, following, or fighting mobs.
 
-The bot is based on mineflayer(https://github.com/prismarinejs/mineflayer). Mineflayer is the tool that actually performs orders coming from claude's API. The flow looks like this Server -- Mineflayer -- Claude. 
+The bot is based on mineflayer(https://github.com/prismarinejs/mineflayer). Mineflayer is the tool that actually performs orders coming from claude's API. The flow looks like this: Server -- Mineflayer -- Claude. 

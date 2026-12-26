@@ -385,7 +385,7 @@ CASES['fewer than asked is not called done'] = async t => {
 // Real Minecraft handshakes with a small server of each version
 CASES['server version is recognised'] = async t => {
   const { createServer } = require('minecraft-protocol'); const { detect } = require('../lib/versions')
-  let next = 3300
+  let next = 3700 // clear of the training harness ports (3200-3499)
   const ask = async (version, claim) => {
     const port = ++next
     const s = createServer({ host: '127.0.0.1', port, version, 'online-mode': false, beforePing: r => { if (claim) r.version = claim; return r } }); await new Promise(resolve => s.once('listening', resolve))
@@ -393,7 +393,7 @@ CASES['server version is recognised'] = async t => {
   }
   t.is(await Promise.all(VERSIONS.map(v => ask(v))), VERSIONS)
   t.has(await ask('1.21.11', { name: '99.1', protocol: 5000 }), 'UNSUPPORTED The server runs Minecraft 99.1, which is newer'); t.has(await ask('1.12.2'), 'which is older')
-  t.has(await ask('1.21.11', { name: '26w10a', protocol: 0x40000123 }), 'test version'); t.has(await detect({ host: '127.0.0.1', port: 3299 }).catch(e => e.code || e.message), 'ECONNREFUSED')
+  t.has(await ask('1.21.11', { name: '26w10a', protocol: 0x40000123 }), 'test version'); t.has(await detect({ host: '127.0.0.1', port: 3699 }).catch(e => e.code || e.message), 'ECONNREFUSED')
   t.is(choose({ name: 'Paper 1.21.7', protocol: 772 }).version, '1.21.7'); t.is(choose({ name: 'My Server', protocol: 772 }).version, '1.21.8')
 }
 

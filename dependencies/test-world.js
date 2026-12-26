@@ -15,7 +15,7 @@ function createBot () {
   const { Recipe } = real('prismarine-recipe')(registry)
   const bot = new EventEmitter()
   const blocks = new Map()
-  let ids = 100; let inv = {}; let takes = true; let failWalks = 0; let digMs = 1; let loseDrops = 0; let goal = null; let unloadedDig = false; let stuckCraft = 0; let grid = []
+  let ids = 100; let inv = {}; let takes = true; let failWalks = 0; let digMs = 1; let loseDrops = 0; let goal = null; let unloadedDig = false; let stuckCraft = 0; let grid = []; const plugins = []
   const K = p => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`
   const drops = require('../optimization/mining/settings').settings.drops
   const add = (n, c) => { inv[n] = (inv[n] || 0) + c; if (inv[n] <= 0) delete inv[n] }
@@ -30,7 +30,7 @@ function createBot () {
     username: 'Bot', version: 'test', registry, health: 20, food: 20, oxygenLevel: 20, game: { dimension: 'overworld', serverViewDistance: 5 }, time: { timeOfDay: 0 },
     entity: { id: 1, position: new Vec3(0, 64, 0), yaw: 0, eyeHeight: 1.62 }, players: { Bot: {}, P: { username: 'P', entity: P }, Q: { username: 'Q', entity: Q } }, world: { raycast: () => null },
     inventory: { slots: [], items: () => Object.entries(inv).flatMap(([n, c]) => { const out = []; for (; c > 0; c -= 64) out.push({ name: n, type: registry.itemsByName[n].id, count: Math.min(64, c) }); return out }) },
-    loadPlugin () {}, quit () {}, clearControlStates () {}, stopDigging () {}, setControlState () {}, lookAt: async () => {}, look: async () => {}, unequip: async () => { world.held = null; bot.heldItem = null },
+    loadPlugin: p => plugins.push(p), quit () {}, clearControlStates () {}, stopDigging () {}, setControlState () {}, lookAt: async () => {}, look: async () => {}, unequip: async () => { world.held = null; bot.heldItem = null },
     chat: text => process.send({ said: text }),
     consume: async () => { const f = Object.keys(inv).find(n => registry.foodsByName[n]); add(f, -1); bot.food = 20 },
     blockAt: p => { const b = registry.blocksByName[name(p)]; return { ...b, type: b.id, position: new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)), getProperties: () => (/_log$/.test(b.name) ? { axis: 'y' } : {}) } },
@@ -56,7 +56,7 @@ function createBot () {
     if (takes) setTimeout(() => { if (e.isValid) { bot.emit('playerCollect', P, e); remove(e); process.send({ got: e.getDroppedItem().name, n: e.n }) } }, 150)
   }
   bot.tossStack = i => bot.toss(i.type, null, i.count)
-  bot.pathfinder = {
+  const pathfinderApi = {
     setMovements () {}, bestHarvestTool: b => { if (!b) throw new TypeError("Cannot read properties of null (reading 'digTime')"); return null }, isMoving: () => false, // like the library: no block → throws
     setGoal: g => { goal = g; if (g) setTimeout(() => { if (goal === g) moveTo(g) }, 20) },
     goto: async g => { await new Promise(resolve => setTimeout(resolve, 2)); if (unloadedDig) { unloadedDig = false; setTimeout(() => bot.pathfinder.bestHarvestTool(bot.blockAt(new Vec3(0, -999, 0), false) && null), 1) } if (failWalks > 0) { failWalks--; throw new Error('No path to the goal!') } moveTo(g) }
@@ -74,6 +74,8 @@ function createBot () {
     if (m.hurt) bot.emit('entityHurt', bot.entity)
     if (m.ask) process.send({ hits: world.hits || [], inv, block: m.ask.block && name(new Vec3(...m.ask.block)) })
   })
+  // like mineflayer: plugins are put in later (once the server lets it), in the order they were loaded
+  setImmediate(() => { bot.pathfinder = pathfinderApi; for (const p of plugins) if (typeof p === 'function') p(bot) })
   setTimeout(() => bot.emit('spawn'), 20)
   return bot
 }

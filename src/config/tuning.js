@@ -97,7 +97,7 @@ module.exports = {
   items: {
     // give: how long the player has to pick the items up after each drop. Too late → the bot takes them back and drops
     // them again (throwDistance: an item thrown at the face lands that many blocks away); after the last one it says `notReceived` with the coordinates. One number per drop.
-    handover: { waitsMs: [3000, 5000, 5000, 5000], throwDistance: 3, trackRadius: 6, aimMs: 200 },
+    handover: { waitsMs: [3000, 5000, 5000, 5000], throwDistance: 3, trackRadius: 6, aimMs: 200, floatMs: 14000 }, // floatMs: what fell into the water comes up half a block a second
     collectRadius: 16,
     dropGiveUpSec: 5, // any drop, also after mining: skip it after this long without getting closer to it
     collectMax: 200, // drops picked up per collect: all that lies around; only a stop for a farm that never ends

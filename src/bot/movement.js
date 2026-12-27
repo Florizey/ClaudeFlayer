@@ -772,11 +772,18 @@ function walking (ctx, stairs) {
     log('move', `in the water, swimming to dry land at ${key(land)}`)
     return swimTo(() => land.offset(0.5, 1.2, 0.5), () => !bot.entity.isInWater && bot.entity.onGround, token)
   }
+  // Slipped into the water while it works on land: out first. From in there no way is found and digging takes five times as long
+  async function dryFirst (token) {
+    const bot = B()
+    for (let t = 0; t < 600 && !bot.entity.onGround && !bot.entity.isInWater; t += 50) await sleep(50) // still falling
+    return !!bot.entity.isInWater && !ctx.swimAllowed() && swimOut(token)
+  }
   // Walk towards something that may be unreachable: gives up after items.dropGiveUpSec without getting any closer.
   // posOf: () → where it is now. clock: pass the same object to keep counting over several walks to one target.
   async function walkOrGiveUp (goal, posOf, token, clock = {}) {
     const bot = B()
     const limit = S('items').dropGiveUpSec * 1000
+    await dryFirst(token)
     let walking = true
     const walk = bot.pathfinder.goto(goal).catch(() => {}).then(() => { walking = false })
     if (clock.at === undefined) Object.assign(clock, { at: Date.now(), best: Infinity })
@@ -965,7 +972,7 @@ function walking (ctx, stairs) {
     }
   }
 
-  return { B, v, key, S, smartGoto, resolveTarget, explore, reachPlayer, walkOrGiveUp, swimTo, isBase, baseOf, goToBase, scanBase, stairs }
+  return { B, v, key, S, smartGoto, resolveTarget, explore, reachPlayer, walkOrGiveUp, dryFirst, swimTo, isBase, baseOf, goToBase, scanBase, stairs }
 }
 
 // ================================================================ boats: with the player into the boat, and out again
@@ -1050,6 +1057,7 @@ function boating (ctx, { B, S, swimTo }) {
         if (ctx.orderNeedsLand() || (alone && Date.now() - alone >= C().aloneMs)) { alone = 0; await leave(); await ashore() }
         return
       }
+      joined = null // out in whatever way, also when the boat broke
       if (!ctx.freeToRide() || Date.now() - lastTry < C().tryEveryMs) return
       const leader = entityOf(ctx.followed()) || ctx.nearestPlayer(C().range)
       if (!leader || !isBoat(leader.vehicle) || ctx.dist(leader) > C().range) return

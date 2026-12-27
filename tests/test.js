@@ -869,6 +869,18 @@ CASES['a boat is solid: stands on it instead of falling into it, and falls besid
   const step = (x, y) => { const s = { pos: { x, y, z: 0 }, vel: { y: -0.08 }, onGround: false }; bot.physics.simulatePlayer(s); return [Math.round(s.pos.y * 1e4) / 1e4, s.onGround] }
   t.is([step(0.5, 63.5625), step(1.5, 63.5625), step(0, 62)], [[63.5625, true], [63.4825, false], [61.92, false]])
 }
+CASES['slipped into the water while it works on land: out first, then it digs'] = async t => {
+  t.world({ blocks: [[12, 63, 3, 'sand'], [9, 63, 3, 'stone']], set: { slips: 1, realDrops: true } }); t.order('bring me 1 sand'); await t.cmd('mine', { block: 'sand', count: 1, last: true })
+  const { trace } = await t.info(); t.is([trace.includes('dig'), trace.includes('dug in the water')], [true, false])
+}
+CASES['throws onto the boat a player sits in, not at the face: that falls short'] = async t => {
+  t.world({ boat: [9, 'P'], inv: { dirt: 2 } }); t.world({ pat: [9, 63.4, 0] }); t.order('give me 2 dirt'); await t.cmd('give', { player: 'P', item: 'dirt', count: 2, last: true })
+  t.is([(await t.info()).throws, t.got], [['above the face'], { dirt: 2 }])
+}
+CASES['the boat broke: forgets with whom it sat there, and stays in the next one'] = async t => {
+  t.world({ boat: [6, 'P'] }); for (let i = 0; i < 40 && !(await t.info()).riding; i++) await sleep(100)
+  t.world({ gone: 'oak_boat' }); await sleep(700); t.world({ boat: [6, null, true] }); await sleep(1500); t.is((await t.info()).riding, true)
+}
 CASES['never digs the ground a player stands on'] = async t => {
   t.world({ blocks: [[5, 63, 0, 'sand'], [6, 63, 1, 'sand'], [5, 62, 0, 'sand'], [9, 64, 3, 'sand']] }); t.ask('bring me 2 sand'); await t.idle(20000) // P stands at x=5
   t.is([(await t.info([5, 63, 0])).block, (await t.info([6, 63, 1])).block, (await t.info([9, 64, 3])).block, t.said.at(-1)], ['sand', 'sand', 'air', 'I could only get 1 of 2.'])

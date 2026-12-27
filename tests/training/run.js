@@ -215,12 +215,12 @@ async function run (label, orders, { runs = 1, pairs = 'auto', root = ROOT, quie
   const admin = await server.connect(); const bots = []
   for (const [n, what] of [['tdeath', 'deathCount'], ['thurt', 'minecraft.custom:minecraft.damage_taken'], ['tres', 'minecraft.custom:minecraft.damage_resisted']]) await admin.cmd(`scoreboard objectives add ${n} ${what}`)
   const off = () => { bots.forEach(b => b.stop()); process.exit(1) }; process.on('SIGTERM', off); process.on('SIGINT', off) // never leaves bots behind
-  const begin = Date.now(); let next = 0; let died = false; let worst = { mspt: 0, freeMB: Infinity }
+  const begin = Date.now(); let next = 0; let died = false; let missing = 0; let worst = { mspt: 0, freeMB: Infinity }
   const work = async n => {
     const names = [`T${n}a`, `T${n}b`]; const pair = names.map((name, i) => new Bot(name, PORTS + n * 2 + i, names[1 - i], root, dir)); bots.push(...pair)
     // slow to join (many at once): once more, then this pair is left out and the others go on
     const joins = () => Promise.all(pair.map(b => b.start())).then(() => true, e => { pair.forEach(b => b.stop()); console.log(`       ${e.message}`); return false })
-    if (!await joins() && (await sleep(5000), !await joins())) { if (n === 1) throw new Error('the bots cannot join'); return }
+    if (!await joins() && (await sleep(5000), !await joins())) { missing++; return }
     const con = admin // one for all: the server mixes up the answers of several consoles
     for (const name of names) for (const o of ['tdeath', 'thurt', 'tres']) await con.cmd(`scoreboard players add ${name} ${o} 0`)
     while (next < list.length && !died && !fs.existsSync(path.join(__dirname, 'STOP'))) {
@@ -248,6 +248,7 @@ async function run (label, orders, { runs = 1, pairs = 'auto', root = ROOT, quie
       jobs.push(work(n)); if (freeMB() - 900 > LIMITS.freeMB && n < (pairs === 'auto' ? LIMITS.pairs : pairs)) jobs.push(work(++n)) // two at a time while there is plenty
     }
     await Promise.all(jobs)
+    if (missing === jobs.length) throw new Error('the bots cannot join')
     return { out, sec: Math.round((Date.now() - begin) / 1000), pairs: jobs.length, worst }
   } finally { clearInterval(guard); bots.forEach(b => b.stop()); admin.close(); process.off('SIGTERM', off); process.off('SIGINT', off) }
 }

@@ -483,8 +483,24 @@ function itemCommands (ctx, actions, tasks) {
     return near
   }
   // Items fly where the bot looks. The server only learns that a moment after looking, so wait before dropping.
+  // in: how far away and how far below the eyes it should land → out: the pitch, flattest first (an item leaves the hand 0.3 below the
+  // eyes with 0.3 blocks a tick, 0.1 of it up, falls by 0.04 and keeps 98 %)
+  function throwPitch (far, below) {
+    let best = 0; let off = Infinity
+    for (let pitch = -0.6; pitch <= 1; pitch += 0.05) {
+      let x = 0; let y = -0.3; let vx = 0.3 * Math.cos(pitch); let vy = 0.3 * Math.sin(pitch) + 0.1
+      for (let t = 0; t < 60 && (vy > 0 || y > -below); t++) { vy -= 0.04; x += vx; y += vy; vx *= 0.98; vy *= 0.98 }
+      if (Math.abs(x - far) < off - 0.05) { off = Math.abs(x - far); best = pitch }
+    }
+    return best
+  }
   async function aimAtFace (e) {
     const d = Math.hypot(e.position.x - B().entity.position.x, e.position.z - B().entity.position.z)
+    if (e.vehicle) { // sits lower than a player stands: at the face it lands in front of the boat and drifts away. Onto the boat
+      const eyes = B().entity.position.y + 1.62; const top = e.vehicle.position.y + 0.56
+      await B().lookAt(e.position.offset(0, eyes + Math.tan(throwPitch(d, eyes - top)) * d - e.position.y, 0), true)
+      return sleep(S('items').handover.aimMs)
+    }
     const face = d >= S('items').handover.throwDistance - 1 // too close: thrown at the face it would fly past them, so at the feet
     await B().lookAt(e.position.offset(0, face ? e.height * 0.9 : 0, 0), true)
     await sleep(S('items').handover.aimMs)
@@ -630,7 +646,8 @@ function itemCommands (ctx, actions, tasks) {
         const p = playerEntity.position
         await bot.pathfinder.goto(new goals.GoalInvert(new goals.GoalNear(p.x, p.y, p.z, 2))).catch(() => {})
       }
-      for (const end = Date.now() + waitMs; Date.now() < end;) {
+      const start = Date.now(); const floats = () => onGround(st).some(e => ctx.isWater(bot.blockAt(e.position))) // it sinks, then comes up again beside a boat
+      while (Date.now() - start < waitMs || (Date.now() - start < S('items').handover.floatMs && floats())) {
         await sleep(100)
         check(token)
         track()
@@ -653,6 +670,7 @@ function itemCommands (ctx, actions, tasks) {
   async function takeBack (st, token) {
     for (const e of onGround(st)) {
       check(token)
+      if (ctx.isWater(B().blockAt(e.position)) && !ctx.swimAllowed()) continue // not into the water after it
       await B().pathfinder.goto(new goals.GoalNear(e.position.x, e.position.y, e.position.z, 0)).catch(() => {})
       await sleep(300)
     }
@@ -910,7 +928,7 @@ function memoryCommands (ctx, actions) {
 // ================================================================ mining
 function miningCommands (ctx, actions, tasks) {
   const { goals, sleep, memory, check, log } = ctx
-  const { B, v, key, S, smartGoto, explore, reachPlayer, walkOrGiveUp, fetchDrop, stairs } = actions
+  const { B, v, key, S, smartGoto, explore, reachPlayer, walkOrGiveUp, dryFirst, fetchDrop, stairs } = actions
   ctx.trapped = stairs.trapped // for idle in reflexes.js
 
   // ---------------------------------------------------------------- digging (protected)
@@ -943,7 +961,8 @@ function miningCommands (ctx, actions, tasks) {
     if (!force) { const why = ctx.isProtected(block.position); if (why) throw new Error(`protected: ${why}`) }
     const usual = bot.pathfinder.thinkTimeout
     if (thinkMs) bot.pathfinder.thinkTimeout = Math.min(usual, thinkMs)
-    try { await smartGoto(digGoal(goals, block.position, bot.world), token) } finally { if (thinkMs) bot.pathfinder.thinkTimeout = S('movement').thinkTimeoutMs }
+    const near = () => smartGoto(digGoal(goals, block.position, bot.world), token)
+    try { await near(); if (await dryFirst(token)) await near() } finally { if (thinkMs) bot.pathfinder.thinkTimeout = S('movement').thinkTimeoutMs }
     check(token)
     while (ctx.isEating()) await sleep(200)
     await ctx.digSure(block, token)

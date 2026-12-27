@@ -159,8 +159,8 @@ const boats = (say, work) => ({
   }
 })
 
-// Many blocks of one kind: digs six, picks them up, goes on. How many lay around uncollected at most is in the bot's log
-const many = (block, item, kit, setup) => ({ level: 2, group: 'many', sec: 170, make: r => { const n = r.int(13, 20); return { say: [`bring me ${n} ${block}`], setup: async s => { await s.arena(); if (setup) await setup(s, r, n); for (const i of kit) await s.give(s.W, i) }, check: got(n, ...[].concat(item)) } } })
+// Many blocks of one kind: digs six, picks them up, goes on. The player stands away from it, else they pick the drops up themselves. How many lay around uncollected at most is in the bot's log
+const many = (block, item, kit, setup) => ({ level: 2, group: 'many', sec: 170, make: r => { const n = r.int(13, 20); return { say: [`bring me ${n} ${block}`], setup: async s => { await s.arena(); await s.put(s.P, s.at(-8, 0, 0)); if (setup) await setup(s, r, n); for (const i of kit) await s.give(s.W, i) }, check: got(n, ...[].concat(item)) } } })
 const MANY = {
   manyDirt: many('dirt', 'dirt', []),
   manySand: many('sand', 'sand', ['stone_shovel'], s => s.fill(s.at(4, -3, -8), s.at(12, -1, 8), 'sand')),

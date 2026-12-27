@@ -57,8 +57,14 @@ Never: break or place blocks at player builds, dig straight down, take a deadly 
 
 Don't make the bot's movement too robotic, those rules should be followed: Don't move backwards, Don't make very fast movements (unnatural), Don't make anything that a normal player wouldn't do. This is very important - follow this during your testings.
 
+The bot should find the best path to the player by analyzing the terrain. Sometimes it is faster to dig to the player than to walk
+to them, sometimes the other way round: calculate both and always take the best one. Count what each really costs: walking,
+climbing and swimming time, digging time with the tools it carries, danger. The rules above still hold: a way that looks robotic
+is not the best one, and it never digs at player builds or straight down.
+
 **Success:** it reaches the player within 3 minutes, without dying or asking for help, in 95 % of the runs. Baseline first, one
-cause at a time, some places only for scoring, report the results.
+cause at a time, some places only for scoring, report the results. Also places where digging is clearly faster and places where
+walking is: it picks the faster one in 95 % of them.
 
 ### 2. Boats
 

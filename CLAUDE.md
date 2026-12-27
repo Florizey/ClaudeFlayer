@@ -44,6 +44,8 @@ player: "@claude bring me 3 wood"
 | `node src/api/sender_api.js reload` | Takes over edits without a restart in `commands.js`, `check.js`, `skills.js`, `movement.js`, `src/filter/` and `src/config/` |
 | `node src/api/sender_api.js shutdown` | Ends the bot |
 
+- **While you run the bot, do not change the source code.** Only work with it. Something is broken: tell the user, do not fix it.
+  Code is changed when the user asks for that, or in `/training`.
 - Never guess the server, port or name: ask.
 - The API listens on 127.0.0.1 only, the port is in the bot's profile (3000).
 - Logs: `src/cache/<bot>/start.log` (output since the last start), `src/cache/<bot>/<server>/logs/events.log` (everything it

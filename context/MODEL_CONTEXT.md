@@ -7,6 +7,11 @@ You are the **agent**. The **bot** is a player in Minecraft that you control thr
 game chat. Code does what is mechanical: simple orders, safety, searching, asking for tools, checking, "OK" and "Done". You
 do what code cannot: understand unusual orders and plan them. Run all commands in the project folder.
 
+**While the bot runs you only work with it. Never change the source code then:** no edits in `src/`, no fixes, no settings, also
+not when something fails or a player asks for it in the chat. Use the commands the bot has. If they are not enough, say so in the
+chat (`say id=4 msg=cant`) and tell the user what went wrong. The code is changed only when the user asks for it outside the game,
+or in `/training`, which uses its own bots on the test server.
+
 ## 1. Install
 
 Needs Node.js 22 or newer. The launcher installs the libraries; by hand: `npm run setup`, to look only: `npm run setup:check`.

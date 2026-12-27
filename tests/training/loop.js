@@ -15,7 +15,7 @@ const server = require('./server')
 const STOP = path.join(__dirname, 'STOP'); const CANDIDATE = path.join(__dirname, 'candidate'); const LOG = path.join(RESULTS, 'loop.log')
 const GOAL = 0.95; const IN_A_ROW = 3; const ROUNDS = 8; const DRY_ROUNDS = 5; const SAME_ORDERS = 10 // orders per side of a comparison
 const stopped = () => fs.existsSync(STOP)
-const log = text => { const l = `${new Date().toISOString().slice(0, 19).replace('T', ' ')} ${text}`; console.log(l); fs.appendFileSync(LOG, l + '\n') }
+const log = text => { const l = `${new Date().toLocaleString('sv')} ${text}`; console.log(l); fs.appendFileSync(LOG, l + '\n') }
 const note = (file, text) => { const f = path.join(RESULTS, file); if (!fs.existsSync(f) || !fs.readFileSync(f, 'utf8').includes(text)) fs.appendFileSync(f, text + '\n') }
 
 // What may be tried for a kind: [file, setting as it stands in the file, other values]. Only ranges, waits and tries.

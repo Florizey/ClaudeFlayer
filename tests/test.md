@@ -21,3 +21,89 @@ The training does these first, three times each. One per line:
 
 `- order | check | what the bot carries`, several orders with ` ; ` between them. Checks: `near <blocks>`, `has <count>
 <item> [<other item>]` (the player has it), `dead`. Without tasks it makes up its own orders, common ones first.
+
+(none at the moment)
+
+## Topics
+
+Bigger things to improve. `/training` works on them one after the other, before it makes up its own scenarios. They need changes
+in the code, so the agent does them, not `loop.js`. Status: `open`, `done` or `stopped`, with the numbers.
+
+### 1. Getting out of difficult places
+
+Status: open
+
+Improve how the bot gets out of difficult places. The fix goes into its code (`src/bot/movement.js`), not only into instructions.
+In such a situation it may call the agent, which looks at the situation and plans a way out. Avoid that if possible.
+
+Put it, on the test server:
+
+- underground: caves, narrow shafts, deep holes
+- underwater: ponds, deep water, flooded caves
+- on high hills and at cliff edges
+
+Then another player says "@claude come to me". With and without tools and blocks.
+
+When stuck, it tries in this order:
+
+1. Find another path.
+2. In water: swim up and to the shore.
+3. Dig a staircase, as in the movement settings.
+4. That fails: pillar up with blocks; it digs some first if it has none.
+5. It needs tools to get up and has none: look into its inventory, maybe it can craft them.
+6. Ask for help only when all of these fail, and say what is missing.
+
+Never: break or place blocks at player builds, dig straight down, take a deadly fall.
+
+**Success:** it reaches the player within 3 minutes, without dying or asking for help, in 95 % of the runs. Baseline first, one
+cause at a time, some places only for scoring, report the results.
+
+### 2. Boats
+
+Status: open
+
+The bot sits down in a boat when the player does, and leaves it when the player does.
+
+**Success:** both, in 95 % of the runs: the same boat and one next to it, on water and on land, while it stands by, follows or
+works on an order. It never stays behind in the boat and does not drown after leaving it.
+
+### 3. Collecting in groups of 6
+
+Status: open
+
+Rule for everything it gathers: it breaks up to 6 blocks without picking them up, so no time is lost after each block. Then it
+stops, picks all of them up (those that are not in its inventory already), and only then goes on. Trees: 6 logs, pick up, go on.
+
+**Success:** the rule holds for every kind of block. Fewer lost drops and no more time per order than the baseline.
+
+### 4. Finding its way in buildings
+
+Status: open
+
+The bot gets stuck in buildings of players. It should remember them, move through them and not get stuck: open doors (and close
+them), find chests, go up and down stairs, and so on. Build some reference houses on the test server and start with those.
+
+**Success:** "come to me", "put it in the chest" and "take it from the chest" work into, out of and between floors of every
+reference house in 95 % of the runs. Nothing broken, nothing placed. Some houses only for scoring.
+
+### 5. Very tall 2x2 trees
+
+Status: open
+
+Giant spruce and jungle trees have a trunk of 2 x 2 logs and grow up to about 31 blocks high (about 96 logs). Cut a staircase up
+inside the trunk, then take the rest on the way down. No step blocks and no pillar needed. Dark oaks also are 2 x 2, but low
+(6 to 11 blocks): the normal way may do.
+
+How players do it (minecraft.wiki, "Tutorial: Tree farming", giant trees):
+
+- **Up:** cut the logs at heights 1, 2 and 3 of one of the four columns and step in. Cut heights 2, 3 and 4 of the column next to it
+  and climb onto the log below. Always turn the same way: 3, 4 and 5 of the next one, and so on to the top. So every step is one
+  block higher, a full turn is four, and one log in four stays as the stair.
+- **Down:** go down four stairs, cut everything that is left above, and repeat. At the ground take the stump.
+- Branches and leaves in the way are cut first. The wiki calls it safer than other ways, but still risky: falls.
+
+To work out by trying, the wiki does not say it: how to fit this with topic 3 (logs that fall down inside the trunk are picked up
+at the bottom; drops vanish after 5 minutes), and what to do when only a few logs are wanted (go up only as far as needed).
+
+**Success:** "bring me 64 wood" at a giant spruce and at a giant jungle tree in 95 % of the runs, without dying or a dangerous
+fall, nothing of the trunk left hanging, faster than the baseline.

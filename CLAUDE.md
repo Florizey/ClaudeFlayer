@@ -102,11 +102,12 @@ positions, results of checks.
 
 ## Training
 
-"Train the bot" → read `tests/training/README.md`, then run the loop in the background. First time on a PC: Java 21, `server.jar`
+"Train the bot" or `/training` → `.claude/skills/training/SKILL.md`: first the open topics in `tests/test.md`, then scenarios of
+its own, until the user says stop. Tools: `tests/training/README.md`. First time on a PC: Java 21, `server.jar`
 and `node tests/training/server.js prepare`.
 
 - **Only on the local server** that `tests/training/server.js` starts (127.0.0.1), never on a real one.
-- Tasks of the owner come first (`tests/test.md`), then random orders from easy to hard.
+- `loop.js` does the lines under "Tasks" in `tests/test.md` first, then random orders from easy to hard.
 - One change at a time against the same orders without it; kept only if clearly better. Never tune on the scoring orders.
 - The loop writes nothing outside `tests/`. It leaves `results/winners.md` (settings that won: put them into `src/`, then
   `npm test`) and `results/todo.md` (failures that need code: fix, add a case to `tests/test.js`, run that kind again).

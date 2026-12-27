@@ -55,7 +55,11 @@ When stuck, it tries in this order:
 
 Never: break or place blocks at player builds, dig straight down, take a deadly fall.
 
-Don't make the bot's movement too robotic, those rules should be followed: Don't move backwards, Don't make very fast movements (unnatural), Don't make anything that a normal player wouldn't do. This is very important - follow this during your testings.
+Don't make the bot's movement too robotic, those rules should be followed: Don't move backwards, Don't make very fast movements (unnatural), Don't make anything that a normal player wouldn't do. This is very important - follow this during your testings. Right now the bot moves it's head chaotically while doing tasks, it should not do so. 
+
+### Idle
+
+When the bot is idle and stays in the same place for 1 minute +, it should start dancing. Figure out something - don't jump but use shift and turn around. This should also look natural. Also when the bot does not have any orders and follows the player it should look to the player'f face and follow it.
 
 The bot should find the best path to the player by analyzing the terrain. Sometimes it is faster to dig to the player than to walk
 to them, sometimes the other way round: calculate both and always take the best one. Count what each really costs: walking,
@@ -127,3 +131,18 @@ in the cases of `tests/test.js`. An order that starts at once gets "OK" as befor
 
 **Success:** every order that has to wait gets the message once, right after it was given, also from another player. The question
 at a full queue ("queue is filled with 5 orders already, are you sure?") stays; after a yes the message follows.
+
+### 7. Picking up items close by
+
+Status: open
+
+When an item is dropped and falls within 3 blocks of the bot, the bot goes to it and collects it.
+
+How it fits with the other rules:
+
+- Not what it dropped itself: items it hands to a player, and leftovers it throws out. Else it takes them back at once.
+- While it gathers, topic 3 decides: up to 6 blocks first, then pick up everything.
+- Never into lava, over an edge or into deep water for an item.
+
+**Success:** an item dropped within 3 blocks is in its inventory within 5 seconds in 95 % of the runs, while it stands by and while
+it follows. Handing over items works as well as before.

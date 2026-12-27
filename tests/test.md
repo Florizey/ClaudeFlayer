@@ -147,3 +147,44 @@ How it fits with the other rules:
 
 **Success:** an item dropped within 3 blocks is in its inventory within 5 seconds in 95 % of the runs, while it stands by and while
 it follows. Handing over items works as well as before.
+
+### 8. Creepers
+
+Status: open
+
+When the bot sees a creeper closer than 8 blocks, it runs away until the creeper stops following it, no matter what order it is
+working on. Then it goes on with the order.
+
+Built already (`avoid` in `src/config/tuning.js`, `runAway` in `src/bot/reflexes.js`), scenes `creeper` and `creeperStill`. What
+follows from the rule: it never fights a creeper, also not when told to, and answers that it can't. Lava, fire and drowning come
+first. In a boat it stays seated. It does not run towards players.
+
+**Success:** in 95 % of the runs it is not hurt by the creeper and still finishes its order: on land, at water, in the dark, with
+several creepers, in a tunnel. Its order takes no more than twice as long. First look (2026-12-28, scene `creeper`): 8 of 10; one death,
+one order not finished in 150 s because it went back to the creeper again and again.
+
+### 9. Baby animals
+
+Status: open
+
+When asked to gather food, the bot never kills baby animals, unless the player explicitly says so ("kill the baby cow").
+
+Built already (`isBaby` in `src/bot/skills.js`), scene `baby`. It also uses no sword when a baby stands next to the animal, as its
+sweep would hit both.
+
+**Success:** no baby is hurt in 100 % of the runs, for every animal it hunts, also with babies between the grown ones. If there are
+only babies, it says that it can't find any.
+
+### 10. The right tool, else the hand
+
+Status: open
+
+For each type of resource the bot uses the appropriate tool. If it does not have one, it uses its hand.
+
+Today it asks for a tool instead ("I need a axe for this."). Change that in `src/bot/skills.js`, `filter.md` and the cases of
+`tests/test.js`. Stone and ores drop nothing when they are mined by hand: for those it still needs a pickaxe, crafts one if it can,
+and asks only if it cannot.
+
+**Success:** with the tool in its inventory it always uses it: axe for wood, shovel for dirt, sand and gravel, pickaxe for stone and
+ores, shears or hoe for leaves, sword for mobs. Without it, wood, dirt, sand and the like are gathered by hand without a question,
+in 95 % of the runs.

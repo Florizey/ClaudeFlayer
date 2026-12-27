@@ -25,8 +25,9 @@ player: "@claude bring me 3 wood"
 
 - **Code first.** The agent is only asked what code cannot read. Common orders never cost a call.
 - **"Done" is written only after the check passed.** Never make a check looser to get there.
-- **The bot does some things by itself** (`reflexes.js`): fights back, gets out of water and lava, eats, puts on armor, sits
-  down in a boat when the player does, follows the nearest player when it has nothing to do. An order pauses and goes on.
+- **The bot does some things by itself** (`reflexes.js`): fights back, runs from creepers, gets out of water and lava, eats, puts
+  on armor, sits down in a boat when the player does, follows the nearest player when it has nothing to do. An order pauses and
+  goes on.
 - **"Get", "gather", "collect", "kill" mean: collect it and bring it to the player.** What is left over stays in
   its inventory, step blocks at trees are taken down again.
 - **All parts share one object, `ctx`,** made in `src/main.js`. A task gets a `token` and calls `check(token)` after every
@@ -44,8 +45,6 @@ player: "@claude bring me 3 wood"
 | `node src/api/sender_api.js reload` | Takes over edits without a restart in `commands.js`, `check.js`, `skills.js`, `movement.js`, `src/filter/` and `src/config/` |
 | `node src/api/sender_api.js shutdown` | Ends the bot |
 
-- **While you run the bot, do not change the source code.** Only work with it. Something is broken: tell the user, do not fix it.
-  Code is changed when the user asks for that, or in `/training`.
 - Never guess the server, port or name: ask.
 - The API listens on 127.0.0.1 only, the port is in the bot's profile (3000).
 - Logs: `src/cache/<bot>/start.log` (output since the last start), `src/cache/<bot>/<server>/logs/events.log` (everything it

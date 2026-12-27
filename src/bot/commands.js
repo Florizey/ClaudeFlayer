@@ -46,7 +46,7 @@ const TASKS = {
   combat: {
     about: 'fighting mobs',
     help: {
-      attack: ['target=<mob> [count=]', 'kill them; searches further away by itself'],
+      attack: ['target=<mob> [count=] [baby=true]', 'kill them; searches further away by itself. Baby animals only with baby=true, only when the player asks for a baby. Never creepers'],
       hunt: ['target=<mob> count=<mobs>|items=<pieces> player= [item=]', 'kill, collect all drops and hand them over (items= counts pieces of item, default its meat)']
     },
     hints: ['A player says a mob attacks them and the bot does nothing → attack.'],
@@ -238,7 +238,8 @@ const SIMPLE = [
     return [{ cmd: 'withdraw', args: { item, count: n(m[1], m[2]) } }, { cmd: 'give', args: { player: e.player, item, count: n(m[1], m[2]) } }]
   }],
   [`^(?:kill|hunt|slay|attack|fight) (?:me )?(?:the |that |this |all |all the )?${NUM}(.+?)(?: (?:and bring|for) .*)?$`, (m, e) => {
-    const target = mobOf(m[3], e.registry); if (!target) return null
+    const young = /^baby /.test(m[3]); const target = mobOf(m[3].replace(/^baby /, ''), e.registry); if (!target) return null
+    if (young) return { cmd: 'attack', args: { target, count: n(m[1], m[2]), baby: true } } // they drop nothing
     return e.animals[target] ? { cmd: 'hunt', args: { player: e.player, target, count: n(m[1], m[2]) } } : { cmd: 'attack', args: { target, count: n(m[1], m[2]) } }
   }],
   [`^(?:craft|make) (?:me )?${NUM}(.+?)${TO_ME}$`, (m, e) => {

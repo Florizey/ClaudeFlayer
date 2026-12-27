@@ -764,6 +764,30 @@ CASES['a lake in the way: swims to the other side, is not taken for a fall into 
   await r
   const log = await t.cmd('events', { n: 40 }); t.is([log.includes('swimming across 15 blocks'), log.includes('swimming out')], [true, false])
 }
+CASES['a creeper closer than 8: runs away, whatever it is doing, and goes on when it no longer follows'] = async t => {
+  t.world({ inv: { dirt: 5 }, set: { takes: false } }); t.order('give me dirt'); t.world({ mobs: [['creeper', -9]] }); await sleep(600)
+  t.is((await t.cmd('events', { n: 40 })).includes('running away'), false) // 9 blocks: not yet
+  t.world({ mobs: [['creeper', 6]] }); await sleep(700)
+  const [x, , z] = (await t.info()).at.split(',').map(Number); t.is(Math.hypot(x - 6, z) >= 14, true)
+  t.has(await t.cmd('events', { n: 40 }), 'running away from a creeper'); t.world({ gone: 'creeper' }); await sleep(600); t.has(await t.cmd('events', { n: 40 }), 'run away ended')
+}
+CASES['a creeper interrupts an order, which goes on afterwards'] = async t => {
+  t.world({ blocks: Array.from({ length: 12 }, (_, i) => [9 + i, 63, 3, 'dirt']), set: { digMs: 300 } }); t.ask('bring me 6 dirt'); await sleep(500)
+  t.world({ mobs: [['creeper', 13]], chase: 0.1 }); await sleep(900); t.world({ gone: 'creeper' }); await t.idle(20000)
+  const log = await t.cmd('events', { n: 60 }); t.has(log, 'running away from a creeper'); t.has(log, 'resuming bring'); t.is([t.got, t.said.at(-1)], [{ dirt: 6 }, 'Done'])
+}
+CASES['a creeper is never fought: not when it is hurt, not for an order'] = async t => {
+  t.world({ inv: { stone_sword: 1 }, mobs: [['creeper', 5]], hurt: true }); await sleep(500); t.is((await t.cmd('events', { n: 20 })).includes('fighting'), false)
+  t.world({ reset: true, inv: { stone_sword: 1 }, mobs: [['creeper', 14]] }); t.ask('kill the creeper'); await t.idle(); t.is([MSG.cant.includes(t.said.at(-1)), (await t.info()).hits], [true, []])
+}
+CASES['baby animals are left alone unless the player asks for one'] = async t => {
+  t.world({ inv: { stone_axe: 1 }, mobs: [['cow', 8, 'beef', false, true], ['cow', 14, 'beef']] }); t.ask('kill a cow'); await t.idle(); t.is([t.said.at(-1), t.got], ['Done', { beef: 2 }])
+  t.ask('bring me 1 raw beef'); await t.idle(20000); t.has(t.said.at(-1), "Can't find") // only the baby is left
+  t.ask('kill the baby cow'); await t.idle(); t.is(t.said.at(-1), 'Done')
+}
+CASES['no sword next to a baby animal: its sweep would hit it too'] = async t => {
+  t.world({ inv: { stone_sword: 1 }, mobs: [['cow', 14, 'beef'], ['cow', 15, 'beef', false, true]] }); t.ask('kill a cow'); await t.idle(); t.is((await t.info()).hits, ['hand'])
+}
 CASES['never digs the ground a player stands on'] = async t => {
   t.world({ blocks: [[5, 63, 0, 'sand'], [6, 63, 1, 'sand'], [5, 62, 0, 'sand'], [9, 64, 3, 'sand']] }); t.ask('bring me 2 sand'); await t.idle(20000) // P stands at x=5
   t.is([(await t.info([5, 63, 0])).block, (await t.info([6, 63, 1])).block, (await t.info([9, 64, 3])).block, t.said.at(-1)], ['sand', 'sand', 'air', 'I could only get 1 of 2.'])

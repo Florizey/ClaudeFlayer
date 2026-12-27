@@ -30,7 +30,7 @@ const KINDS = {
   killed: {
     needs: ['mob', 'count'],
     begin: () => ({ since: Date.now() }),
-    test: (c, ctx, b) => { const n = ctx.tally.killed(c.mob, b.since); return n >= c.count ? null : { text: `${n} of ${c.count} ${c.mob} killed`, redo: [{ cmd: 'attack', args: { target: c.mob, count: c.count - n } }] } }
+    test: (c, ctx, b) => { const n = ctx.tally.killed(c.mob, b.since); return n >= c.count ? null : { text: `${n} of ${c.count} ${c.mob} killed`, redo: [{ cmd: 'attack', args: { target: c.mob, count: c.count - n, ...(c.baby && { baby: true }) } }] } }
   },
   // that many more in its own inventory
   has: {
@@ -99,7 +99,7 @@ const CHECKS = {
   bring: (a, ctx) => ({ is: 'handed', player: a.player, item: a.item || ctx.itemOf(a.block), count: num(a.count ?? 1) }),
   give: a => ({ is: 'handed', player: a.player, item: a.item, count: num(a.count ?? 1) }),
   hunt: (a, ctx) => a.items ? { is: 'handed', player: a.player, item: a.item || ctx.opt('combat').meat[a.target], count: num(a.items) } : [{ is: 'killed', mob: a.target, count: num(a.count ?? 1) }, { is: 'handed', player: a.player, item: a.item || (ctx.opt('combat').drops[a.target] || ['*']).join('|'), count: 1 }],
-  attack: a => ({ is: 'killed', mob: a.target, count: num(a.count ?? 1) }),
+  attack: a => ({ is: 'killed', mob: a.target, count: num(a.count ?? 1), ...(a.baby && { baby: true }) }),
   collect: a => a.player ? { is: 'handed', player: a.player, item: a.item || '*', count: 1 } : { is: 'has', item: a.item || '*', count: 1 },
   mine: (a, ctx) => ({ is: 'has', item: a.item || ctx.itemOf(a.block), count: num(a.count ?? 1) }),
   craft: a => ({ is: 'has', item: a.item, count: num(a.count ?? 1) }),

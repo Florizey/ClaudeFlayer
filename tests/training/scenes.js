@@ -62,6 +62,22 @@ const KINDS = {
     })
   },
   pond: { level: 3, make: r => { const n = r.int(2, 5); return { say: [`bring me ${n} wood`], setup: async s => { await s.arena(); await s.trees(3) }, during: async s => { await s.sleep(r.int(2500, 5000)); await s.pondUnder(s.W) }, check: got(n, LOG) } } },
+  // a creeper comes while it works (the player is in creative mode: it goes for the bot). It must not be hurt, and still do its job
+  creeper: {
+    level: 3, hostile: true, sec: 150,
+    make: r => {
+      const [say, item, n] = r.pick([['dirt', 'dirt', 6], ['dirt', 'dirt', 10], ['wood', LOG, 3]]); let hurt = 0
+      return {
+        say: [`bring me ${n} ${say}`], hostile: true, setup: async s => { await s.wild(); await s.trees(3); await s.give(s.W, 'stone_sword'); await s.rc(`gamemode creative ${s.P}`) },
+        during: async s => { hurt = await s.score(s.W, 'thurt'); await s.sleep(r.int(1000, 3000)); const [x, , z] = (await s.pos(s.W)).map(Math.floor); const p = await s.surface(x + 11, z + r.int(-3, 3)); await s.rc(`summon creeper ${p.join(' ')} {Tags:["${s.tag}","${s.tag}m"],PersistenceRequired:1b}`) },
+        check: all(got(n, item), async s => { const h = await s.score(s.W, 'thurt') - hurt; return h > 0 ? `the bot lost ${h / 10} health` : null })
+      }
+    }
+  },
+  // one that stands still on the way: around it
+  creeperStill: { level: 3, hostile: true, make: () => ({ say: ['come here'], hostile: true, setup: async s => { await s.arena(); await s.put(s.P, s.at(-15, 0, 0)); await s.put(s.W, s.at(15, 0, 0)); await s.mobs('creeper', 1, 0, 'NoAI:1b,') }, check: all(near(5), async s => await s.dead() ? null : 'the creeper is gone') }) },
+  // two baby cows next to it, a grown one further away
+  baby: { level: 2, make: r => ({ say: [r.pick(['bring me 1 raw beef', 'kill a cow'])], setup: async s => { await s.arena(); await s.mobs('cow', 2, 6, 'Age:-24000,'); await s.mobs('cow', 1, 14); await s.give(s.W, 'stone_sword') }, check: all(got(1, 'beef'), async s => { const m = /Count: (\d+)|count: (\d+)/i.exec(await s.rc(`execute if entity @e[tag=${s.tag}m]`)); return m && Number(m[1] || m[2]) === 2 ? null : 'a baby is dead' }) }) },
   fish: { level: 3, make: () => ({ say: ['kill 1 salmon'], setup: async s => { await s.arena(); await s.pool(5, -3); await s.mobs('salmon', 3, null) }, check: got(1, 'salmon') }) },
 
   // ================================================================ level 4: long and hard

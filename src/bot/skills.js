@@ -24,6 +24,12 @@ function worldQueries (ctx) {
   const label = e => e.username || e.name || 'entity'
   const dist = e => e.position.distanceTo(B().entity.position)
   const isHostile = e => e.type === 'hostile' || e.kind === 'Hostile mobs'
+  // a baby animal (the game keeps it in the entity's metadata; its place there moved in 1.17). Baby monsters do not count
+  const isBaby = e => {
+    if (isHostile(e) || e.type === 'player' || !e.metadata) return false
+    const at = ((B().registry.entitiesByName[e.name] || {}).metadataKeys || []).indexOf('baby')
+    return e.metadata[at >= 0 ? at : B().registry.isOlderThan('1.17') ? 15 : 16] === true
+  }
   const nearestPlayer = range => B().nearestEntity(e => e.type === 'player' && e.username !== B().username && dist(e) <= range)
   const pos = () => { const p = B().entity.position; return `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}` }
 
@@ -81,7 +87,7 @@ function worldQueries (ctx) {
   const isWater = b => !!b && (WATERY.test(b.name) || !!(b.getProperties && b.getProperties().waterlogged === true))
   const isAir = b => !!b && /^(cave_|void_)?air$/.test(b.name)
 
-  return { fits, carried, itemOf, isWater, isAir, DIRS, label, dist, isHostile, nearestPlayer, pos, facing, countItem, invText, nearbyText, stateText, playerEntity, blockId, invItem }
+  return { fits, carried, itemOf, isWater, isAir, DIRS, label, dist, isHostile, isBaby, nearestPlayer, pos, facing, countItem, invText, nearbyText, stateText, playerEntity, blockId, invItem }
 }
 
 // ================================================================ digging: digs one block and makes sure the server agrees that it is gone.
@@ -374,8 +380,10 @@ function combatCommands (ctx, actions, tasks) {
     const c = S('combat')
     if (bot.players[target] || c.neverAttack.test(target)) throw ctx.fail('refused: players are never attacked', { reply: { msg: 'harm' } })
     if (!bot.registry.entitiesByName[target]) throw new Error(`unknown mob ${target}`)
+    if (c.avoid.mobs.test(target)) throw ctx.fail(`it keeps away from every ${target}`, { reply: { msg: 'cant' } })
+    const right = e => ctx.isBaby(e) === !!args.baby || ctx.isHostile(e) // babies only when the player asked for one
     const skip = args.unreachable = args.unreachable || new Set() // ids of mobs it could not get to
-    const find = () => bot.nearestEntity(e => e !== bot.entity && e.type !== 'player' && e.name === target && !skip.has(e.id) && ctx.dist(e) < c.attackSearchRange)
+    const find = () => bot.nearestEntity(e => e !== bot.entity && e.type !== 'player' && e.name === target && right(e) && !skip.has(e.id) && ctx.dist(e) < c.attackSearchRange)
     let e = find()
     while (!e && await explore(args, target, token)) e = find()
     if (!e && skip.size) throw ctx.fail(`could not get to any ${target} (${skip.size} tried)`, { reply: { msg: 'cant' } })

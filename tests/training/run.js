@@ -136,7 +136,7 @@ class Scene {
   async kill (who) { await this.rc(`effect clear ${who}`); await this.rc(`kill ${who}`) }
   async clean () {
     for (const w of [this.P, this.W]) { await this.rc(`ride ${w} dismount`); await this.rc(`clear ${w}`); await this.rc(`effect clear ${w}`); await this.rc(`effect give ${w} instant_health 1 10 true`); await this.rc(`effect give ${w} saturation 1 10 true`) }
-    await this.rc(`kill @e[tag=${this.tag}]`)
+    await this.rc(`kill @e[tag=${this.tag}]`); await this.rc(`gamemode survival ${this.P}`)
     await this.rc(`effect give ${this.P} resistance infinite 4 true`) // the player survives; that it was hit is still counted
     await this.rc(`effect give ${this.P} weakness infinite 200 true`) // and takes no kill from the worker
     if (this.o) { await this.rc(`kill @e[type=item,x=${this.o[0]},y=${this.o[1]},z=${this.o[2]},distance=..70]`) }

@@ -137,10 +137,17 @@ function profiles (ctx) {
     m.maxDropDown = s.maxDropDown
     m.infiniteLiquidDropdownDistance = false
     // b.position is missing for a block in a chunk that is not loaded (the pathfinder's stand-in): no extra cost then
-    m.exclusionAreasStep = [b => b && b.position ? ctx.memory.dangerCost(b.position, nearWater) + edgeCost(b.position, s) : 0] // where it fell in before, lava and hole edges
+    m.exclusionAreasStep = [b => b && b.position ? ctx.memory.dangerCost(b.position, nearWater) + edgeCost(b.position, s) + mobCost(b.position) : 0] // where it fell in before, lava and hole edges, creepers
     m.exclusionAreasBreak = [b => b && b.position && ctx.protectedCached(b.position) ? 1000 : 0]
     m.exclusionAreasPlace = [b => b && b.position && ctx.placeBlockedCached(b.position) ? 1000 : 0]
     return m
+  }
+  // extra path cost near a mob it runs away from (combat.avoid), so that its ways lead around it
+  let feared = []; let fearedAt = 0
+  function mobCost (p) {
+    const a = ctx.opt('combat').avoid
+    if (Date.now() - fearedAt > 500) { fearedAt = Date.now(); feared = Object.values(B().entities).filter(e => e.position && a.mobs.test(e.name)).map(e => e.position.clone()) }
+    return feared.some(q => Math.abs(q.y - p.y) <= 4 && Math.hypot(q.x - p.x, q.z - p.z) <= a.near + 1) ? a.stepCost : 0
   }
   // extra path cost of standing at p (feet): next to lava, or at the edge of a deep hole
   const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]

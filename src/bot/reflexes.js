@@ -1,8 +1,8 @@
 'use strict'
-// What the bot does by itself, without an order: fighting back, escaping lava and water, eating, armor, following when idle.
+// What the bot does by itself, without an order: fighting back, running from creepers, escaping lava and water, eating, armor, following when idle.
 // Numbers: src/config/tuning.js combat, food, equipment, idle; movement.js dangers. Boats: movement.js.
 
-// ================================================================ reflexes: fight back, defend players, retreat, escape lava and fire, get air, get out of water, eat, wear armor.
+// ================================================================ reflexes: fight back, defend players, retreat, run from creepers, escape lava and fire, get air, get out of water, eat, wear armor.
 // A reflex pauses the running task (ctx.beginReflex) and resumes it when it ends (ctx.endReflex)
 function createReflexes (ctx) {
   const { goals, sleep, log } = ctx
@@ -30,10 +30,10 @@ function createReflexes (ctx) {
     const c = C()
     if (!c.helpPlayers || player.username === B().username) return
     const r = ctx.reflex()
-    if (r && (r.name === 'escape' || (r.name === 'defend' && r.guarding))) return
+    if (r && (['escape', 'run away'].includes(r.name) || (r.name === 'defend' && r.guarding))) return
     let mob = null
     for (const e of Object.values(B().entities)) {
-      if (!e.position || !isHostile(e)) continue
+      if (!e.position || !isHostile(e) || c.avoid.mobs.test(e.name)) continue
       const d = e.position.distanceTo(player.position)
       if (d < (c.ranged.test(e.name) ? c.rangedThreatRange : c.playerThreatRange) && (!mob || d < mob.position.distanceTo(player.position))) mob = e
     }
@@ -46,13 +46,13 @@ function createReflexes (ctx) {
     if (entity.type === 'player' && entity.id !== bot.entity.id) return onPlayerHurt(entity)
     if (entity.id !== bot.entity.id) return
     const r = ctx.reflex()
-    if (r && ['escape', 'retreat'].includes(r.name)) return
+    if (r && ['escape', 'retreat', 'run away'].includes(r.name)) return
     if (r && r.guarding) return // defending a player: keep fighting whatever it costs
     // Players hitting the bot are ignored. Only hostile mobs trigger a reaction.
     const c = C()
     let mob = null
     for (const e of Object.values(bot.entities)) {
-      if (e === bot.entity || !e.position || !isHostile(e)) continue
+      if (e === bot.entity || !e.position || !isHostile(e) || c.avoid.mobs.test(e.name)) continue
       const d = dist(e)
       if (d < (c.ranged.test(e.name) ? c.rangedThreatRange : c.meleeThreatRange) && (!mob || d < dist(mob))) mob = e
     }
@@ -99,6 +99,66 @@ function createReflexes (ctx) {
       }
     })())
     return true
+  }
+
+  // ---- creepers: seen closer than `near`, it runs, whatever it is doing, until none of them follows any more
+  const feared = range => Object.values(B().entities).filter(e => e.position && C().avoid.mobs.test(e.name) && dist(e) < range)
+  // a way to anywhere far enough from all of them, and not to a player: it would lead them there
+  function awayFrom (mobs, a) {
+    const players = Object.values(B().entities).filter(e => e.type === 'player' && e.username !== B().username && e.position)
+    let from = mobs.map(e => e.position.clone())
+    const short = (p, list, range) => Math.max(0, ...list.map(q => range - Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z)))
+    const heuristic = p => short(p, from, a.runTo) + short(p, players.map(e => e.position), a.players)
+    return {
+      heuristic, isEnd: p => heuristic(p) === 0, isValid: () => true,
+      hasChanged: () => { // they came after it: plan again from here
+        if (!mobs.some((e, i) => e.position.distanceTo(from[i]) > a.replan)) return false
+        from = mobs.map(e => e.position.clone()); return true
+      }
+    }
+  }
+  function creeperNear () {
+    const a = C().avoid; const r = ctx.reflex()
+    if (r && ['escape', 'surface', 'get out', 'run away'].includes(r.name)) return false // lava and drowning come first
+    const mob = feared(a.near).find(e => canSee(e, a.near))
+    if (mob) bg(runAway(mob))
+    return !!mob
+  }
+  async function runAway (mob) {
+    const bot = B(); const a = C().avoid
+    const id = ctx.beginReflex('run away', `running away from a ${label(mob)} (${dist(mob).toFixed(0)} blocks)`)
+    const usual = ctx.opt('movement').thinkTimeoutMs
+    bot.pathfinder.thinkTimeout = Math.min(usual, a.thinkMs)
+    let known = ''; let threat = Date.now(); let before = new Map(); let why = null
+    let last = null; let slow = 0; let byHand = false
+    while (active(id) && !why) {
+      const mobs = feared(a.safe); const now = Date.now()
+      const ids = mobs.map(e => e.id).sort().join()
+      // getting nowhere with one of them behind it: a new way; in the water the pathfinder is too slow: swim straight away from it
+      const me = bot.entity.position; const wet = bot.entity.isInWater
+      slow = last && mobs.length && last.distanceTo(me) < 1 ? slow + 1 : 0; last = me.clone()
+      if (byHand && !wet) { byHand = false; bot.clearControlStates(); known = '' }
+      if (mobs.length && wet && (byHand || slow >= 2)) {
+        if (!byHand) { byHand = true; try { bot.pathfinder.setGoal(null) } catch {} }
+        const from = mobs.sort((x, y) => dist(x) - dist(y))[0].position
+        await bot.lookAt(me.offset((me.x - from.x) * 5, 1.6, (me.z - from.z) * 5), true).catch(() => {})
+        for (const k of ['forward', 'jump', 'sprint']) bot.setControlState(k, true)
+      } else if (mobs.length && (ids !== known || slow >= 4)) { known = ids; slow = 0; ctx.setMoves({ swim: wet }); bot.pathfinder.setGoal(awayFrom(mobs, a), true) }
+      // following: near and in sight, or coming closer
+      for (const e of mobs) {
+        const old = before.get(e.id); const to = bot.entity.position.minus(e.position)
+        const closer = old ? e.position.minus(old).dot(to) / (to.norm() || 1) : 0
+        if ((dist(e) < a.near && canSee(e, a.near)) || closer > 0.4) threat = now
+      }
+      before = new Map(mobs.map(e => [e.id, e.position.clone()]))
+      if (!mobs.length) why = bot.entities[mob.id] ? 'far enough away' : `${label(mob)} gone`
+      else if (now - threat > a.calmMs) why = `the ${label(mob)} stopped following`
+      else if (bot.entity.isInWater && bot.oxygenLevel !== undefined && bot.oxygenLevel < 8) why = 'low air'
+      else await sleep(500)
+    }
+    bot.pathfinder.thinkTimeout = usual
+    if (byHand) bot.clearControlStates()
+    if (active(id)) ctx.endReflex(why)
   }
 
   // ---- lava, fire, air
@@ -342,6 +402,7 @@ function createReflexes (ctx) {
     else if (now && now.name === 'surface' && surfacing && Date.now() - surfacing.t > M().dangers.surfaceStuckMs && bot.entity.position.y < surfacing.y + 1) {
       surfacing = null; bot.clearControlStates(); ctx.endReflex('could not surface'); bg(getOutOfWater('could not surface'))
     }
+    if (creeperNear()) return
     await maybeEat()
   }
 
@@ -365,11 +426,12 @@ function createReflexes (ctx) {
     }
   }
   // One swing at a mob. A sword hit also sweeps everything next to the target, players too (rule 3): with a player that
-  // close, hit with an axe or the bare hand instead; otherwise the best weapon.
+  // close, or a baby animal while hunting, hit with an axe or the bare hand instead; otherwise the best weapon.
   async function hit (e) {
     const bot = B(); const held = bot.heldItem && bot.heldItem.name
     const playerNear = Object.values(bot.players).some(p => p.entity && p.username !== bot.username && p.entity.position.distanceTo(e.position) <= C().sweepGuard)
-    if (playerNear) {
+    const babyNear = !isHostile(e) && Object.values(bot.entities).some(x => x.id !== e.id && x.position && ctx.isBaby(x) && x.position.distanceTo(e.position) <= C().sweepGuard)
+    if (playerNear || babyNear) {
       if (/_sword$/.test(held || '')) {
         const axe = bot.inventory.items().find(i => /_axe$/.test(i.name))
         await (axe ? bot.equip(axe, 'hand') : bot.unequip('hand')).catch(() => {})

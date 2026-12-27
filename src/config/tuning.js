@@ -44,7 +44,18 @@ module.exports = {
     meat: { cow: 'beef', mooshroom: 'beef', pig: 'porkchop', sheep: 'mutton', chicken: 'chicken', rabbit: 'rabbit', cod: 'cod', salmon: 'salmon' }, // hunt
     dropDelayMs: 500, // drops appear a moment after the kill
     dryKills: 6, // hunt for one item: this many kills without any of it, then it gives up
-    neverAttack: /^(player|players|me|him|her|them)$/i // target words that mean a player
+    neverAttack: /^(player|players|me|him|her|them)$/i, // target words that mean a player
+    // mobs it runs away from, whatever it is doing, and never fights
+    avoid: {
+      mobs: /^creeper$/,
+      near: 8, // seen closer than this: it runs
+      safe: 18, // far enough: a creeper follows up to 16 blocks
+      runTo: 26, replan: 6, // plans its way this far from them, and anew when they came this much further: else it stops all the time to think
+      calmMs: 3000, // none of them near or coming closer for this long: they stopped following
+      players: 8, // keeps this far from players meanwhile, so it does not lead them there
+      stepCost: 10, // extra path cost of every step near one: later ways lead around it
+      thinkMs: 1000 // plans the way out no longer than this
+    }
   },
 
   // Armor and weapons: the best of what it already carries.

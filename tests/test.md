@@ -55,6 +55,8 @@ When stuck, it tries in this order:
 
 Never: break or place blocks at player builds, dig straight down, take a deadly fall.
 
+Don't make the bot's movement too robotic, those rules should be followed: Don't move backwards, Don't make very fast movements (unnatural), Don't make anything that a normal player wouldn't do. This is very important - follow this during your testings.
+
 **Success:** it reaches the player within 3 minutes, without dying or asking for help, in 95 % of the runs. Baseline first, one
 cause at a time, some places only for scoring, report the results.
 
@@ -107,3 +109,15 @@ at the bottom; drops vanish after 5 minutes), and what to do when only a few log
 
 **Success:** "bring me 64 wood" at a giant spruce and at a giant jungle tree in 95 % of the runs, without dying or a dangerous
 fall, nothing of the trunk left hanging, faster than the baseline.
+
+### 6. Say that an order is queued
+
+Status: open
+
+When an order goes into the queue, the bot writes in the chat: "your order is queued".
+
+Today it writes "Queued as #2, 1 before it." instead (`queued` in `src/config/metadata.json`). Change it there, in `filter.md` and
+in the cases of `tests/test.js`. An order that starts at once gets "OK" as before, not this message.
+
+**Success:** every order that has to wait gets the message once, right after it was given, also from another player. The question
+at a full queue ("queue is filled with 5 orders already, are you sure?") stays; after a yes the message follows.

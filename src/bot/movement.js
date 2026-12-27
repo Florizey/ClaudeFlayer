@@ -83,7 +83,8 @@ const settings = {
   boats: {
     kinds: /(^|_)(boat|raft)$/, seats: 2, // a boat with a chest has one seat
     range: 16, // a player this close counts
-    reach: 3.5, tryEveryMs: 1500, walkTimeoutMs: 8000
+    reach: 3.5, tryEveryMs: 1500, walkTimeoutMs: 8000,
+    aloneMs: 500 // the player is out of the boat for this long: it gets out too
   }
 }
 
@@ -110,9 +111,9 @@ function digGoal (goals, pos, world) {
 
 // Where to stand to throw items to a player? in: their position, the height of the ground under them, the distance
 // → out: a goal on their level (never down in a hole), that far away: a thrown item lands at their feet.
-function throwGoal (goals, pos, ground, distance) {
+function throwGoal (goals, pos, ground, distance, dry = () => true) { // dry: (cell) → not in the water, where it bobs and aims badly
   const goal = new goals.GoalNear(Math.floor(pos.x), ground, Math.floor(pos.z), distance)
-  goal.isEnd = n => Math.abs(Math.hypot(n.x + 0.5 - pos.x, n.z + 0.5 - pos.z) - distance) <= 0.5 && n.y >= ground && n.y <= ground + 1
+  goal.isEnd = n => Math.abs(Math.hypot(n.x + 0.5 - pos.x, n.z + 0.5 - pos.z) - distance) <= 0.5 && n.y >= ground && n.y <= ground + 1 && dry(n)
   goal.ring = distance
   return goal
 }
@@ -939,7 +940,7 @@ function walking (ctx, stairs) {
           let ground = p.y // they may be jumping or flying
           for (let i = 0; i < 4 && (bot.blockAt(v(p.x, ground - 1, p.z)) || {}).boundingBox === 'empty' && !ctx.isWater(bot.blockAt(v(p.x, ground - 1, p.z))) && !ctx.isWater(bot.blockAt(v(p.x, ground, p.z))); i++) ground-- // on the water, or in a boat there: the surface
           try {
-            await smartGoto(Object.assign(throwGoal(goals, pl.entity.position.clone(), ground, far), { toPlayer: true }), token)
+            await smartGoto(Object.assign(throwGoal(goals, pl.entity.position.clone(), ground, far, n => !ctx.isWater(bot.blockAt(v(n.x, n.y, n.z)))), { toPlayer: true }), token)
             if (pl.entity && (Math.abs(ctx.dist(pl.entity) - far) <= 1.2 || ++near >= S('movement').reachTries)) return pl.entity
             continue
           } catch (e) { check(token); log('move', `no good place to throw to ${player}, going close instead`) }
@@ -968,7 +969,7 @@ function walking (ctx, stairs) {
 }
 
 // ================================================================ boats: with the player into the boat, and out again
-function boating (ctx, { B, S }) {
+function boating (ctx, { B, S, swimTo }) {
   const { goals, sleep, log } = ctx
   const C = () => S('movement').boats
   const isBoat = e => !!e && C().kinds.test(e.name || '')
@@ -976,7 +977,7 @@ function boating (ctx, { B, S }) {
   const free = e => riders(e).length < (/chest/.test(e.name) ? 1 : C().seats)
   const entityOf = name => { const p = B().players[name]; return p && p.entity }
   let joined = null // the player it sits in a boat with
-  let lastTry = 0; let busy = false
+  let lastTry = 0; let busy = false; let alone = 0 // since when the player is out of it
 
   // the seat next to the player, else the nearest boat nobody sits in
   function boatFor (player) {
@@ -1008,8 +1009,9 @@ function boating (ctx, { B, S }) {
     const player = name && entityOf(name)
     const boat = boatFor(player)
     if (!boat) throw ctx.fail(`no free boat within ${C().range} blocks`, { reply: { msg: 'notFound', item: 'a boat' } })
+    const together = player && isBoat(player.vehicle) // before it walks there: they may be out again when it sits down, then it gets out too
     if (!await sitDown(boat, token)) throw new Error('could not get into the boat')
-    joined = player && isBoat(player.vehicle) ? name : null
+    joined = together ? name : null
     log('boat', `sat down in the ${boat.name}${joined ? ` with ${joined}` : ''}`)
   }
   // the game's own "get out" is sneaking; the library sends jumping on new versions, which does nothing
@@ -1025,6 +1027,16 @@ function boating (ctx, { B, S }) {
     if (bot.vehicle) throw new Error('could not get out of the boat')
     log('boat', 'got out')
   }
+  // Out of the boat it stands on it, or in the water: no way starts there. Over to the nearest dry ground, unless there is something else to do
+  async function ashore () {
+    const bot = B(); await sleep(300)
+    const below = p => [0, -1].some(y => ctx.isWater(bot.blockAt(p.offset(0, y, 0))))
+    const land = below(bot.entity.position) && ctx.dryLand(S('movement').dangers.landRadius)
+    if (!land || ctx.task() || ctx.reflex()) return
+    log('boat', `over to dry ground at ${land.x},${land.y + 1},${land.z}`)
+    const spot = land.offset(0.5, 1, 0.5)
+    await swimTo(() => spot, () => !!ctx.task() || !!ctx.reflex() || (bot.entity.onGround && !bot.entity.isInWater && !below(bot.entity.position)), {})
+  }
   // Every 250 ms. In: with whoever it follows, or the nearest player when it has nothing to do. Out: when they are out.
   async function tick () {
     const bot = B()
@@ -1034,7 +1046,8 @@ function boating (ctx, { B, S }) {
       if (bot.vehicle) {
         const p = joined && entityOf(joined)
         const riding = riders(bot.vehicle).some(e => e !== bot.entity && e.type === 'player') || (p && isBoat(p.vehicle))
-        if (ctx.orderNeedsLand() || (joined && !riding)) await leave()
+        if (riding || !joined) alone = 0; else alone = alone || Date.now() // the list of who sits where has gaps for a moment
+        if (ctx.orderNeedsLand() || (alone && Date.now() - alone >= C().aloneMs)) { alone = 0; await leave(); await ashore() }
         return
       }
       if (!ctx.freeToRide() || Date.now() - lastTry < C().tryEveryMs) return

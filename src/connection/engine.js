@@ -50,6 +50,22 @@ function rideFix (bot) {
   bot.on('entityMoved', e => { if (e.passengers && e.passengers.length) carry(e) })
   bot.on('entityGone', boat => { inside(boat).forEach(out); if (bot.vehicle === boat) out(bot.entity) })
 }
+// A boat is solid to stand on, the server says so; the physics library knows only blocks. The bot "fell" into the boat it had got out
+// of, the server put it back, and that every tick: it stood there for eight seconds and hardly moved.
+const BOAT = { kinds: /(^|_)(boat|raft)$/, high: 0.5625, half: 0.6875 + 0.3 } // half its width and half the width of a player
+function boatFloor (bot) {
+  if (!bot.physics || !bot.physics.simulatePlayer) return
+  const simulate = bot.physics.simulatePlayer; let boats = []; let looked = 0
+  bot.physics.simulatePlayer = function (state, ...rest) {
+    if (Date.now() - looked > 250) { looked = Date.now(); boats = Object.values(bot.entities).filter(e => BOAT.kinds.test(e.name || '') && e !== bot.vehicle && e.position) }
+    const from = state.pos.y; const result = simulate.call(this, state, ...rest)
+    for (const b of boats) {
+      const top = b.position.y + BOAT.high
+      if (from >= top - 0.05 && state.pos.y < top && Math.abs(state.pos.x - b.position.x) < BOAT.half && Math.abs(state.pos.z - b.position.z) < BOAT.half) { state.pos.y = top; state.vel.y = 0; state.onGround = true }
+    }
+    return result
+  }
+}
 // The head: `force` made it jump to the new direction in one tick, and the usual turn took two seconds for a full circle, so the
 // bot walked sideways and backwards meanwhile. Now:
 //   aiming (dig, hit, throw, look at someone)   a quick turn like with a mouse; a forced look waits until it is there
@@ -90,6 +106,7 @@ function createBot (options) {
   bot.loadPlugin(pathfinder)
   bot.loadPlugin(toolFix)
   bot.loadPlugin(rideFix)
+  bot.loadPlugin(boatFloor)
   bot.loadPlugin(headFix)
   return bot
 }
@@ -125,4 +142,4 @@ async function detect ({ host, port }) {
   return choose(answer.version)
 }
 
-module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, headFix, rideFix }
+module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, headFix, rideFix, boatFloor }

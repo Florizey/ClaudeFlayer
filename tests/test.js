@@ -863,6 +863,12 @@ CASES['the player is on deep water: throws from the bank, does not look for them
   const pool = []; for (let x = 10; x <= 16; x++) for (let z = -3; z <= 3; z++) for (let y = 60; y <= 63; y++) pool.push([x, y, z, 'water'])
   t.world({ blocks: pool, inv: { dirt: 4 }, pat: [12, 64, 0] }); t.ask('give me 2 dirt'); await t.idle(); t.is(t.got, { dirt: 2 }); t.is((await t.info()).at.split(',')[1], '64')
 }
+CASES['a boat is solid: stands on it instead of falling into it, and falls beside it'] = async t => {
+  const boat = { name: 'oak_boat', position: { x: 0, y: 63, z: 0 } }
+  const bot = { entities: { 5: boat }, physics: { simulatePlayer: s => { s.pos.y -= 0.08; s.onGround = false; return s } } }; require('../src/connection/engine').boatFloor(bot)
+  const step = (x, y) => { const s = { pos: { x, y, z: 0 }, vel: { y: -0.08 }, onGround: false }; bot.physics.simulatePlayer(s); return [Math.round(s.pos.y * 1e4) / 1e4, s.onGround] }
+  t.is([step(0.5, 63.5625), step(1.5, 63.5625), step(0, 62)], [[63.5625, true], [63.4825, false], [61.92, false]])
+}
 CASES['never digs the ground a player stands on'] = async t => {
   t.world({ blocks: [[5, 63, 0, 'sand'], [6, 63, 1, 'sand'], [5, 62, 0, 'sand'], [9, 64, 3, 'sand']] }); t.ask('bring me 2 sand'); await t.idle(20000) // P stands at x=5
   t.is([(await t.info([5, 63, 0])).block, (await t.info([6, 63, 1])).block, (await t.info([9, 64, 3])).block, t.said.at(-1)], ['sand', 'sand', 'air', 'I could only get 1 of 2.'])

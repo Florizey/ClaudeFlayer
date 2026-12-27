@@ -357,12 +357,13 @@ function createReflexes (ctx) {
       // a fall during a task: mark the edge it fell from (a teleport is not a fall: same column only)
       if (t && lastDry && lastDry.y - p.y >= d.fallBlocks && Math.hypot(lastDry.x - p.x, lastDry.z - p.z) < 4) markDanger('fall', lastDry, `fell ${Math.round(lastDry.y - p.y)} blocks`)
       if (crossing && crossing.wet) crossing = null // across
+      inWaterSince = 0
       lastDry = p.clone()
       return false
     }
     // idle (no task, no order to swim) in the water for a while: an order ended there, or it was pushed in. Out, too
-    if (!bot.entity.isInWater) inWaterSince = 0
-    else if (!t && !r && !ctx.swimAllowed()) {
+    // (a hop above the water while it swims does not count as out)
+    if (bot.entity.isInWater && !t && !r && !ctx.swimAllowed()) {
       inWaterSince = inWaterSince || Date.now()
       if (Date.now() - inWaterSince < d.idleWaterMs) return false
       inWaterSince = 0; bg(getOutOfWater('in the water while idle')); return true

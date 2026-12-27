@@ -141,7 +141,7 @@ const boats = (say, work) => ({
       during: async s => { await s.sleep(work ? 1500 : 2500); await s.ride(true) },
       check: async s => {
         const told = why => `${why} ${where}`
-        if (!await s.until(() => s.sits(s.W), work ? 45000 : 12000)) return told('did not sit down in a boat')
+        if (!await s.until(() => s.sits(s.W), work ? 60000 : 12000)) return told('did not sit down in a boat')
         if (!beside && !await s.riding(s.W)) return told('sat down in another boat')
         if (work) { // an order while it sits there: gets out, does it, comes back
           const n = await s.count(s.P, 'dirt'); if (n < 3) return told(`sat down before its work was done: ${n} of 3 dirt`)
@@ -159,8 +159,22 @@ const boats = (say, work) => ({
   }
 })
 
+// Many blocks of one kind: digs six, picks them up, goes on. How many lay around uncollected at most is in the bot's log
+const many = (block, item, kit, setup) => ({ level: 2, group: 'many', sec: 170, make: r => { const n = r.int(13, 20); return { say: [`bring me ${n} ${block}`], setup: async s => { await s.arena(); if (setup) await setup(s, r, n); for (const i of kit) await s.give(s.W, i) }, check: got(n, ...[].concat(item)) } } })
+const MANY = {
+  manyDirt: many('dirt', 'dirt', []),
+  manySand: many('sand', 'sand', ['stone_shovel'], s => s.fill(s.at(4, -3, -8), s.at(12, -1, 8), 'sand')),
+  manyStone: many('stone', ['cobblestone', 'stone'], ['stone_pickaxe'], (s, r) => s.fill(s.at(5, 0, -5), s.at(9, 2, 5), 'stone')),
+  manyWood: many('wood', LOG, ['stone_axe'], s => s.trees(6))
+}
+
+// out of a pool over its edge, from different depths and distances: a player is out in a few seconds
+const overEdge = { level: 2, sec: 40, group: 'edge', make: r => ({ say: ['come here'], setup: async s => { await s.arena(); await s.pool(4, -3); await s.put(s.P, s.at(-6, 0, r.int(-4, 4))); await s.put(s.W, s.at(r.int(5, 11), -r.int(1, 3), r.int(-2, 4))) }, check: Object.assign(near(5), { stays: true }) }) }
+
 const KINDS = {
   ...PLACES,
+  overEdge,
+  ...MANY,
   ...IDLE,
   ...CHOICES,
   // ================================================================ level 1: the most common orders

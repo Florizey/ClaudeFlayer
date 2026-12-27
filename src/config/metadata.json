@@ -30,7 +30,7 @@
     "notReceived": "I dropped your items at {coordinates} but you haven't received them",
     "queued": "Queued as #{id}, {ahead} before it.",
     "queueFull": "queue is filled with {max} orders already, are you sure?",
-    "noConfirmation": "I haven't received any confirmation, cancelling the task",
+    "noConfirmation": "no confirmation - cancelled the request",
     "whereBase": "Where is your base located?",
     "noAnswer": "I haven't received an answer, cancelling the task",
     "swim": "I'm a really bad swimmer, are you sure you want to continue?"

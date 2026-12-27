@@ -98,8 +98,36 @@ const CHOICES = {
   walkEarth: choice('walk', r => ({ mat: 'dirt', thick: r.int(2, 4), walls: 1, gap: r.int(3, 5), kit: [] }))
 }
 
+// Without an order: where it looks, and what it does after a minute. The server says it, not the bot
+const looks = async s => { // → degrees between where it looks and the face of the player
+  const m = /\[(-?[\d.]+)f, (-?[\d.]+)f\]/.exec(await s.rc(`data get entity ${s.W} Rotation`)); const [a, b] = [await s.pos(s.W), await s.pos(s.P)]; const [dx, dy, dz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+  const yaw = Math.atan2(-dx, dz) * 180 / Math.PI; const pitch = -Math.atan2(dy, Math.hypot(dx, dz)) * 180 / Math.PI
+  return { yaw: Number(m[1]), off: Math.max(Math.abs(((Number(m[1]) - yaw) % 360 + 540) % 360 - 180), Math.abs(Number(m[2]) - pitch)) }
+}
+const IDLE = {
+  idleFace: { level: 1, group: 'idle', sec: 60, make: r => ({ say: ['come here'], setup: s => s.arena(), check: Object.assign(async s => {
+    await s.sleep(6500); const bad = []
+    for (let i = 0; i < 6; i++) { const w = await s.pos(s.W); const a = r() * 2 * Math.PI; const d = r.int(3, 6); await s.rc(`tp ${s.P} ${w[0] + Math.cos(a) * d} ${w[1]} ${w[2] + Math.sin(a) * d}`); await s.sleep(1000); const { off } = await looks(s); if (off > 12) bad.push(Math.round(off)) }
+    return bad.length ? `did not look at the face in ${bad.length} of 6 places (${bad.join(', ')} degrees off)` : null
+  }, { stays: true }) }) },
+  idleDance: { level: 1, group: 'idle', sec: 60, make: r => ({ say: ['come here'], setup: async s => { await s.arena(); await s.rc('scoreboard objectives add tsneak minecraft.custom:minecraft.sneak_time'); await s.rc(`scoreboard players add ${s.W} tsneak 0`) }, check: Object.assign(async s => {
+    await s.sleep(6500); const y = (await s.pos(s.W))[1]; const t0 = Date.now(); const was = await s.score(s.W, 'tsneak'); let began = 0; let turned = 0; let yaw = null; let high = 0
+    while (Date.now() - t0 < (began ? began + 6000 : 85000)) {
+      await s.sleep(200); high = Math.max(high, (await s.pos(s.W))[1] - y); if (!began && await s.score(s.W, 'tsneak') > was) began = Date.now() - t0
+      if (began) { const now = (await looks(s)).yaw; if (yaw !== null) turned += Math.abs(((now - yaw) % 360 + 540) % 360 - 180); yaw = now }
+    }
+    if (!began) return 'did not dance in 85 s'
+    if (began < 50000) return `danced after only ${Math.round(began / 1000)} s`
+    if (high > 0.1) return `jumped (${high.toFixed(2)} high)`
+    if (turned < 60) return `hardly turned (${Math.round(turned)} degrees)`
+    const w = await s.pos(s.W); await s.put(s.P, s.at(w[0] - s.o[0] > 0 ? -14 : 14, 0, 0)); await s.sleep(7000); const [a, b] = [await s.score(s.W, 'tsneak'), (await s.sleep(1500), await s.score(s.W, 'tsneak'))]
+    return b > a ? 'still danced after the player had gone' : near(10)(s)
+  }, { stays: true }) }) }
+}
+
 const KINDS = {
   ...PLACES,
+  ...IDLE,
   ...CHOICES,
   // ================================================================ level 1: the most common orders
   come: { level: 1, make: r => { const d = r.int(12, 28); return { say: [r.pick(['come here', 'come to me please', 'can you come here?'])], setup: async s => { await s.wild(); await s.put(s.W, await s.ground(d * (r() < 0.5 ? -1 : 1), r.int(-8, 8))) }, check: near(5) } } },

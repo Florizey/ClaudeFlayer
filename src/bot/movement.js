@@ -433,8 +433,10 @@ function staircases (ctx) {
 
   // Step blocks to build up with, dug out of the ground around it: aside, or one step down, never under its feet. → whether it has `want`
   const stepBlocks = () => B().inventory.items().filter(i => C().stepBlocks.test(i.name)).reduce((n, i) => n + i.count, 0)
-  async function gatherSteps (want, token) {
-    for (let tries = 0; stepBlocks() < want && tries < want + 6; tries++) {
+  // height: how far up it has to go from the start; digging takes it lower, so that it needs more
+  async function gatherSteps (height, spare, token) {
+    const y = feet().y; const need = () => height + y - feet().y + spare
+    for (let tries = 0; stepBlocks() < need() && tries < height + spare + 10; tries++) {
       const from = feet(); let best = null
       for (const d of DIRS) for (const dy of [0, -1]) {
         const m = step(from, d, dy); if (!isFloor(at(m.floor))) continue
@@ -442,11 +444,11 @@ function staircases (ctx) {
         const drops = q => { const b = at(q); return digCost(b) < Infinity && (!b.harvestTools || B().inventory.items().some(i => b.harvestTools[i.type])) }
         if (digs.length && digs.every(drops) && (!best || digs.length * 2 + dy > best.score)) best = { m, score: digs.length * 2 + dy }
       }
-      if (!best) return false
-      if (!tries) log('stairs', `digging up to ${want} step blocks to build up with`)
-      try { await run([best.m], token); await sleep(300) } catch (e) { check(token); return stepBlocks() >= want }
+      if (!best) break
+      if (!tries) log('stairs', `digging up to ${need()} step blocks to build up with`)
+      try { await run([best.m], token); await sleep(300) } catch (e) { check(token); break }
     }
-    return stepBlocks() >= want
+    return stepBlocks() >= need() - spare
   }
 
   // ---------------------------------------------------------------- the way back
@@ -733,12 +735,13 @@ function walking (ctx, stairs) {
         if (target && !dug && !base.dig && !base.scaffold) { dug = true; if (await stairs.digTo(goal, target, token)) return }
         if (scaffolded || base.scaffold || !S('movement').stepUpWhenStuck) break
         // up with blocks: how high? None left: digs some; that is not possible either: asks for them, and says so
+        const spare = 6 // some go sideways, and from the top of its pillar over to the edge
         const high = target ? Math.ceil(target.y - bot.entity.position.y) : 0
-        if (!base.dig && high > 1 && high <= 20 && stairs.trapped() && stairs.stepBlocks() < high && !await stairs.gatherSteps(high + 2, token)) {
-          throw ctx.fail(`shut in at ${key(bot.entity.position.floored())}, needs blocks to build up`, { reply: { msg: 'need', item: `${high} dirt to get out of here` } })
+        if (!base.dig && high > 1 && high <= 20 && stairs.trapped() && stairs.stepBlocks() < high + spare && !await stairs.gatherSteps(high, spare, token)) {
+          throw ctx.fail(`shut in at ${key(bot.entity.position.floored())}, has ${stairs.stepBlocks()} blocks, needs more to build up`, { reply: { msg: 'need', item: `${high} dirt to get out of here` } })
         }
         scaffolded = true
-        log('move', `no way from ${key(bot.entity.position.floored())}${target ? ` to ${key(target.floored())}` : ''}, retrying with step-up blocks allowed`)
+        log('move', `no way from ${key(bot.entity.position.floored())}${target ? ` to ${key(target.floored())}` : ''}, retrying with step-up blocks allowed (${stairs.stepBlocks()} of them)`)
         ctx.setMoves({ ...base, leaves: true, scaffold: true }, token)
       }
     } finally { bot.off('path_update', compare); if (scaffolded || cutting) ctx.setMoves(base, token) }

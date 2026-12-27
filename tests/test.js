@@ -837,6 +837,21 @@ CASES['a long way round to a player: digs when that is faster, walks when it is 
   const stone = await come('stone', 60); t.is(stone[0], 'stone'); t.has(stone[1], ': walking') // by hand: far too slow
   const build = await come('oak_planks', 90); t.is(build[0], 'oak_planks')
 }
+CASES['shut in with earth below: digs its step blocks itself, asks only when there is nothing to dig'] = async t => {
+  const pit = floor => { const b = []; for (let x = -14; x <= 14; x++) for (let z = -14; z <= 14; z++) for (let y = 60; y <= 68; y++) { const inside = Math.abs(x) <= 2 && Math.abs(z) <= 2; if (!inside || y < 62) b.push([x, y, z, 'obsidian']); else if (y < 64) b.push([x, y, z, floor]) } return b }
+  const come = async floor => { t.world({ reset: true }); t.world({ blocks: pit(floor), pat: [20, 69, 0], set: { pos: [0.5, 64, 0.5], failWalks: 5 } }); t.ask('come here'); await t.idle(9000); return t.cmd('events', { n: 30 }) }
+  t.has(await come('dirt'), 'step blocks to build up with'); t.is(t.said.some(s => /I need/.test(s)), false)
+  await come('obsidian'); t.is(t.said.some(s => /I need \d+ dirt to get out of here/.test(s)), true)
+}
+CASES['idle: looks at the player and follows them with its eyes, dances after a while, stops for an order'] = async t => {
+  const face = async () => { const l = (await t.info()).looked; return l && [Math.round(l[0]), l[1] > 65 && l[1] < 66, Math.round(l[2])] }
+  t.ask('come here'); await t.idle(); await sleep(700); const [x, , z] = (await t.info()).at.split(',').map(Number)
+  for (const [dx, dz] of [[1, 1], [0, -1]]) { t.world({ pat: [x + dx, 64, z + dz] }); await sleep(300); t.is(await face(), [x + dx, true, z + dz]) }
+  await sleep(1500); t.has(await t.cmd('events', { n: 20 }), '[idle] dancing')
+  t.ask('come here'); await t.idle(); await sleep(150); const keys = (await t.info()).keys
+  t.is([keys.some(([k, on]) => k === 'sneak' && on), keys.filter(([k]) => k === 'sneak').at(-1)[1], keys.some(([k, on]) => k === 'jump' && on)], [true, false, false])
+}
+CASES['idle: looks at the player and follows them with its eyes, dances after a while, stops for an order'].tuning = [['startAfterSeconds: 5', 'startAfterSeconds: 0.2'], ['afterSec: 60', 'afterSec: 1.2'], ['beatMs: 420', 'beatMs: 100']]
 CASES['never digs the ground a player stands on'] = async t => {
   t.world({ blocks: [[5, 63, 0, 'sand'], [6, 63, 1, 'sand'], [5, 62, 0, 'sand'], [9, 64, 3, 'sand']] }); t.ask('bring me 2 sand'); await t.idle(20000) // P stands at x=5
   t.is([(await t.info([5, 63, 0])).block, (await t.info([6, 63, 1])).block, (await t.info([9, 64, 3])).block, t.said.at(-1)], ['sand', 'sand', 'air', 'I could only get 1 of 2.'])
@@ -855,6 +870,7 @@ async function runCase (name, fn, port) {
   edit('src/config/profiles/ClaudeFlayer.json', [['"port": 3000', `"port": ${port}`]])
   edit('src/config/metadata.json', [['"minIntervalMs": 1100', '"minIntervalMs": 10'], ['"confirmWindowSec": 20', '"confirmWindowSec": 1.5'], ['"agentWaitSec": 180', '"agentWaitSec": 4'], ['"needWaitSec": 120', '"needWaitSec": 2.5']])
   edit('src/config/tuning.js', [['[3000, 5000, 5000, 5000]', '[400, 400, 400, 400]'], ['dropGiveUpSec: 5', 'dropGiveUpSec: 1'], ['chaseGiveUpSec: 15', 'chaseGiveUpSec: 0.8']])
+  edit('src/config/tuning.js', fn.tuning || []) // a case that waits for something slow
   edit('src/bot/movement.js', [['lookMs: 700', 'lookMs: 5'], ['stallSec: 6', 'stallSec: 0.6'], ['answerSec: 60', 'answerSec: 1.5'], ['idleWaterMs: 4000', 'idleWaterMs: 300']])
   edit('src/api/sender_api.js', [['Date.now() - lastSaid.t < 5000', 'Date.now() - lastSaid.t < 5']])
   const env = { ...process.env, TEST_MC: fn.mc || '1.21.11' }; for (const k of Object.keys(env)) if (k.startsWith('CLAUDEFLAYER_')) delete env[k]

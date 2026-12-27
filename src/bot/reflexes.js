@@ -498,7 +498,7 @@ function createReflexes (ctx) {
 
 // ================================================================ idle: what it does with no order. A player's stop pauses it until the next order, `idle on=false` turns it off
 function createIdle (ctx) {
-  const { goals, Vec3, log } = ctx
+  const { goals, Vec3, log, sleep } = ctx
   const B = () => ctx.bot
   let enabled = true
   let paused = false
@@ -525,6 +525,45 @@ function createIdle (ctx) {
     const there = !lost.target || bot.entity.position.distanceTo(lost.target) < 5
     if (there || Date.now() - lost.movedAt > 8000) { lost.said = true; ctx.say(ctx.template('lost')) }
   }
+
+  // ---- standing by: eyes on the nearest player, and after a minute in the same place a little dance
+  let stood = null // in the same place since: { pos, t }
+  let dancing = false; let restUntil = 0
+  const between = ([a, b]) => a + Math.random() * (b - a)
+  const free = () => ctx.spawned() && enabled && !paused && active && !ctx.task() && !ctx.reflex() && !ctx.isEating() && !B().vehicle
+  function watch () {
+    if (!free()) { stood = null; return }
+    const bot = B(); const cfg = ctx.opt('idle'); const now = Date.now()
+    if (!stood || stood.pos.distanceTo(bot.entity.position) > 1) stood = { pos: bot.entity.position.clone(), t: now }
+    if (dancing || bot.pathfinder.isMoving()) return
+    if (cfg.dance && now - stood.t > cfg.dance.afterSec * 1000 && now > restUntil && bot.entity.onGround && !bot.entity.isInWater) return dance(cfg.dance)
+    const p = cfg.face && ctx.nearestPlayer(cfg.face.range)
+    if (p) bot.lookAt(p.position.offset(0, p.eyeHeight || p.height * 0.9, 0)).catch(() => {})
+  }
+  // Shift in a rhythm, swaying, now and then once around. Ends at once for an order, a danger, or when it has to walk
+  async function dance ({ beatMs, beats, restSec }) {
+    const bot = B(); const here = bot.entity.position.clone(); let base = bot.entity.yaw; let yaw = base; let last = ''
+    dancing = true; log('idle', 'dancing')
+    const on = () => free() && !bot.pathfinder.isMoving() && bot.entity.position.distanceTo(here) < 1
+    const shift = down => bot.setControlState('sneak', down)
+    const turn = async (to, ms) => { // softly, like with a mouse. The pitch is never exactly 0: that means walking (engine.js)
+      const from = yaw; const t0 = Date.now()
+      for (let part = 0; part < 1 && on();) { part = Math.min(1, (Date.now() - t0) / ms); yaw = from + (to - from) * (1 - Math.cos(Math.PI * part)) / 2; bot.look(yaw, 0.05).catch(() => {}); await sleep(50) }
+    }
+    const moves = {
+      sway: async () => { for (let i = 0; i < 4 && on(); i++) { shift(i % 2 === 0); await turn(base + (i % 2 ? -1 : 1) * between([0.3, 0.6]), beatMs) } },
+      bob: async () => { for (let i = 0; i < 4 && on(); i++) { shift(true); await sleep(beatMs / 2); shift(false); await sleep(beatMs / 2) } },
+      spin: async () => { const way = Math.random() < 0.5 ? 1 : -1; shift(false); await turn(base + way * 2 * Math.PI, 4 * beatMs); base += way * 2 * Math.PI; shift(true); await sleep(beatMs / 2); shift(false) }
+    }
+    try {
+      for (let beat = 0, end = between(beats); beat < end && on(); beat += 4) {
+        const names = Object.keys(moves).filter(n => n !== last); last = names[Math.floor(Math.random() * names.length)]
+        await moves[last]()
+      }
+      shift(false); if (on()) await turn(base, beatMs)
+    } finally { shift(false); dancing = false; restUntil = Date.now() + between(restSec) * 1000 }
+  }
+  setInterval(watch, 100).unref()
 
   async function tick () {
     const bot = B()

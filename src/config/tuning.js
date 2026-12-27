@@ -87,7 +87,10 @@ module.exports = {
     followRange: 48, // followNearestPlayer looks this far (an action's own range wins)
     actions: [
       { type: 'followNearestPlayer', distance: 7 }
-    ]
+    ],
+    face: { range: 16 }, // standing by: looks at the face of the nearest player this close, and follows it
+    // in the same place for afterSec without an order: a little dance of so many beats, then a break of restSec. Never a jump
+    dance: { afterSec: 60, beatMs: 420, beats: [12, 24], restSec: [20, 60] }
   },
 
   // Giving, collecting drops, chests, crafting.

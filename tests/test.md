@@ -57,10 +57,6 @@ Never: break or place blocks at player builds, dig straight down, take a deadly 
 
 Don't make the bot's movement too robotic, those rules should be followed: Don't move backwards, Don't make very fast movements (unnatural), Don't make anything that a normal player wouldn't do. This is very important - follow this during your testings. Right now the bot moves it's head chaotically while doing tasks, it should not do so. 
 
-### Idle
-
-When the bot is idle and stays in the same place for 1 minute +, it should start dancing. Figure out something - don't jump but use shift and turn around. This should also look natural. Also when the bot does not have any orders and follows the player it should look to the player'f face and follow it.
-
 The bot should find the best path to the player by analyzing the terrain. Sometimes it is faster to dig to the player than to walk
 to them, sometimes the other way round: calculate both and always take the best one. Count what each really costs: walking,
 climbing and swimming time, digging time with the tools it carries, danger. The rules above still hold: a way that looks robotic
@@ -69,6 +65,15 @@ is not the best one, and it never digs at player builds or straight down.
 **Success:** it reaches the player within 3 minutes, without dying or asking for help, in 95 % of the runs. Baseline first, one
 cause at a time, some places only for scoring, report the results. Also places where digging is clearly faster and places where
 walking is: it picks the faster one in 95 % of them.
+
+### Idle
+
+Status: done, 2026-12-28. Before: neither. After: 42 of 42 scoring orders (`--kinds=idle`). Settings: `idle` in `src/config/tuning.js`.
+
+When the bot is idle and stays in the same place for 1 minute +, it should start dancing. Figure out something - don't jump but use shift and turn around. This should also look natural. Also when the bot does not have any orders and follows the player it should look to the player'f face and follow it.
+
+**Success:** in 95 % of the runs it looks at the face of the nearest player within a second, wherever they go, and dances after a
+minute in the same place, without a jump. It stops at once for an order or when the player walks away.
 
 ### 2. Boats
 

@@ -35,7 +35,7 @@ function createBot () {
     username: 'Bot', version: 'test', registry, health: 20, food: 20, oxygenLevel: 20, game: { dimension: 'overworld', serverViewDistance: 5 }, time: { timeOfDay: 0 },
     entity: { id: 1, position: new Vec3(0, 64, 0), yaw: 0, eyeHeight: 1.62, onGround: true, isInWater: false }, players: { Bot: {}, P: { username: 'P', entity: P }, Q: { username: 'Q', entity: Q } }, world: { raycast: () => null },
     inventory: { slots: [], items: () => Object.entries(inv).flatMap(([n, c]) => { const out = []; for (; c > 0; c -= 64) out.push({ name: n, type: registry.itemsByName[n].id, count: Math.min(64, c) }); return out }) },
-    loadPlugin: p => plugins.push(p), quit () {}, clearControlStates () {}, stopDigging () {}, setControlState: (k, on) => { if (k === 'forward' && on && looked) { bot.entity.position = new Vec3(looked.p.x, Math.round(looked.p.y - 1.6), looked.p.z); path.push(K(bot.entity.position)); pick() } }, lookAt: async p => { looked = { p, t: Date.now() } }, look: async () => {}, unequip: async () => { world.held = null; bot.heldItem = null },
+    loadPlugin: p => plugins.push(p), quit () {}, clearControlStates () {}, stopDigging () {}, setControlState: (k, on) => { (world.keys = world.keys || []).push([k, on]); if (world.keys.length > 400) world.keys.shift(); if (k === 'forward' && on && looked) { bot.entity.position = new Vec3(looked.p.x, Math.round(looked.p.y - 1.6), looked.p.z); path.push(K(bot.entity.position)); pick() } }, lookAt: async p => { looked = { p, t: Date.now() } }, look: async () => {}, unequip: async () => { world.held = null; bot.heldItem = null },
     chat: text => process.send({ said: text }),
     consume: async () => { const f = Object.keys(inv).find(n => registry.foodsByName[n]); add(f, -1); bot.food = 20 },
     blockAt: p => { const b = registry.blocksByName[name(p)]; return { ...b, type: b.id, position: new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)), getProperties: () => { const how = (blocks.get(K(p)) || '').split(':')[1]; return /_log$/.test(b.name) ? { axis: how || 'y' } : /_leaves$/.test(b.name) ? { persistent: how === 'placed' } : {} } } },
@@ -108,7 +108,7 @@ function createBot () {
       const moves = mv && { liquidCost: mv.liquidCost, maxDropDown: mv.maxDropDown, infiniteLiquidDropdownDistance: mv.infiniteLiquidDropdownDistance }
       const at = m.ask.cost === 'unloaded' ? {} : m.ask.cost && { position: new Vec3(...m.ask.cost) } // unloaded: the pathfinder's stand-in block, no position
       const cost = at && mv ? [...mv.exclusionAreasStep, ...(mv.exclusionAreasBreak || []), ...(mv.exclusionAreasPlace || [])].reduce((s, f) => s + f(at), 0) : undefined
-      process.send({ riding: !!bot.vehicle, hits: world.hits || [], chests, inv, trace, throws, path, under, at: K(bot.entity.position), block: m.ask.block && name(new Vec3(...m.ask.block)), moves, cost })
+      process.send({ keys: world.keys || [], looked: looked ? [looked.p.x, looked.p.y, looked.p.z] : null, riding: !!bot.vehicle, hits: world.hits || [], chests, inv, trace, throws, path, under, at: K(bot.entity.position), block: m.ask.block && name(new Vec3(...m.ask.block)), moves, cost })
     }
   })
   // like mineflayer: plugins are put in later (once the server lets it), in the order they were loaded

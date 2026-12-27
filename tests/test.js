@@ -825,6 +825,10 @@ CASES['its head is in leaves: breaks them before it walks, but nothing of a buil
   t.world({ blocks: [[0, 65, 0, 'oak_leaves']], set: { pos: [0.5, 64, 0.5] } }); t.has(await t.cmd('goto', { x: 12, y: 64, z: 0 }), 'at 12,64,0'); t.is((await t.info([0, 65, 0])).block, 'air')
   t.world({ blocks: [[0, 65, 0, 'oak_planks']], set: { pos: [0.5, 64, 0.5] } }); await t.cmd('goto', { x: 12, y: 64, z: 0 }); t.is((await t.info([0, 65, 0])).block, 'oak_planks')
 }
+CASES['collect takes everything that lies around, also when it is a lot'] = async t => {
+  for (let i = 0; i < 45; i++) t.world({ item: ['dirt', 1, [(i % 9) * 3 - 12, 0, Math.floor(i / 9) * 3 - 6]] })
+  t.has(await t.cmd('collect'), 'collected 45 drops')
+}
 CASES['never digs the ground a player stands on'] = async t => {
   t.world({ blocks: [[5, 63, 0, 'sand'], [6, 63, 1, 'sand'], [5, 62, 0, 'sand'], [9, 64, 3, 'sand']] }); t.ask('bring me 2 sand'); await t.idle(20000) // P stands at x=5
   t.is([(await t.info([5, 63, 0])).block, (await t.info([6, 63, 1])).block, (await t.info([9, 64, 3])).block, t.said.at(-1)], ['sand', 'sand', 'air', 'I could only get 1 of 2.'])

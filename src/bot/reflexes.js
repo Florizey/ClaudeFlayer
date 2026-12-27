@@ -1,1 +1,467 @@
-// What the bot does by itself: fight back, eat, escape danger, idle.
+'use strict'
+// What the bot does by itself, without an order: fighting back, escaping lava and water, eating, armor, following when idle.
+// Numbers: src/config/tuning.js combat, food, equipment, idle; movement.js dangers. Boats: movement.js.
+
+// ================================================================ reflexes: fight back, defend players, retreat, escape lava and fire, get air, get out of water, eat, wear armor.
+// A reflex pauses the running task (ctx.beginReflex) and resumes it when it ends (ctx.endReflex)
+function createReflexes (ctx) {
+  const { goals, sleep, log } = ctx
+  const B = () => ctx.bot
+  const C = () => ctx.opt('combat')
+  const F = () => ctx.opt('food')
+  const E = () => ctx.opt('equipment')
+  const active = id => { const r = ctx.reflex(); return !!r && r.id === id }
+  const { dist, label, isHostile, nearestPlayer } = ctx
+  const bg = p => { if (p && p.catch) p.catch(e => log('error', e.message)) }
+
+  // ---- fighting
+  // Can the bot clearly see this entity? (in range and no solid block between its eyes and the target)
+  function canSee (e, range) {
+    const bot = B()
+    if (!e || !e.position || dist(e) > range) return false
+    const eye = bot.entity.position.offset(0, bot.entity.eyeHeight || 1.62, 0)
+    const target = e.position.offset(0, (e.height || 1) * 0.6, 0)
+    const d = eye.distanceTo(target)
+    const hit = bot.world.raycast(eye, target.minus(eye).normalize(), d, b => b.boundingBox === 'block')
+    return !hit || hit.position.offset(0.5, 0.5, 0.5).distanceTo(eye) >= d - 0.7
+  }
+  // A player got hurt: if a hostile mob is next to them and the bot can clearly see it, fight it. No retreat.
+  function onPlayerHurt (player) {
+    const c = C()
+    if (!c.helpPlayers || player.username === B().username) return
+    const r = ctx.reflex()
+    if (r && (r.name === 'escape' || (r.name === 'defend' && r.guarding))) return
+    let mob = null
+    for (const e of Object.values(B().entities)) {
+      if (!e.position || !isHostile(e)) continue
+      const d = e.position.distanceTo(player.position)
+      if (d < (c.ranged.test(e.name) ? c.rangedThreatRange : c.playerThreatRange) && (!mob || d < mob.position.distanceTo(player.position))) mob = e
+    }
+    if (!mob || !canSee(mob, c.helpRange)) return
+    bg(defend(mob, player.username))
+  }
+  function onHurt (entity) {
+    const bot = B()
+    if (!ctx.spawned() || !bot.entity) return
+    if (entity.type === 'player' && entity.id !== bot.entity.id) return onPlayerHurt(entity)
+    if (entity.id !== bot.entity.id) return
+    const r = ctx.reflex()
+    if (r && ['escape', 'retreat'].includes(r.name)) return
+    if (r && r.guarding) return // defending a player: keep fighting whatever it costs
+    // Players hitting the bot are ignored. Only hostile mobs trigger a reaction.
+    const c = C()
+    let mob = null
+    for (const e of Object.values(bot.entities)) {
+      if (e === bot.entity || !e.position || !isHostile(e)) continue
+      const d = dist(e)
+      if (d < (c.ranged.test(e.name) ? c.rangedThreatRange : c.meleeThreatRange) && (!mob || d < dist(mob))) mob = e
+    }
+    if (!mob || c.onMobAttack !== 'fight') return
+    if (bot.health <= c.retreatHealthBelow && retreatToPlayer(mob)) return
+    bg(defend(mob))
+  }
+  // guarding = name of the player being defended: then it never retreats.
+  async function defend (target, guarding = null) {
+    const bot = B()
+    const r = ctx.reflex()
+    if (r && r.name === 'defend' && r.target === target.id) return
+    const id = ctx.beginReflex('defend', guarding ? `defending ${guarding} from ${label(target)}` : `fighting ${label(target)}`)
+    Object.assign(ctx.reflex(), { target: target.id, guarding })
+    const c = C()
+    const limits = guarding ? c.guard : c.fight
+    await equipWeapon()
+    bot.pathfinder.setGoal(new goals.GoalFollow(target, c.chaseDistance), true)
+    const started = Date.now()
+    while (active(id)) {
+      const e = bot.entities[target.id]
+      if (!e || !e.isValid) return ctx.endReflex(`${label(target)} gone`)
+      if (dist(e) > limits.maxDistance || Date.now() - started > limits.timeoutMs) return ctx.endReflex('target out of range')
+      if (!guarding && bot.health <= c.retreatHealthBelow && retreatToPlayer(e)) return
+      if (dist(e) < c.hitRange) await hit(e)
+      await sleep(c.swingMs)
+    }
+  }
+  // Low health: run to the nearest player instead of running away. Returns false if nobody is in range.
+  function retreatToPlayer (mob) {
+    const bot = B()
+    const c = C()
+    const p = nearestPlayer(c.retreatPlayerRange)
+    if (!p) return false
+    const id = ctx.beginReflex('retreat', `low health (${Math.round(bot.health)}), going to ${p.username}`)
+    bot.pathfinder.setGoal(new goals.GoalFollow(p, 2), true)
+    const started = Date.now()
+    bg((async () => {
+      while (active(id)) {
+        const pl = bot.entities[p.id]
+        if (!pl) return ctx.endReflex(`${p.username} out of sight`)
+        if (dist(pl) < 3.5 || Date.now() - started > c.retreatTimeoutMs) return ctx.endReflex(`with ${p.username}`)
+        await sleep(400)
+      }
+    })())
+    return true
+  }
+
+  // ---- lava, fire, air
+  const hazardAt = p => { const b = B().blockAt(p); return !!b && /lava|fire/.test(b.name) }
+  const inHazard = () => B().entity.isInLava || hazardAt(B().entity.position)
+  function findSafeSpot (radius) {
+    const bot = B()
+    const spots = bot.findBlocks({ matching: b => b.boundingBox === 'block' && !/magma|cactus|lava|fire/.test(b.name), useExtraInfo: true, maxDistance: radius, count: 200 })
+    return spots
+      .filter(p => [1, 2].every(dy => { const b = bot.blockAt(p.offset(0, dy, 0)); return b && b.boundingBox === 'empty' && !/lava|fire/.test(b.name) }))
+      .sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position))[0]
+  }
+  async function escapeHazard () {
+    const bot = B()
+    const id = ctx.beginReflex('escape', 'in lava/fire, getting out')
+    const spot = findSafeSpot(8)
+    const started = Date.now()
+    while (active(id)) {
+      const elapsed = Date.now() - started
+      if (!inHazard() && elapsed > 400) { bot.clearControlStates(); return ctx.endReflex('safe') }
+      if (elapsed > 10000) { bot.clearControlStates(); return ctx.endReflex('no way out found') }
+      if (spot) await bot.lookAt(spot.offset(0.5, 1.6, 0.5), true)
+      for (const k of ['forward', 'jump', 'sprint']) bot.setControlState(k, true)
+      await sleep(150)
+    }
+  }
+
+  // ---- water and holes during a task: mark the spot as a danger zone, get out, go on (paths then avoid it)
+  const M = () => ctx.opt('movement')
+  let lastDry = null // where it last stood on dry ground
+  let plannedWater = [] // water steps of the current route: walking into those is on purpose
+  let crossing = null // { args, wet }: the task whose way leads through water; wet: it is in there
+  const isWater = b => ctx.isWater(b)
+  function onPath (r) {
+    const bot = B()
+    plannedWater = (r && r.path ? r.path : []).filter(n => isWater(bot.blockAt(n)) || isWater(bot.blockAt(n.offset ? n.offset(0, -1, 0) : n))).map(n => [n.x, n.y, n.z])
+    // The swim question belongs to the start of an order (policies.js, the first look of mine, attack/hunt), never to the
+    // walking: a way that has to cross water is simply taken. The whole crossing is on purpose, also when it plans again
+    // halfway; it ends on dry ground. Falling in without such a plan is still handled by the get-out reflex.
+    const t = ctx.task()
+    if (t && !bot.entity.isInWater) crossing = plannedWater.length ? { args: t.args, wet: false } : null
+  }
+  const onPurpose = p => plannedWater.some(n => Math.abs(n[0] - p.x) <= 1.5 && Math.abs(n[2] - p.z) <= 1.5 && Math.abs(n[1] - p.y) <= 2)
+  // nearest water block within 5 with air right above it (a place to breathe), or null
+  function openWater (bot) {
+    const me = bot.entity.position.floored()
+    let best = null; let bestD = Infinity
+    for (let dx = -5; dx <= 5; dx++) for (let dz = -5; dz <= 5; dz++) for (let dy = -1; dy <= 3; dy++) {
+      const p = me.offset(dx, dy, dz); const w = bot.blockAt(p); const up = bot.blockAt(p.offset(0, 1, 0))
+      if (!isWater(w) || !ctx.isAir(up)) continue
+      const dist = Math.hypot(dx, dy, dz); if (dist > 0 && dist < bestD) { best = p; bestD = dist }
+    }
+    return best
+  }
+  function markDanger (kind, p, why) {
+    const d = M().dangers
+    const pos = [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)]
+    const pond = kind === 'water' && pondAround(pos)
+    if (pond) {
+      ctx.memory.addDanger({ kind, pos: pond.pos, r: pond.r, minutes: d.minutes, cost: d.cost, wet: true })
+      return log('danger', `${why}: avoiding the water around ${pond.pos.join(' ')} (radius ${pond.r}) for ${d.minutes} min`)
+    }
+    ctx.memory.addDanger({ kind, pos, r: d.radius, minutes: d.minutes, cost: d.cost })
+    log('danger', `${why}: avoiding ${pos.join(' ')} for ${d.minutes} min`)
+  }
+  // the water it fell into, as a whole (a pond, a river bend): the connected water columns near that height, up to
+  // pondMax blocks away. out: { pos, r } around all of it, or null when there is no body of water to speak of
+  function pondAround ([x, y, z]) {
+    const bot = B(); const d = M().dangers
+    const wetCol = (cx, cz) => [-1, 0, 1].some(dy => isWater(bot.blockAt(new ctx.Vec3(cx, y + dy, cz))))
+    const seen = new Set([`${x},${z}`]); const queue = [[x, z]]; const cells = []
+    while (queue.length && cells.length < d.pondCells) {
+      const [cx, cz] = queue.shift()
+      if (!wetCol(cx, cz)) continue
+      cells.push([cx, cz])
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const k = `${cx + dx},${cz + dz}`
+        if (!seen.has(k) && Math.hypot(cx + dx - x, cz + dz - z) <= d.pondMax) { seen.add(k); queue.push([cx + dx, cz + dz]) }
+      }
+    }
+    if (cells.length < 4) return null
+    const mx = cells.reduce((s, c) => s + c[0], 0) / cells.length; const mz = cells.reduce((s, c) => s + c[1], 0) / cells.length
+    const r = Math.min(d.pondMax, Math.ceil(Math.max(...cells.map(c => Math.hypot(c[0] - mx, c[1] - mz)))) + d.radius)
+    return { pos: [Math.round(mx), y, Math.round(mz)], r }
+  }
+  // nearest dry standing spot: solid, not liquid, two free non-water blocks above, outside danger zones
+  function findDryLand (radius) {
+    const bot = B()
+    const spots = bot.findBlocks({ matching: b => b.boundingBox === 'block' && !/magma|cactus|lava|fire|ice/.test(b.name) && !isWater(b), maxDistance: radius, count: 400 })
+    return spots
+      .filter(p => [1, 2].every(dy => { const b = bot.blockAt(p.offset(0, dy, 0)); return b && b.boundingBox === 'empty' && !isWater(b) && !/lava|fire/.test(b.name) }))
+      .filter(p => !ctx.memory.dangerCost(p.offset(0, 1, 0)))
+      .sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position))[0]
+  }
+  let surfacing = null // { t, y } when the surface reflex began
+  async function getOutOfWater (why = 'fell into the water during a task') {
+    const bot = B(); const d = M().dangers
+    markDanger('water', bot.entity.position, why)
+    const id = ctx.beginReflex('get out', `${why}, swimming out`)
+    ctx.setMoves({ swim: true })
+    const spot = findDryLand(d.landRadius)
+    if (spot) bot.pathfinder.setGoal(new goals.GoalBlock(spot.x, spot.y + 1, spot.z))
+    const started = Date.now()
+    let surfacing = false // the air check of dangerTick does not run during this reflex: breathing is handled here
+    // the pathfinder cannot plan climbing out of water at the edge (a pit full of water, a steep bank): when it gets no
+    // closer, swim toward the spot by hand (look at it, forward + jump), then let it try again
+    let check = { t: Date.now(), d: spot ? bot.entity.position.distanceTo(spot) : 0 }; let byHand = 0
+    while (active(id)) {
+      const t = Date.now() - started
+      if (!bot.entity.isInWater && bot.entity.onGround && t > 300) break
+      if (t > d.getOutMs && !surfacing) break
+      const air = bot.oxygenLevel
+      if (!surfacing && bot.entity.isInWater && air !== undefined && air < 8) {
+        surfacing = { t: Date.now(), y: bot.entity.position.y, toward: null }; log('reflex', `low air (${air}) while swimming out: surfacing first`)
+        try { bot.pathfinder.setGoal(null) } catch {}
+        bot.clearControlStates(); bot.setControlState('jump', true)
+      } else if (surfacing && (air >= 18 || !bot.entity.isInWater)) {
+        surfacing = false; log('reflex', 'breathing again, swimming on')
+        bot.clearControlStates()
+        if (spot) bot.pathfinder.setGoal(new goals.GoalBlock(spot.x, spot.y + 1, spot.z))
+      }
+      // no higher after a while: something above the head (leaves, an overhang). Swim to water open to the sky
+      if (surfacing && !surfacing.toward && Date.now() - surfacing.t > d.surfaceStuckMs && bot.entity.position.y < surfacing.y + 1) {
+        const open = openWater(bot)
+        surfacing.toward = open || 'none'
+        if (open) { log('reflex', `cannot rise here: swimming to open water at ${open.x} ${open.y} ${open.z}`); bot.lookAt(open.offset(0.5, 1, 0.5), true).catch(() => {}); bot.setControlState('forward', true) }
+      }
+      if (!spot && !surfacing) { bot.setControlState('jump', true); bot.setControlState('forward', true) }
+      if (spot && !surfacing) {
+        const now = Date.now(); const dNow = bot.entity.position.distanceTo(spot)
+        if (byHand && now > byHand) { byHand = 0; bot.clearControlStates(); bot.pathfinder.setGoal(new goals.GoalBlock(spot.x, spot.y + 1, spot.z)); check = { t: now, d: dNow } }
+        else if (!byHand && now - check.t > d.stuckMs) {
+          if (dNow > check.d - 0.5) {
+            byHand = now + d.byHandMs; log('reflex', 'no closer to dry land: swimming there by hand')
+            try { bot.pathfinder.setGoal(null) } catch {}
+            await bot.lookAt(spot.offset(0.5, 1.6, 0.5), true).catch(() => {})
+            bot.setControlState('forward', true); bot.setControlState('jump', true)
+          }
+          check = { t: now, d: dNow }
+        }
+      }
+      await sleep(150)
+    }
+    if (!active(id)) return
+    try { bot.pathfinder.setGoal(null) } catch {}
+    bot.clearControlStates()
+    ctx.setMoves({})
+    ctx.endReflex(bot.entity.isInWater ? 'could not reach dry land' : 'on dry land')
+  }
+  let inWaterSince = 0
+  function waterAndHoles () {
+    const bot = B(); const d = M().dangers
+    const p = bot.entity.position
+    const t = ctx.task(); const r = ctx.reflex()
+    if (bot.entity.onGround && !bot.entity.isInWater) {
+      // a fall during a task: mark the edge it fell from (a teleport is not a fall: same column only)
+      if (t && lastDry && lastDry.y - p.y >= d.fallBlocks && Math.hypot(lastDry.x - p.x, lastDry.z - p.z) < 4) markDanger('fall', lastDry, `fell ${Math.round(lastDry.y - p.y)} blocks`)
+      if (crossing && crossing.wet) crossing = null // across
+      lastDry = p.clone()
+      return false
+    }
+    // idle (no task, no order to swim) in the water for a while: an order ended there, or it was pushed in. Out, too
+    if (!bot.entity.isInWater) inWaterSince = 0
+    else if (!t && !r && !ctx.swimAllowed()) {
+      inWaterSince = inWaterSince || Date.now()
+      if (Date.now() - inWaterSince < d.idleWaterMs) return false
+      inWaterSince = 0; bg(getOutOfWater('in the water while idle')); return true
+    }
+    if (bot.entity.isInWater && t && crossing && crossing.args === t.args) { crossing.wet = true; return false }
+    if (!bot.entity.isInWater || r || !t || d.noReflexTasks.test(t.name) || ctx.swimAllowed() || onPurpose(p)) return false
+    bg(getOutOfWater())
+    return true
+  }
+
+  // ---- food
+  let eating = false
+  let lastFoodAsk = 0
+  async function fetchFood (drop) {
+    const id = ctx.beginReflex('fetch food', 'hungry, picking up food')
+    B().pathfinder.setGoal(new goals.GoalNear(drop.position.x, drop.position.y, drop.position.z, 0))
+    for (const end = Date.now() + F().fetchTimeoutMs; active(id) && Date.now() < end && B().entities[drop.id];) await sleep(100)
+    if (active(id)) ctx.endReflex(B().entities[drop.id] ? 'could not reach it' : 'got it')
+  }
+  async function maybeEat () {
+    const bot = B()
+    const f = F()
+    const r = ctx.reflex()
+    if (eating || (r && r.name !== 'surface')) return
+    if (!(bot.food <= f.eatWhenFoodBelow || (bot.health < f.eatWhenHealthBelow && bot.food < 20))) return
+    const foods = bot.registry.foodsByName
+    const never = new Set(f.neverEat)
+    const food = bot.inventory.items().filter(i => foods[i.name] && !never.has(i.name)).sort((a, b) => foods[b.name].foodPoints - foods[a.name].foodPoints)[0]
+    if (!food) {
+      if (bot.food < f.askFoodBelow && !r) { // food a player dropped for it; never what it is handing to a player itself
+        const mine = new Set(ctx.memory.dropped.map(d => d.item))
+        const drop = bot.nearestEntity(e => {
+          const it = e.name === 'item' && dist(e) <= f.fetchRadius && e.getDroppedItem && e.getDroppedItem()
+          return !!it && !!foods[it.name] && !never.has(it.name) && !mine.has(it.name)
+        })
+        if (drop) return fetchFood(drop)
+      }
+      // really hungry and nothing to eat: ask the players (no agent needed), at most every askFoodEverySec
+      if (bot.food < f.askFoodBelow && Date.now() - lastFoodAsk > f.askFoodEverySec * 1000) {
+        lastFoodAsk = Date.now()
+        ctx.say(ctx.config.messages.askFood)
+        log('hunger', `food ${bot.food}, no food: asked players`)
+      }
+      return
+    }
+    lastFoodAsk = 0
+    eating = true
+    const held = bot.heldItem && bot.heldItem.name
+    try { await bot.equip(food, 'hand'); await bot.consume(); log('eat', `ate ${food.name}`) } catch (e) { log('eat', `could not eat: ${e.message}`) } finally {
+      eating = false
+      const back = held && bot.inventory.items().find(i => i.name === held)
+      if (back) bot.equip(back, 'hand').catch(() => {})
+    }
+  }
+
+  // every 250 ms: lava/fire first, then air, then food
+  async function dangerTick () {
+    const bot = B()
+    if (!ctx.spawned() || !bot.entity) return
+    if (bot.vehicle) return maybeEat() // in a boat: water below is fine
+    const r = ctx.reflex()
+    if (inHazard()) { if (!r || r.name !== 'escape') bg(escapeHazard()); return }
+    if (waterAndHoles()) return
+    const air = bot.oxygenLevel
+    if (bot.entity.isInWater && air !== undefined && air < 8 && !r) { ctx.beginReflex('surface', `low air (${air})`); bot.setControlState('jump', true); surfacing = { t: Date.now(), y: bot.entity.position.y } }
+    const now = ctx.reflex()
+    if (now && now.name === 'surface' && (air >= 18 || !bot.entity.isInWater)) ctx.endReflex('breathing')
+    // jumping does not take it up (under a ledge, in a pit it dug): swim to dry land before it drowns
+    else if (now && now.name === 'surface' && surfacing && Date.now() - surfacing.t > M().dangers.surfaceStuckMs && bot.entity.position.y < surfacing.y + 1) {
+      surfacing = null; bot.clearControlStates(); ctx.endReflex('could not surface'); bg(getOutOfWater('could not surface'))
+    }
+    await maybeEat()
+  }
+
+  // ---- armor and weapons
+  const ARMOR_SLOTS = { head: [5, /_helmet$|turtle_helmet/], torso: [6, /_chestplate$/], legs: [7, /_leggings$/], feet: [8, /_boots$/] } // Mineflayer slot numbers
+  let armorTimer = null
+  function scheduleArmor () {
+    if (!E().autoArmor) return
+    clearTimeout(armorTimer)
+    armorTimer = setTimeout(() => bg(equipBestArmor()), E().swapDelayMs)
+  }
+  async function equipBestArmor () {
+    const bot = B()
+    if (!ctx.spawned() || ctx.reflex() || ctx.task()) return
+    const tiers = E().armorTiers
+    const tier = n => { const i = tiers.findIndex(t => n.startsWith(t)); return i < 0 ? 99 : i }
+    for (const [dest, [slot, re]] of Object.entries(ARMOR_SLOTS)) {
+      const worn = bot.inventory.slots[slot]
+      const best = bot.inventory.items().filter(i => re.test(i.name)).sort((a, b) => tier(a.name) - tier(b.name))[0]
+      if (best && (!worn || tier(best.name) < tier(worn.name))) { await bot.equip(best, dest); log('armor', `wearing ${best.name}`) }
+    }
+  }
+  // One swing at a mob. A sword hit also sweeps everything next to the target, players too (rule 3): with a player that
+  // close, hit with an axe or the bare hand instead; otherwise the best weapon.
+  async function hit (e) {
+    const bot = B(); const held = bot.heldItem && bot.heldItem.name
+    const playerNear = Object.values(bot.players).some(p => p.entity && p.username !== bot.username && p.entity.position.distanceTo(e.position) <= C().sweepGuard)
+    if (playerNear) {
+      if (/_sword$/.test(held || '')) {
+        const axe = bot.inventory.items().find(i => /_axe$/.test(i.name))
+        await (axe ? bot.equip(axe, 'hand') : bot.unequip('hand')).catch(() => {})
+      }
+    } else if (!held || !E().weapons.test(held)) await equipWeapon()
+    await bot.lookAt(e.position.offset(0, e.height * 0.8, 0), true)
+    ctx.tally.onHit(e)
+    bot.attack(e)
+  }
+  async function equipWeapon () {
+    const e = E()
+    const score = i => { const t = e.weaponTiers.findIndex(m => i.name.startsWith(m)); return (t < 0 ? 9 : t) * 2 + (i.name.endsWith('_sword') ? 0 : 1) }
+    const w = B().inventory.items().filter(i => e.weapons.test(i.name)).sort((a, b) => score(a) - score(b))[0]
+    if (w) await B().equip(w, 'hand').catch(() => {})
+  }
+
+  return { onHurt, dangerTick, dryLand: findDryLand, scheduleArmor, equipWeapon, hit, onPath, isEating: () => eating }
+}
+
+// ================================================================ idle: what it does with no order. A player's stop pauses it until the next order, `idle on=false` turns it off
+function createIdle (ctx) {
+  const { goals, Vec3, log } = ctx
+  const B = () => ctx.bot
+  let enabled = true
+  let paused = false
+  let active = false
+  let busy = false
+  let following = null; let setOff = 0
+  let patrolIndex = 0
+  let still = null // following, but not getting anywhere since: { pos, t }
+  let lost = null // no player in view: { target, movedAt, said }
+
+  // After an order the bot may be far away: go to where that player was last seen; not there: ask them to come
+  // closer (once). The tick keeps looking, and reflexes keep defending the bot meanwhile.
+  function seekPlayer (bot) {
+    const name = ctx.lastOrderPlayer()
+    if (!name || !bot.players[name]) return
+    if (!lost) {
+      const seen = ctx.memory.players[name]
+      lost = { target: seen && (!seen.dim || seen.dim === bot.game.dimension) ? new Vec3(...seen.pos) : null, movedAt: Date.now(), said: false }
+      log('idle', `${name} is not in view${lost.target ? `, going to where they were last seen (${seen.pos.join(',')})` : ''}`)
+      if (lost.target) { bot.pathfinder.setGoal(new goals.GoalNear(lost.target.x, lost.target.y, lost.target.z, 3)); return }
+    }
+    if (lost.said) return
+    if (bot.pathfinder.isMoving()) lost.movedAt = Date.now()
+    const there = !lost.target || bot.entity.position.distanceTo(lost.target) < 5
+    if (there || Date.now() - lost.movedAt > 8000) { lost.said = true; ctx.say(ctx.template('lost')) }
+  }
+
+  async function tick () {
+    const bot = B()
+    if (!ctx.spawned() || !enabled || paused || ctx.task() || ctx.reflex() || ctx.isEating() || bot.vehicle) { if (lost && !lost.said) lost = null; active = false; following = null; return }
+    const cfg = ctx.opt('idle')
+    if (Date.now() - ctx.lastCommandAt() < (cfg.startAfterSeconds || 30) * 1000) return
+    if (!active) { active = true; log('idle', 'idle actions started') }
+    if (busy) return
+    busy = true
+    try {
+      let moved = false
+      for (const a of cfg.actions || []) {
+        if (a.type === 'followNearestPlayer' && !moved) {
+          moved = true
+          const p = ctx.nearestPlayer(a.range || cfg.followRange || 48)
+          if (!p) { following = null; seekPlayer(bot); continue }
+          lost = null
+          // fallen into a hole or cave: it cannot follow, so it digs a staircase up
+          if (following !== p.id || ctx.dist(p) < (a.distance || 3) + 3 || !still || still.pos.distanceTo(bot.entity.position) > 1) still = { pos: bot.entity.position.clone(), t: Date.now() }
+          else if (Date.now() - still.t > (cfg.climbAfterSeconds || 8) * 1000) { still = null; following = null; if (ctx.trapped()) { ctx.startTask('climb'); return } }
+          // its last way ended too far away (the pathfinder plans again only when they move): set off again
+          if (following === p.id && ctx.dist(p) > (a.distance || 3) + 1.5 && Date.now() - still.t > 900 && Date.now() - setOff > 1500) following = null
+          if (following !== p.id) { setOff = Date.now(); following = p.id; bot.pathfinder.setGoal(new goals.GoalFollow(p, a.distance || 3), true) }
+        } else if (a.type === 'lookAtNearestPlayer' && !bot.pathfinder.isMoving()) {
+          const p = ctx.nearestPlayer(a.range || 16)
+          if (p) await bot.lookAt(p.position.offset(0, p.height, 0))
+        } else if (a.type === 'stayNear' && !moved) {
+          moved = true
+          const p = bot.players[a.player] && bot.players[a.player].entity
+          if (p && ctx.dist(p) > (a.distance || 5) && !bot.pathfinder.isMoving()) bot.pathfinder.setGoal(new goals.GoalNear(p.position.x, p.position.y, p.position.z, Math.max(1, (a.distance || 5) - 2)))
+        } else if (a.type === 'patrol' && !moved && Array.isArray(a.points) && a.points.length) {
+          moved = true
+          if (!bot.pathfinder.isMoving()) {
+            const [x, y, z] = a.points[patrolIndex % a.points.length]
+            if (bot.entity.position.distanceTo(new Vec3(x, y, z)) < 2) patrolIndex++
+            const [nx, ny, nz] = a.points[patrolIndex % a.points.length]
+            bot.pathfinder.setGoal(new goals.GoalNear(nx, ny, nz, 1))
+          }
+        } else if (a.type === 'standStill') moved = true
+      }
+    } finally { busy = false }
+  }
+
+  return {
+    tick,
+    isPaused: () => paused || !enabled,
+    pause: () => { paused = true }, // a player said stop: stay put until the next order
+    onOrder: () => { active = false; paused = false; lost = null }, // a new order ends the pause
+    setEnabled: on => { enabled = on; paused = false; return enabled },
+    reset: () => { patrolIndex = 0; following = null }, // idle settings changed
+    status: () => active ? 'running' : !enabled ? 'off' : paused ? 'paused (stopped by player)' : 'waiting'
+  }
+}
+
+module.exports = { createReflexes, createIdle }

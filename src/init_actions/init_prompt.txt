@@ -1,1 +1,6 @@
 # The greeting that asks for the server IP, port and bot name. Lines starting with # are not shown.
+Hello, to start using the bot please specify:
+
+1. Server IP
+2. Server port
+3. Bot's name? (3-16 letters, digits or _)

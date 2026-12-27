@@ -1,1 +1,5 @@
 # Line endings, so the launchers work on Linux and on Windows.
+* text=auto
+*.sh text eol=lf
+*.cmd text eol=crlf
+*.jar binary

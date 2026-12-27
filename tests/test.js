@@ -1,1 +1,824 @@
-// The tests. Rewritten for each set of tests the owner asks for; what the current set is for: test.md.
+'use strict'
+// Runs the real bot code in a simulated world (test-world.js) and checks what it does and says. No server needed and the
+// project's own data is not touched: everything happens in a temporary copy. Usage: node tests/test.js [name part]
+// Faster, side by side: TEST_PORT=3100 node tests/test.js --part=1/3   TEST_PORT=3600 ... --part=2/3   TEST_PORT=4100 ... --part=3/3
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const http = require('http')
+const { fork } = require('child_process')
+
+const ROOT = path.join(__dirname, '..')
+const PORT = Number(process.env.TEST_PORT) || 3100 // two runs at the same time need different ports
+const TASKS = new Set(['bring', 'mine', 'dig', 'give', 'collect', 'craft', 'deposit', 'withdraw', 'place', 'build', 'house', 'attack', 'hunt', 'goto', 'come', 'follow', 'climb', 'stairs', 'walk', 'remember', 'forgetworld', 'board', 'leave'])
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const MSG = require('../src/config/metadata.json').messages
+const trees = (kind, n, x = 10) => Array.from({ length: n }, (_, i) => [x, 64 + i, 3, `${kind}_log`])
+const row = (name, n) => Array.from({ length: n }, (_, i) => [10 + i, 63, 5, name])
+
+// Each case gets t: { order, chat, cmd, world, said, got, info, events } and returns nothing; t.is(actual, expected) checks.
+const CASES = {
+  'bring wood of any kind': async t => {
+    t.world({ blocks: trees('birch', 5) }); t.order('bring me 3 wood')
+    t.is(await t.cmd('bring', { player: 'P', block: 'wood', count: 3, last: true }), 'gave 3 birch_log of 3 asked')
+    await t.saysOnly('OK', 'Done'); t.is(t.got, { birch_log: 3 }); t.is(await t.cmd('order'), 'none')
+  },
+  'long job says OK first': async t => {
+    t.world({ blocks: row('dirt', 5), set: { digMs: 300 } }); t.order('bring me 3 dirt')
+    await t.cmd('bring', { player: 'P', block: 'dirt', count: 3, last: true }); await t.saysOnly('OK', 'Done')
+  },
+  'stacks without a tool asks for it, then goes on': async t => {
+    t.world({ blocks: Array.from({ length: 70 }, (_, i) => [10 + i % 10, 64, 3 + Math.floor(i / 10), 'oak_log']) }); t.ask('bring me a stack of wood'); await sleep(500)
+    await t.saysOnly('I need a axe for this.'); t.is((await t.info()).inv, {}); t.has(await t.cmd('order'), '#1 needs')
+    t.world({ inv: { iron_axe: 1 } }); await t.idle(); t.is(t.got.oak_log, 64); t.is(t.said.at(-1), 'Done'); t.is(await t.events(), '') // goes on by itself, without the agent
+  },
+  'required tool, also a better one': async t => {
+    t.world({ blocks: [...row('stone', 3), [5, 63, 9, 'iron_ore']] }); t.ask('bring 3 stone'); await sleep(400); await t.saysOnly('I need a pickaxe for this.')
+    t.world({ inv: { wooden_pickaxe: 1 } }); await t.idle(); t.is(t.got, { cobblestone: 3 })
+    t.said.length = 0; t.ask('bring me 1 iron'); await sleep(500); await t.saysOnly('I need a better pickaxe for this.'); t.chat('P', '@cancel'); await t.idle()
+    t.world({ inv: {} }); t.said.length = 0; t.ask('bring me 1 iron'); await sleep(400); await t.saysOnly('I need a pickaxe for this.')
+    await sleep(2800); t.is([t.said.at(-1), await t.cmd('order')], [MSG.noAnswer, 'none']) // nobody brings one
+  },
+  'nothing found': async t => {
+    t.order('bring me clay'); t.has(await t.cmd('bring', { player: 'P', block: 'clay', count: 2, last: true }), 'no clay_ball to bring')
+    await t.saysOnly("Can't find clay."); t.is(await t.cmd('order'), 'none')
+  },
+  'already carried, nothing mined': async t => {
+    t.world({ inv: { cobblestone: 9 } }); t.order('bring 5 stone')
+    t.is(await t.cmd('bring', { player: 'P', block: 'stone', count: 5, last: true }), 'gave 5 cobblestone of 5 asked')
+  },
+  'planks from logs': async t => {
+    t.world({ blocks: trees('spruce', 4) }); t.order('bring me 6 planks')
+    t.is(await t.cmd('bring', { player: 'P', block: 'planks', count: 6, last: true }), 'gave 6 spruce_planks of 6 asked')
+    t.is((await t.info()).inv, { spruce_planks: 2 })
+  },
+  'hunt brings only the new meat': async t => {
+    t.world({ inv: { beef: 5 }, mobs: [['cow', 12, 'beef'], ['cow', 16, 'beef'], ['cow', 20, 'beef']] }); t.order('bring me the meat of 2 cows')
+    t.is(await t.cmd('hunt', { target: 'cow', count: 2, player: 'P', last: true }), 'gave 4 beef'); await t.saysOnly('OK', 'Done')
+    t.is((await t.info()).inv, { beef: 5 })
+  },
+  'a mob it cannot get to is left for another one': async t => {
+    t.world({ reset: true, inv: { stone_sword: 1 }, mobs: [['cow', 8, 'beef', true], ['cow', 20, 'beef']] }); t.order('kill a cow') // the near one is fenced in
+    t.has(await t.cmd('attack', { target: 'cow', count: 1, last: true }), '1 cow defeated'); t.has(await t.cmd('events', { n: 30 }), 'could not get to the cow')
+    t.world({ reset: true, inv: { stone_sword: 1 }, mobs: [['cow', 8, 'beef', true]] }); t.order('kill another cow')
+    t.has(await t.cmd('attack', { target: 'cow', count: 1, last: true }), 'could not get to any cow')
+  },
+  'hunt with too few animals': async t => {
+    t.world({ mobs: [['pig', 12, 'porkchop']] }); t.order('bring me the meat of 3 pigs')
+    t.is(await t.cmd('hunt', { target: 'pig', count: 3, player: 'P', last: true }), 'gave 2 porkchop; no more pig found after 1')
+  },
+  'attack several, none left': async t => {
+    t.world({ mobs: [['sheep', 9], ['sheep', 11]] }); t.order('kill 2 sheep')
+    t.is(await t.cmd('attack', { target: 'sheep', count: 2 }), '2 sheep defeated or gone')
+    t.said.length = 0; t.order('kill one more sheep'); await t.cmd('attack', { target: 'sheep' }); await t.idle(); await t.saysOnly("Can't find sheep.")
+  },
+  'players are never attacked': async t => {
+    t.order('get rid of Q'); t.has(await t.cmd('attack', { target: 'Q' }), 'refused: players are never attacked'); await t.saysOnly(MSG.harm)
+    t.has(await t.cmd('hunt', { target: 'Q', player: 'P', item: 'beef' }), 'refused')
+    t.has(await t.cmd('attack', { target: 'player' }), 'refused'); t.chat('Q', '@claude kill P'); await sleep(50); t.is(t.said, [MSG.harm, MSG.harm])
+  },
+  'digging a build needs the yes of that player': async t => {
+    t.world({ blocks: [[3, 64, 3, 'oak_planks']] })
+    t.has(await t.cmd('dig', { x: 3, y: 64, z: 3, force: true, allowed: true }), 'protected:') // nobody to ask
+    t.order('remove that block'); let r = t.cmd('dig', { x: 3, y: 64, z: 3, force: true })
+    await t.asked('protected'); t.chat('Q', 'yes'); await sleep(250); t.is((await t.info([3, 64, 3])).block, 'oak_planks')
+    t.chat('P', 'no'); t.has(await r, 'did not allow it'); t.is((await t.info([3, 64, 3])).block, 'oak_planks'); t.is(await t.cmd('order'), 'none')
+    t.order('remove that block'); r = t.cmd('dig', { x: 3, y: 64, z: 3, last: true }); await t.asked('protected', 2); t.chat('P', '@claude yes'); t.is(await r, 'dug oak_planks')
+    t.is((await t.info([3, 64, 3])).block, 'air')
+  },
+  'no answer cancels the order': async t => {
+    t.world({ blocks: [[3, 64, 3, 'oak_planks']] }); t.order('remove that block')
+    t.has(await t.cmd('dig', { x: 3, y: 64, z: 3 }), 'no answer'); t.is((await t.info([3, 64, 3])).block, 'oak_planks')
+  },
+  'a tree grown from a sapling is not a build': async t => {
+    t.world({ change: [[9, 64, 0, 'birch_sapling']] }); await sleep(30)
+    t.world({ change: [66, 65, 64, 67, 68].map(y => [9, y, 0, 'birch_log']) }) // the trunk arrives in any order
+    t.is(await t.cmd('check', { x: 9, y: 66, z: 0 }), 'free'); t.order('bring me 4 birch logs')
+    t.is(await t.cmd('bring', { player: 'P', block: 'birch_log', count: 4, last: true }), 'gave 4 birch_log of 4 asked'); t.is(t.said.includes(MSG.protected), false)
+  },
+  'logs placed by hand stay protected, also next to a growing tree': async t => {
+    t.world({ change: [[7, 64, 2, 'oak_log'], [9, 64, 0, 'birch_sapling'], [9, 65, 0, 'birch_log'], [9, 64, 0, 'birch_log']] })
+    t.has(await t.cmd('check', { x: 7, y: 64, z: 2 }), 'player-placed block at 7,64,2')
+    t.world({ change: [[5, 64, 5, 'birch_log'], [5, 65, 5, 'birch_log']] }); t.has(await t.cmd('check', { x: 5, y: 65, z: 5 }), 'player-placed')
+  },
+  'only protected blocks: asks, no means no': async t => {
+    t.world({ change: [64, 65, 66].map(y => [9, y, 0, 'birch_log']) }); t.order('bring me 2 birch logs')
+    const r = t.cmd('bring', { player: 'P', block: 'birch_log', count: 2, last: true }); await t.asked('protected'); t.chat('P', 'no'); t.has(await r, 'did not allow it')
+    t.is(t.said.filter(s => s !== 'OK'), [MSG.protected]); t.is((await t.info([9, 64, 0])).block, 'birch_log'); t.is(await t.cmd('order'), 'none')
+  },
+  'only protected blocks: yes allows the amount asked for': async t => {
+    t.world({ change: [64, 65, 66].map(y => [9, y, 0, 'birch_log']) }); t.order('bring me 2 birch logs')
+    const r = t.cmd('bring', { player: 'P', block: 'birch_log', count: 2, last: true }); await t.asked('protected'); t.chat('P', 'yes'); t.is(await r, 'gave 2 birch_log of 2 asked')
+    t.is(t.said.filter(s => s === MSG.protected).length, 1); t.is(t.said.at(-1), 'Done'); t.is([64, 65, 66].length - 2, 1)
+    t.order('and 1 more'); const again = t.cmd('mine', { block: 'birch_log', count: 1 }); await sleep(700); t.is(t.said.filter(s => s === MSG.protected).length, 2); t.chat('P', 'no'); await again // a yes counts once
+  },
+  'free blocks are taken without asking, the rest only after a yes': async t => {
+    t.world({ blocks: [[20, 64, 30, 'birch_log'], [20, 65, 30, 'birch_log']], change: [64, 65, 66].map(y => [9, y, 0, 'birch_log']) }); t.order('bring me 4 birch logs')
+    const r = t.cmd('bring', { player: 'P', block: 'birch_log', count: 4, last: true }); for (let i = 0; i < 80 && !t.said.includes(MSG.protected); i++) await sleep(50)
+    t.chat('P', 'no'); t.is(await r, 'gave 2 birch_log of 4 asked')
+    t.is((await t.info([9, 64, 0])).block, 'birch_log'); t.is(t.said.filter(s => s === MSG.protected).length, 1)
+  },
+  'a free block behind many protected ones is found': async t => {
+    const wall = []; for (let y = 64; y < 74; y++) for (let x = 6; x < 15; x++) wall.push([x, y, 3, 'birch_log'])
+    t.world({ blocks: [...wall, [10, 66, 4, 'glass'], [7, 66, 4, 'glass'], [13, 66, 4, 'glass'], [7, 71, 4, 'glass'], [10, 71, 4, 'glass'], [13, 71, 4, 'glass'], [40, 64, 0, 'birch_log']] }); t.order('bring me a birch log')
+    t.is(await t.cmd('bring', { player: 'P', block: 'birch_log', count: 1, last: true }), 'gave 1 birch_log of 1 asked'); t.is((await t.info([40, 64, 0])).block, 'air'); t.is(t.said.includes(MSG.protected), false)
+  },
+  'house: asks, lists missing blocks, builds, protects': async t => {
+    t.order('put up something to live in'); let r = t.cmd('house', { player: 'P' }); await t.asked('confirm'); t.is(t.said, [MSG.confirm]); t.chat('P', 'yes')
+    t.has(await r, 'missing 71 cobblestone'); t.has(t.said.join('|'), 'I need 71 cobblestone.')
+    t.world({ inv: { cobblestone: 80 } }); r = await t.cmd('house', { player: 'P', name: 'home', last: true }); t.has(r, 'home: placed 71'); t.is(t.said.filter(s => s === MSG.confirm).length, 1)
+    t.has(await t.cmd('zones'), '(P)')
+  },
+  'confirmed in chat is not asked twice': async t => {
+    t.world({ inv: { cobblestone: 80 } }); t.order('build me a house'); await sleep(50); t.is(t.said, [MSG.confirm]); t.chat('P', 'yes'); await sleep(50)
+    t.has(await t.cmd('house', { player: 'P', last: true }), 'placed 71'); t.is(t.said.filter(s => s === MSG.confirm).length, 1)
+  },
+  'cancel: late commands are refused, a new order works': async t => {
+    t.world({ blocks: row('dirt', 20), set: { digMs: 200 } }); t.order('bring me 10 dirt'); const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 10 })
+    await sleep(500); t.chat('P', '@cancel'); t.has(await r, 'cancelled'); t.has(await t.cmd('mine', { block: 'dirt', count: 1 }), 'refused: the player just stopped')
+    t.world({ set: { digMs: 1 } }); t.order('get 1 dirt'); t.is(await t.cmd('mine', { block: 'dirt', count: 1, last: true }), 'mined 1/1 dirt')
+  },
+  'cancel while a question is open': async t => {
+    t.world({ blocks: [[3, 64, 3, 'oak_planks']] }); t.order('remove that block'); const r = t.cmd('dig', { x: 3, y: 64, z: 3 })
+    await t.asked('protected'); t.chat('P', '@cancel'); t.has(await r, 'cancelled'); t.chat('P', 'yes'); await sleep(200); t.is((await t.info([3, 64, 3])).block, 'oak_planks')
+  },
+  'items not picked up': async t => {
+    t.world({ inv: { bread: 2 }, set: { takes: false } }); t.order('give me bread')
+    t.has(await t.cmd('give', { player: 'P', item: 'bread', count: 2, last: true }), 'did not pick up 2')
+    t.has(t.said.join('|'), "but you haven't received them"); t.is(t.said.includes('Done'), false); t.is(await t.cmd('order'), 'none'); t.has(await t.cmd('drops'), '2 bread at')
+  },
+  'a fight in between does not change the amounts': async t => {
+    t.world({ blocks: row('dirt', 20), set: { digMs: 150 } }); t.order('bring me 5 dirt'); const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 5, last: true })
+    await sleep(400); t.world({ mobs: [['zombie', 11]], hurt: true }); t.is(await r, 'gave 5 dirt of 5 asked'); t.is(t.got, { dirt: 5 }); t.has(await t.cmd('events', { n: 40 }), 'resuming bring')
+  },
+  'remember says Understood': async t => {
+    t.order('remember this as camp'); t.has(await t.cmd('remember', { name: 'camp', player: 'P', last: true }), 'remembered camp'); await t.saysOnly('Understood'); t.is(await t.cmd('order'), 'none')
+  },
+  'deleting saved data asks first': async t => {
+    await t.cmd('remember', { name: 'keep', player: 'P' }); t.order('drop the notes'); let r = t.cmd('forgetworld'); await t.asked('confirm'); t.chat('P', 'no'); t.has(await r, 'did not confirm'); t.has(await t.cmd('places'), 'keep')
+    t.order('drop the notes'); r = t.cmd('forgetworld'); await t.asked('confirm', 2); t.chat('P', 'yes'); t.has(await r, 'deleted saved data'); t.is(await t.cmd('places'), 'no places')
+  },
+  'a build with blocks it could not place is not "Done"': async t => {
+    t.world({ inv: { cobblestone: 3 }, blocks: [[3, 64, 0, 'stone']] }); t.order('build a small wall next to me'); t.said.length = 0
+    t.has(await t.cmd('build', { blocks: [[2, 64, 0], [3, 64, 0], [4, 64, 0]], item: 'cobblestone', last: true }), 'failed 1')
+    await sleep(100); t.is(t.said.includes(MSG.done), false); t.has(t.said.join('|'), 'I could only get 2 of 3')
+  },
+  'a build with coordinates that are not numbers is refused': async t => {
+    t.world({ inv: { cobblestone: 2 } }); t.order('build a small floor')
+    t.has(await t.cmd('build', { blocks: [[2, 64, 0], [3, 64, '{PZ+-1}']], item: 'cobblestone', last: true }), 'with numbers')
+  },
+  'a block in an unloaded chunk on the path does not crash the bot': async t => {
+    t.world({ set: { unloadedDig: true } }); t.order('come here'); await t.cmd('come', { player: 'P' }).catch(() => {}); await sleep(100)
+    t.is(await t.cmd('order'), 'none') // still answering
+  },
+  'no sword sweep when a player stands next to the target': async t => {
+    t.world({ reset: true, inv: { stone_sword: 1, stone_axe: 1 }, mobs: [['zombie', 6]] }); t.order('kill the zombie') // P stands at x=5
+    await t.cmd('attack', { target: 'zombie', last: true }); t.is((await t.info()).hits.includes('stone_sword'), false)
+    t.world({ reset: true, inv: { stone_sword: 1 }, mobs: [['zombie', 6]] }); t.ask('kill the zombie'); await t.idle(); t.is((await t.info()).hits, ['hand'])
+    t.world({ reset: true, inv: { stone_sword: 1 }, mobs: [['zombie', 20]] }); t.ask('kill the zombie') // nobody near it: the sword
+    await t.idle(); t.is((await t.info()).hits, ['stone_sword'])
+  },
+  'a craft whose result stayed in the crafting grid is done again': async t => {
+    t.world({ inv: { coal: 2, stick: 4 }, set: { stuckCraft: 1 } }); t.order('make me 8 torches')
+    t.has(await t.cmd('craft', { item: 'torch', count: 8 }), 'have 8'); t.is((await t.info()).inv.coal || 0, 0)
+  },
+  'no chest named: the nearest one with room; a full one is left for the next': async t => {
+    t.world({ reset: true, inv: { dirt: 5, stone_pickaxe: 1 }, blocks: [[2, 64, 0, 'chest'], [4, 64, 0, 'chest']], set: { fullChests: [[2, 64, 0]] } }); t.order('put the dirt in a chest')
+    t.has(await t.cmd('deposit', { item: 'dirt', last: true }), 'deposited 5 dirt'); t.is((await t.info()).chests, { '4,64,0': { dirt: 5 } })
+    t.world({ reset: true, inv: { dirt: 5 }, blocks: [[2, 64, 0, 'chest']], set: { fullChests: [[2, 64, 0]] } }); t.order('put the dirt in a chest')
+    t.has(await t.cmd('deposit', { item: 'dirt', last: true }), 'chests are full')
+  },
+  'my base: asks where it is once, saves it and uses it after': async t => {
+    t.world({ reset: true, inv: { dirt: 5 }, blocks: [[12, 64, 0, 'chest'], [11, 64, 3, 'oak_door']] }); t.order('put the items to a chest in my base'); t.said.length = 0
+    const r = t.cmd('deposit', { item: 'dirt', place: 'base', last: true })
+    for (let i = 0; i < 20 && !t.said.includes(MSG.whereBase); i++) await sleep(100)
+    t.has(t.said.join('|'), MSG.whereBase); t.chat('P', '10 64 0')
+    t.has(await r, 'deposited 5 dirt'); t.is((await t.info()).chests, { '12,64,0': { dirt: 5 } })
+    t.has(await t.cmd('places'), 'base of P: 10,64,0 - 1 chest, 1 door')
+    t.world({ inv: { dirt: 2 } }); t.order('put the dirt in a chest in my base'); t.said.length = 0
+    t.has(await t.cmd('deposit', { item: 'dirt', place: 'my base', last: true }), 'deposited 2 dirt'); t.is(t.said.includes(MSG.whereBase), false)
+  },
+  'my base: no answer ends the order; a saved house of the player is used without asking': async t => {
+    t.world({ reset: true, inv: { dirt: 5 } }); t.order('go to my base'); t.said.length = 0
+    await t.cmd('goto', { place: 'base', last: true }).catch(() => {}); await sleep(200)
+    t.has(t.said.join('|'), MSG.noAnswer); t.is(await t.cmd('order'), 'none')
+    await t.cmd('remember', { name: 'P house', x: 30, y: 64, z: 0, owner: 'P' }); t.order('go to my base'); t.said.length = 0
+    t.has(await t.cmd('goto', { place: 'base', player: 'P', last: true }), 'at the base of P'); t.is(t.said.includes(MSG.whereBase), false)
+  },
+  'something missing that cannot be dug: the agent hears it, the chat does not': async t => {
+    t.world({ inv: { oak_planks: 6, crafting_table: 1 } }); t.order('make a bookshelf'); t.has(await t.cmd('craft', { item: 'bookshelf', count: 1 }), 'missing 3 book'); await sleep(700); t.is(t.said.filter(m => /need/i.test(m)), [])
+    t.has(await t.events(), '[problem] #1 P: make a bookshelf'); t.world({ inv: { oak_planks: 6, book: 3, crafting_table: 1 } }); t.has(await t.cmd('craft', { item: 'bookshelf', count: 1 }), 'have 1'); t.is(t.said.at(-1), 'Done')
+  },
+  'an axe from nothing: wood, planks, sticks and table by itself, only OK and Done in the chat': async t => {
+    t.world({ blocks: trees('birch', 5) }); t.order('craft an axe for you')
+    t.has(await t.cmd('craft', { item: 'wooden_axe', last: true }), 'crafted wooden_axe; have 1'); await t.saysOnly('OK', 'Done')
+    const inv = (await t.info()).inv; t.is([inv.wooden_axe, inv.crafting_table], [1, 1]) // the table is taken along
+    t.is(await t.cmd('findblock', { block: 'crafting_table' }), 'no crafting_table within 80')
+  },
+  'a table that stands there is used and left; a kind of wood is kept': async t => {
+    t.world({ inv: { oak_log: 9 }, blocks: [[4, 64, 0, 'crafting_table'], ...trees('oak', 2, 6), ...trees('birch', 5)] }); t.order('craft a birch door')
+    t.has(await t.cmd('craft', { item: 'birch_door', count: 1, last: true }), 'crafted birch_door'); t.is((await t.info([4, 64, 0])).block, 'crafting_table')
+    t.is((await t.info()).inv.oak_log, 9)
+  },
+  'diamond things: the player is asked first, once': async t => {
+    t.order('craft a diamond sword'); await sleep(150); await t.saysOnly(MSG.confirm); t.is(await t.events(), '')
+    t.chat('P', 'yes'); await sleep(50); t.has(await t.events(), '(confirmed)'); t.world({ inv: { diamond: 2, oak_log: 2 } })
+    t.has(await t.cmd('craft', { item: 'diamond_sword', last: true }), 'crafted diamond_sword'); t.is(t.said.filter(m => m === MSG.confirm).length, 1); t.is(t.said.filter(m => /need/i.test(m)), [])
+    t.order('craft your best sword'); t.said.length = 0; const r = t.cmd('craft', { item: 'diamond_sword', last: true }); await sleep(200)
+    t.has(t.said.join('|'), MSG.confirm); t.chat('P', 'no'); t.has(await r, 'did not confirm')
+  },
+  'count is items, not recipe runs: 8 torches use 2 coal and 2 sticks': async t => {
+    t.world({ inv: { stick: 2, coal: 2 } }); t.order('make me 8 torches'); t.has(await t.cmd('craft', { item: 'torch', count: 8, last: true }), 'have 8')
+    t.world({ inv: { stick: 2, coal: 1 } }); t.ask('make me 8 torches'); await sleep(900); t.has(t.said.join('|'), 'I need a pickaxe for this.') // the coal for the rest is dug, which needs a tool
+  },
+  'hungry: picks up food, asks when there is none': async t => {
+    t.world({ set: { food: 3 } }); await sleep(400); t.is(t.said, [MSG.askFood]); t.world({ item: ['bread', 1] }); await sleep(900); t.has(await t.cmd('events', { n: 5 }), 'ate bread')
+  },
+  'a failed walk is tried again': async t => {
+    t.world({ set: { failWalks: 1 } }); t.order('come'); t.is(await t.cmd('come', { player: 'P', last: true }), 'at P'); await t.saysOnly('OK', 'Done')
+  },
+  'walking is impossible: Claude decides, nothing is said': async t => {
+    t.world({ set: { failWalks: 99 } }); t.order('come'); const r = await t.cmd('come', { player: 'P', last: true }); t.has(r, 'No path'); t.is(r.includes('player told'), false); t.is(t.said.filter(s => s !== 'OK'), []); t.has(await t.cmd('order'), 'P: come')
+  },
+  'orders wait in a queue, one after the other, whoever gave them': async t => {
+    t.world({ blocks: [...row('dirt', 9), ...trees('oak', 3)], set: { digMs: 150 } }); t.ask('bring me 3 dirt'); await sleep(100); t.chat('Q', '@claude come here'); t.ask('bring me 2 wood'); await sleep(150)
+    t.is((await t.cmd('queue')).split('\n').map(l => l.split(' ').slice(0, 2).join(' ')), ['#1 running', '#2 planned', '#3 planned']) // the next ones are planned while the first runs
+    await t.idle(); t.is(t.got, { dirt: 3, oak_log: 2 }); t.is(t.said.filter(s => s !== 'OK').sort(), ['Done', 'Done', 'Done', 'Queued as #2, 1 before it.', 'Queued as #3, 2 before it.']); t.is(await t.events(), '')
+  },
+  'what wakes Claude': async t => {
+    t.is(await t.events(), ''); t.chat('P', '@claude stop'); await sleep(50); t.is(await t.events(), '') // nothing was running
+    t.order('come'); await sleep(50); t.has(await t.events(), 'P: come'); t.chat('P', '!stop'); await sleep(50); t.has(await t.events(), '[stop]')
+  },
+  'walking goes around water and takes no long drops': async t => {
+    t.world({ blocks: row('dirt', 3) }); t.order('bring me 1 dirt'); await t.cmd('bring', { player: 'P', block: 'dirt', count: 1, last: true })
+    t.is((await t.info()).moves, { liquidCost: 40, maxDropDown: 3, infiniteLiquidDropdownDistance: false })
+  },
+  'a water order asks the swim question; yes lets it into water': async t => {
+    t.order('kill 3 fish'); await t.saysOnly(MSG.swim); t.is(await t.events(), '')
+    t.chat('P', 'yes'); await sleep(50); t.has(await t.events(), '(confirmed)')
+    const r = t.cmd('look', { player: 'P' }); await r; await t.cmd('plan', { id: 1, steps: [{ cmd: 'follow' }] }); await sleep(300); t.is((await t.info()).moves.liquidCost, 1)
+  },
+  'a water order, no: nothing happens': async t => {
+    t.order('go to the river'); t.chat('P', 'no'); await sleep(80); t.is(await t.events(), ''); t.is(await t.cmd('order'), 'none')
+  },
+  'water mobs ask first, also when Claude picks them': async t => {
+    t.world({ mobs: [['cod', 5, 'cod', 'water_creature']] }); t.order('kill that thing')
+    const r = t.cmd('attack', { target: 'cod', last: true }); await sleep(150); t.has(t.said.join('|'), MSG.swim); t.chat('P', 'no')
+    t.has(await r, 'did not want'); t.is(await t.cmd('order'), 'none')
+  },
+  'fell into water during a task: danger zone, gets out, goes on': async t => {
+    t.world({ blocks: row('dirt', 6), set: { digMs: 2000 } }); t.order('bring me 4 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    t.world({ set: { pos: [20, 62, 20], inWater: true, onGround: false } }); await sleep(500)
+    const log = await t.cmd('events', { n: 40 }); t.has(log, '[danger] fell into the water during a task: avoiding 20 62 20'); t.has(log, 'swimming out')
+    t.is((await t.info(null, [21, 62, 19])).cost, 60); t.is((await t.info(null, [30, 62, 20])).cost, 0)
+    t.world({ set: { pos: [23, 64, 20], inWater: false, onGround: true } })
+    t.has(await r, 'gave 4 dirt'); t.has(await t.cmd('events', { n: 40 }), 'get out ended: on dry land')
+  },
+  'mining takes the dry block, not the one under water': async t => {
+    t.world({ inv: { stone_pickaxe: 1 }, blocks: [[2, 62, 0, 'stone'], [2, 63, 0, 'water'], [12, 62, 0, 'stone']] }); t.order('get 1 stone')
+    t.is(await t.cmd('mine', { block: 'stone', count: 1, last: true }), 'mined 1/1 stone')
+    t.is((await t.info([2, 62, 0])).block, 'stone'); t.is((await t.info([12, 62, 0])).block, 'air')
+  },
+  'only blocks under water: asks the swim question before any work; no ends the order': async t => {
+    const world = { reset: true, inv: { stone_pickaxe: 1 }, blocks: [[2, 62, 0, 'stone'], [2, 63, 0, 'water']] }
+    t.world(world); t.order('get 1 stone')
+    const r = t.cmd('mine', { block: 'stone', count: 1, last: true })
+    for (let i = 0; i < 10 && !t.said.includes(MSG.swim); i++) await sleep(100)
+    t.has(t.said.join('|'), MSG.swim); t.is((await t.cmd('events', { n: 40 })).includes('looking further'), false); t.chat('P', 'no')
+    t.has(await r, 'did not want'); t.is((await t.info([2, 62, 0])).block, 'stone'); t.is(await t.cmd('order'), 'none')
+    t.world(world); t.order('get 1 stone')
+    t.said.length = 0; const y = t.cmd('mine', { block: 'stone', count: 1, last: true })
+    for (let i = 0; i < 10 && !t.said.includes(MSG.swim); i++) await sleep(100) // answers only once asked
+    t.has(t.said.join('|'), MSG.swim); t.chat('P', 'yes')
+    // yes allows swimming, but stone is dug by staircase, and that never opens a block water would flood in (skills.js staircases)
+    t.has(await y, 'no unprotected stone'); t.is((await t.info([2, 62, 0])).block, 'stone'); t.is(t.said.filter(m => m === MSG.swim).length, 1)
+  },
+  'the rest lies under water: not asked in the middle of the work, left alone': async t => {
+    t.world({ blocks: [[10, 63, 5, 'clay'], [2, 62, 0, 'clay'], [2, 63, 0, 'water']] }); t.order('get 2 clay')
+    t.has(await t.cmd('mine', { block: 'clay', count: 2, last: true }), 'mined 1/2 clay')
+    t.is(t.said.includes(MSG.swim), false); t.is((await t.info([2, 62, 0])).block, 'clay')
+  },
+  'cannot surface by jumping (under a ledge): swims out to dry land instead': async t => {
+    t.world({ blocks: [[3, 63, 0, 'dirt']], set: { pos: [0, 55, 0], inWater: true, onGround: false, oxygen: 6 } }); await sleep(3500)
+    const log = await t.cmd('events', { n: 40 }); t.has(log, 'low air (6)'); t.has(log, 'could not surface'); t.has(log, 'swimming out')
+    t.world({ set: { pos: [3, 64, 0], inWater: false, onGround: true, oxygen: 20 } }); await sleep(500)
+    t.has(await t.cmd('events', { n: 40 }), 'get out ended: on dry land')
+  },
+  'swimming out of deep water: low air comes first (surfaces, then goes on)': async t => {
+    t.world({ blocks: row('dirt', 6), set: { digMs: 300 } }); t.order('bring me 4 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    t.world({ set: { pos: [20, 58, 20], inWater: true, onGround: false } }); await sleep(400)
+    t.world({ set: { oxygen: 5 } }); await sleep(400)
+    t.has(await t.cmd('events', { n: 40 }), 'low air (5) while swimming out: surfacing first')
+    t.world({ set: { oxygen: 20 } }); await sleep(400); t.has(await t.cmd('events', { n: 40 }), 'breathing again, swimming on')
+    t.world({ set: { pos: [23, 64, 20], inWater: false, onGround: true } }); t.has(await r, 'gave 4 dirt')
+  },
+  'low air in a cave, kelp around: kelp is water too, cave air is air': async t => {
+    const pool = [[20, 70, 20, 'water'], [20, 71, 20, 'water'], [20, 72, 20, 'stone'], [22, 70, 20, 'kelp_plant'], [22, 71, 20, 'kelp'], [22, 72, 20, 'cave_air']]
+    t.world({ reset: true, blocks: [...row('dirt', 6), ...pool], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    t.world({ set: { pos: [20, 70, 20], inWater: true, onGround: false } }); await sleep(400)
+    t.world({ set: { oxygen: 5 } }); await sleep(3200)
+    t.has(await t.cmd('events', { n: 40 }), 'cannot rise here: swimming to open water at 22 71 20')
+    t.world({ set: { oxygen: 20, pos: [23, 64, 20], inWater: false, onGround: true } }); t.has(await r, 'gave 4 dirt')
+  },
+  'low air under a block (leaves, an overhang): swims to water open to the sky': async t => {
+    const pool = [[20, 70, 20, 'water'], [20, 71, 20, 'water'], [20, 72, 20, 'stone'], [22, 70, 20, 'water'], [22, 71, 20, 'water']]
+    t.world({ blocks: [...row('dirt', 6), ...pool], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    t.world({ set: { pos: [20, 70, 20], inWater: true, onGround: false } }); await sleep(400)
+    t.world({ set: { oxygen: 5 } }); await sleep(3200)
+    t.has(await t.cmd('events', { n: 40 }), 'cannot rise here: swimming to open water at 22 71 20')
+    t.world({ set: { oxygen: 20, pos: [23, 64, 20], inWater: false, onGround: true } }); t.has(await r, 'gave 4 dirt')
+  },
+  'a block in an unloaded chunk (no position) costs nothing and crashes nothing': async t => {
+    t.order('come here'); await t.cmd('come', { player: 'P' }); t.is((await t.info(null, 'unloaded')).cost, 0)
+  },
+  'fell into a pond during a task: the whole pond is avoided, not one spot': async t => {
+    const pond = []; for (let x = 20; x <= 26; x++) for (let z = 20; z <= 26; z++) pond.push([x, 62, z, 'water'])
+    t.world({ blocks: [...row('dirt', 6), ...pond], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    t.world({ set: { pos: [20, 63, 20], inWater: true, onGround: false } }); await sleep(500)
+    t.has(await t.cmd('events', { n: 40 }), 'avoiding the water around 23 63 23 (radius 7)')
+    t.is((await t.info(null, [26, 63, 26])).cost, 60) // the far side of the same pond
+    t.is((await t.info(null, [23, 64, 29])).cost, 0) // dry land next to it: the way around stays open
+    t.world({ set: { pos: [28, 64, 23], inWater: false, onGround: true } }); t.has(await r, 'gave 4 dirt')
+  },
+  'the way of a task leads through water: crossed without a question, also when it plans again halfway': async t => {
+    const river = [[5, 62, 0, 'water'], [5, 63, 0, 'water'], [6, 62, 0, 'water'], [6, 63, 0, 'water']]
+    t.world({ blocks: [...row('dirt', 6), ...river], set: { digMs: 1200 } }); t.order('bring me 2 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
+    t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 63, 0], [7, 64, 0]] }); await sleep(100)
+    t.world({ set: { pos: [5, 63, 0], inWater: true, onGround: false }, path: [] }); await sleep(600)
+    t.world({ set: { pos: [7, 64, 0], inWater: false, onGround: true } }); t.has(await r, 'gave 2 dirt')
+    const log = await t.cmd('events', { n: 40 }); t.is([t.said.includes(MSG.swim), log.includes('[danger]'), log.includes('[reflex]')], [false, false, false])
+  },
+  'after a crossing, falling in is handled again': async t => {
+    t.world({ blocks: [...row('dirt', 6), [5, 63, 0, 'water']], set: { digMs: 3000 } }); t.order('bring me 2 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
+    t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 64, 0]] }); t.world({ set: { pos: [5, 63, 0], inWater: true, onGround: false } }); await sleep(400)
+    t.world({ set: { pos: [7, 64, 0], inWater: false, onGround: true }, path: [[8, 64, 0]] }); await sleep(400)
+    t.world({ set: { pos: [20, 62, 20], inWater: true, onGround: false } }); await sleep(500)
+    t.has(await t.cmd('events', { n: 40 }), 'fell into the water during a task')
+    t.world({ set: { digMs: 1, pos: [23, 64, 20], inWater: false, onGround: true } }); await r
+  },
+  'in the water already (it fell in): its way out is no reason to ask': async t => {
+    t.world({ blocks: [...row('dirt', 6), [5, 63, 0, 'water']], set: { digMs: 2000 } }); t.order('bring me 2 dirt'); t.said.length = 0
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
+    t.world({ set: { pos: [5, 63, 0], inWater: true, onGround: false }, path: [[5, 63, 0], [6, 64, 0]] }); await sleep(500)
+    t.is(t.said.includes(MSG.swim), false); t.world({ set: { pos: [7, 64, 0], inWater: false, onGround: true } }); await r
+  },
+  'come: the way across water is taken without a question': async t => {
+    t.world({ blocks: [[5, 63, 0, 'water']] }); t.order('come here'); t.said.length = 0
+    const r = t.cmd('come', { player: 'P' }); t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 64, 0]] }); await sleep(300)
+    t.is(t.said.includes(MSG.swim), false); await r
+  },
+  'idle in the water (an order ended there): it gets out': async t => {
+    t.world({ reset: true }); await sleep(100)
+    t.world({ set: { pos: [20, 62, 20], inWater: true, onGround: false } }); await sleep(900)
+    t.has(await t.cmd('events', { n: 30 }), 'in the water while idle'); t.world({ set: { pos: [23, 64, 20], inWater: false, onGround: true } })
+  },
+  'in water while following a player: no reflex': async t => {
+    t.order('follow me'); await t.cmd('follow', { player: 'P' }); t.world({ set: { inWater: true, onGround: false } }); await sleep(400)
+    t.is((await t.cmd('events', { n: 40 })).includes('[danger]'), false)
+  },
+  'a fall during a task marks the edge it fell from': async t => {
+    t.world({ blocks: row('dirt', 6), set: { digMs: 2000 } }); t.order('bring me 3 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 3, last: true }); await sleep(200)
+    t.world({ set: { pos: [40, 64, 0], onGround: true } }); await sleep(300); t.world({ set: { onGround: false, pos: [40.5, 60, 0.5] } }); await sleep(300); t.world({ set: { onGround: true, pos: [40.5, 58, 0.5] } }); await sleep(400)
+    t.has(await t.cmd('events', { n: 40 }), '[danger] fell 6 blocks: avoiding 40 64 0'); t.is((await t.info(null, [41, 64, 0])).cost, 60)
+    await r
+  },
+  'paths keep away from lava and the edges of deep holes': async t => {
+    t.world({ blocks: [[5, 63, 0, 'lava'], [5, 63, 9, 'air'], [5, 62, 9, 'air'], [5, 61, 9, 'air'], [5, 60, 9, 'air'], [5, 63, 20, 'air'], [5, 62, 20, 'air']] }); await sleep(50)
+    t.is([(await t.info(null, [4, 64, 0])).cost, (await t.info(null, [4, 64, 9])).cost, (await t.info(null, [4, 64, 20])).cost, (await t.info(null, [0, 64, 30])).cost], [30, 10, 0, 0])
+  },
+  'danger zones expire and are kept in the cache': async t => {
+    const file = path.join(os.tmpdir(), `claudeflayer-dangers-${process.pid}.json`)
+    const m = require('../src/bot/memory').createMemory(file); const V = (x, y, z) => ({ x, y, z })
+    m.addDanger({ kind: 'water', pos: [1, 2, 3], r: 2, minutes: 0.002, cost: 60 }); m.addDanger({ kind: 'fall', pos: [10, 2, 3], r: 2, minutes: 30, cost: 60 })
+    t.is([m.dangerCost(V(2, 2, 3)), m.dangerCost(V(10, 3, 4)), m.dangerCost(V(20, 2, 3))], [60, 60, 0])
+    await sleep(200); t.is(m.dangerCost(V(2, 2, 3)), 0); m.flush()
+    const again = require('../src/bot/memory').createMemory(file); t.is(again.dangers.map(z => z.kind), ['fall']); fs.rmSync(file, { force: true })
+  },
+  'chat filter': async t => {
+    const { classify } = require('../src/filter/policies'); const k = m => classify(m, { players: ['Q'] })
+    for (const [m, kind] of [['hello', 'ignore'], ['@claude thanks', 'talk'], ['@claude ok', 'ignore'], ['@claude stop following me', 'stop'], ['@cancel', 'cancel'], ['@claude kill Q', 'reject'], ['@claude whats 1+1?', 'reject'], ['@claude build a house', 'confirm'], ['@claude kill 3 ships', 'order'], ['@claude kill 3 fish', 'confirm'], ['@claude go to the river', 'confirm'], ['@claude bring me 5 wood', 'order']]) t.is(`${m}: ${k(m).kind}`, `${m}: ${kind}`)
+  }
+}
+
+// The same short tour with the game data of every version the bot supports
+const { choose, OLDEST, NEWEST } = require('../src/connection/engine')
+const { testedVersions } = require('mineflayer')
+const VERSIONS = testedVersions.slice(testedVersions.indexOf(OLDEST), testedVersions.indexOf(NEWEST) + 1)
+for (const mc of VERSIONS) {
+  CASES[`Minecraft ${mc}`] = Object.assign(async t => {
+    const rawIron = !!require('prismarine-registry')(mc).itemsByName.raw_iron
+    t.world({ blocks: [...trees('birch', 3), [5, 63, 9, 'iron_ore'], [4, 63, 9, 'stone']], mobs: [['cow', 12, 'beef']] }); t.order('bring me things')
+    t.is(await t.cmd('bring', { player: 'P', block: 'wood', count: 1 }), 'gave 1 birch_log of 1 asked')
+    t.is(await t.cmd('bring', { player: 'P', block: 'planks', count: 4 }), 'gave 4 birch_planks of 4 asked')
+    t.has(await t.cmd('bring', { player: 'P', block: 'iron_ore', count: 1 }), 'needs a pickaxe'); t.world({ inv: { stone_pickaxe: 1 } })
+    t.is(await t.cmd('bring', { player: 'P', block: 'iron_ore', count: 1 }), `gave 1 ${rawIron ? 'raw_iron' : 'iron_ore'} of 1 asked`)
+    t.is(await t.cmd('bring', { player: 'P', block: 'stone', count: 1 }), 'gave 1 cobblestone of 1 asked')
+    t.has(await t.cmd('mine', { block: 'birch_log', stacks: 1 }), 'without a axe')
+    t.is(await t.cmd('hunt', { target: 'cow', count: 1, player: 'P' }), 'gave 2 beef')
+    t.world({ mobs: [['zombie', 7]], hurt: true }); await sleep(100); t.has(await t.cmd('events', { n: 9 }), 'fighting zombie')
+  }, { mc })
+}
+CASES['greetings and messages out of context'] = async t => {
+  const says = async (text, reply) => { t.said.length = 0; t.chat('P', `@claude ${text}`); await sleep(300); await t.saysOnly(...(reply ? [reply] : [])); t.is(await t.cmd('order'), 'none') }
+  await says('Hello Bot!', 'Hello P :3'); await says('who is the president', "I don't know")
+  await says('translate this', 'Sorry, your message is out of context'); await says('lol')
+  for (const [text, reply] of [['you smell nice', 'Sorry, your message is out of context'], ['what is the capital of France', "I don't know"]]) { // judged by Claude
+    t.said.length = 0; t.order(text); await sleep(200); await t.cmd('say', { msg: 'unknown' }); await t.saysOnly(reply); t.is(await t.cmd('order'), 'none')
+  }
+  const { classify } = require('../src/filter/policies'); const kind = s => classify('@claude ' + s, { botName: 'Jarvis' }).kind
+  t.is(['hello', 'Hello Jarvi', 'hey Jarvis :3', 'good morning', 'hi there'].map(kind), Array(5).fill('greet'))
+  t.is(['hello, bring me wood', 'hey come here', 'hi jarvis bring 3 dirt', 'hide'].map(kind), Array(4).fill('order'))
+  t.world({ blocks: row('dirt', 5), set: { digMs: 300 } }); t.order('bring me 3 dirt'); t.said.length = 0 // a greeting does not disturb an order
+  const job = t.cmd('bring', { player: 'P', block: 'dirt', count: 3, last: true }); await sleep(400); t.chat('Q', '@claude hi')
+  t.is(await job, 'gave 3 dirt of 3 asked'); await sleep(1500); t.is(t.said.includes('Hello Q :3'), true)
+}
+CASES['small talk is short and playful'] = async t => {
+  const talk = require('../src/filter/chat'); const lines = talk.lines().map(l => l.replace('{bot}', 'Bot'))
+  for (const q of ['how are you?', 'explain me game theory']) { t.said.length = 0; t.chat('P', `@claude ${q}`); await sleep(1300); t.is([t.said.length, lines.includes(t.said[0]), await t.cmd('order')], [1, true, 'none']) }
+  t.said.length = 0; t.order('why is the sky blue'); await sleep(200); await t.cmd('say', { msg: 'unknown' }); await sleep(1200); t.is([t.said.length, lines.includes(t.said[0]), await t.cmd('order')], [1, true, 'none'])
+  t.said.length = 0; t.order('do you snore'); await sleep(200); t.has(await t.cmd('reply', { text: 'one two three four five six' }), '6 words'); t.is(await t.cmd('reply', { text: 'Only in stereo' }), 'sent'); await sleep(1200); t.is([t.said, await t.cmd('order')], [['Only in stereo'], 'none'])
+  const { classify } = require('../src/filter/policies'); const kinds = l => l.map(s => classify('@claude ' + s, { botName: 'Jarvis', players: ['Q'] }).kind)
+  const chat = ['are you AI?', 'are you an ai or human', 'how old are you?', "what's your name", 'hello jarvis, how are you?', 'how are you jarvis', 'tell me a joke', 'thanks!', 'good bot', 'you are a bot', "you're so dumb", 'who made you', 'do my homework', 'what is the meaning of life']
+  t.is(kinds(chat), chat.map(() => 'talk'))
+  const orders = ['how do I craft a table', 'are you able to bring wood', 'what is your position', 'how many cows are there', 'can you bring me a book', 'explain redstone', 'good, now bring wood', 'thanks, now bring me 3 dirt', 'where are you', 'do you have wood']
+  t.is(kinds(orders), orders.map(() => 'order')); t.is(kinds(['kill Q', 'stop', 'cancel', 'build a house']), ['reject', 'stop', 'cancel', 'confirm'])
+}
+CASES['progress questions get facts'] = async t => {
+  t.world({ blocks: row('dirt', 9), set: { digMs: 500 } }); t.order('bring me 6 dirt'); const job = t.cmd('bring', { player: 'P', block: 'dirt', count: 6, last: true })
+  await sleep(1500); t.chat('P', "@claude how's it going?"); await sleep(1300); t.is(t.said.filter(s => /^Progress: \d\/6 dirt\.$/.test(s)).length, 1)
+  t.chat('Q', '@claude are you done yet?'); t.is(await job, 'gave 6 dirt of 6 asked'); await sleep(1500); t.is(t.said.filter(s => /^(Progress|Delivering)/.test(s)).length, 2)
+  t.is([t.said.at(-1), await t.cmd('order')], ['Done', 'none']); t.said.length = 0
+  t.chat('P', '@claude what are you doing?'); await sleep(1300); await t.saysOnly('No active order. Ready for the next one.')
+  const { progress } = require('../src/filter/chat'); const ask = (s, w) => progress(s, { busy: () => w, waitingOrders: () => 0, job: () => null })
+  t.is(['status', 'how long?', 'are you done', 'any progress?', 'how much is left'].map(s => ask(s, true)), Array(5).fill('Still working on it.'))
+  t.is(['how are you', 'done', 'ready', 'bring 3 dirt', 'how is the house built'].map(s => ask(s, true)), Array(5).fill(null)); t.is(ask("how's it going", false), null)
+  t.order('fly to the moon'); await sleep(200); t.said.length = 0; await t.cmd('say', { msg: 'cant' }); await sleep(1200); t.is([MSG.cant.includes(t.said[0]), await t.cmd('order')], [true, 'none'])
+}
+CASES['questions during an order are answered, the order goes on'] = async t => {
+  t.world({ inv: { stone_axe: 1 }, blocks: row('dirt', 9), set: { digMs: 700 } }); t.order('bring me 7 dirt'); const job = t.cmd('bring', { player: 'P', block: 'dirt', count: 7, last: true })
+  await sleep(1500); await t.events(); t.said.length = 0
+  const ask = async (q, re, who = 'P') => { t.said.length = 0; t.chat(who, `@claude ${q}`); await sleep(120); t.is([q, t.said.length, re.test(t.said[0])], [q, 1, true]) }
+  await ask('How many have you collected so far?', /^Collected [1-6] of 7 dirt/)
+  await ask("What's your healthbar", /^Health: 20\/20\.$/); await ask('where are you?', /^I'm at -?\d+ \d+ -?\d+\.$/, 'Q'); await ask('do you have an axe?', /^Yes, 1 stone_axe\.$/)
+  t.said.length = 0; await t.events(); t.chat('P', '@claude why is the grass so green here?'); await sleep(150); t.has(await t.events(), 'P: why is the grass'); t.is(t.said, [])
+  t.is(await t.cmd('answer', { text: 'It is a warm biome.' }), 'sent'); t.is(t.said, ['It is a warm biome.']); t.has(await t.cmd('order'), 'bring me 7 dirt')
+  t.chat('P', '@claude what is the capital of France'); await sleep(100); t.is(await t.cmd('say', { msg: 'unknown' }), 'sent')
+  t.is(await job, 'gave 7 dirt of 7 asked'); await sleep(100); t.is([t.said.at(-1), t.said.includes(MSG.cant[0]), await t.cmd('order')], ['Done', false, 'none'])
+}
+CASES['questions and orders are told apart'] = async t => {
+  const { classify } = require('../src/filter/policies'); const q = s => !!classify('@claude ' + s, { botName: 'Jarvis' }).question
+  const yes = ['how many logs have you collected?', "what's your healthbar", 'how many fish did you catch', 'tell me your health', 'can you tell me where you are', 'is the house finished', 'have you found diamonds?', 'which axe do you use']
+  const no = ['can you bring me wood?', 'bring me 3 dirt', 'could you craft an axe?', 'how about you bring me wood', "why don't you come here", 'show me a tree', 'do it again', 'craft a diamond sword', 'mine some iron?']
+  t.is(yes.filter(s => !q(s)), []); t.is(no.filter(q), [])
+  const { facts } = require('../src/filter/chat'); const registry = require('prismarine-registry')('1.21.11')
+  const inv = { spruce_log: 40, oak_log: 2, stone_axe: 1, bread: 3 }
+  const bot = { registry, health: 13.2, food: 17, heldItem: { name: 'stone_axe' }, inventory: { items: () => Object.entries(inv).map(([name, count]) => ({ name, count })) } }
+  const job = { args: { count: 128, giveArgs: null, mineArgs: { block: 'spruce_log', item: 'spruce_log', before: 10, count: 118, done: 34 } } }
+  const f = (s, j = null) => facts(s, { bot, pos: '1,64,-3', job: j })
+  t.is(['How many logs have you collected?', 'how many have you collected so far?', 'how much wood did you gather'].map(s => f(s, job)), Array(3).fill('Collected 40 of 128 spruce_log, 4 more to pick up.'))
+  t.is(['how many logs do you have', 'how much hp do you have', 'health?', 'whats your health bar', 'how many hearts do you have left', 'how hungry are you', 'your coords', 'what do you have', 'what are you holding', 'do you have a pickaxe', 'got any food?', 'how many cobblestone do you have'].map(s => f(s)),
+    ['I have 40 spruce_log, 2 oak_log.', 'Health: 14/20.', 'Health: 14/20.', 'Health: 14/20.', 'Health: 14/20.', 'Food: 17/20.', "I'm at 1 64 -3.", 'Carrying 40 spruce_log, 3 bread, 2 oak_log, 1 stone_axe.', 'Holding stone_axe.', 'No, no pickaxe.', 'Yes, 3 bread.', 'I have no cobblestone.'])
+  t.is(['bring me 3 logs', 'how many cows are there', 'where are you from', 'how do i get more health', 'where is my base', 'get food', 'inventory chest', 'how are you'].map(s => f(s, job)), Array(8).fill(null))
+}
+CASES['a sixth order asks first: no drops it, yes puts it in the queue'] = async t => {
+  const full = 'queue is filled with 5 orders already, are you sure?'
+  t.world({ blocks: row('dirt', 30), set: { digMs: 300 } }); for (let i = 0; i < 5; i++) t.ask('bring me 2 dirt'); await sleep(200); t.is(t.said.includes(full), false)
+  t.ask('bring me 3 dirt'); await sleep(200); t.is(t.said.at(-1), full); t.chat('P', 'no'); await sleep(150); t.is((await t.cmd('queue')).split('\n').length <= 5, true); t.is((await t.cmd('progress', { id: 6 })).includes('declined'), true)
+  t.world({ set: { digMs: 1 } }); await t.idle(); t.is(t.got, { dirt: 10 })
+  t.world({ set: { digMs: 300 } }); t.said.length = 0; for (let i = 0; i < 5; i++) t.ask('bring me 1 dirt'); await sleep(150); t.ask('bring me 3 dirt'); await sleep(200); t.is(t.said.at(-1), full); t.chat('P', '@claude yes'); await sleep(150); t.has(await t.cmd('queue'), 'bring me 3 dirt')
+  t.world({ set: { digMs: 1 } }); await t.idle(); t.is(t.got, { dirt: 18 })
+}
+CASES['a new order nobody confirms is dropped'] = async t => {
+  t.world({ blocks: row('dirt', 12), set: { digMs: 500 } }); t.ask('bring me 4 dirt'); await sleep(300); t.order('build a castle'); await sleep(1900)
+  t.is(t.said.filter(s => [MSG.confirm, MSG.noConfirmation].includes(s)), [MSG.confirm, MSG.noConfirmation]); await t.idle(); t.is(t.got, { dirt: 4 }); t.is(t.said.at(-1), 'Done') // the running one is not touched
+}
+CASES['no confirmation in time cancels the task'] = async t => {
+  const n = m => t.said.filter(s => s === MSG[m]).length
+  t.order('build a house'); await sleep(2200); await t.saysOnly(MSG.confirm, MSG.noConfirmation); t.is(await t.cmd('order'), 'none') // asked by the filter
+  t.said.length = 0; await sleep(3200); t.order('look at that'); await sleep(100); await t.events(); await t.cmd('say', { msg: 'confirm' }); await sleep(2200); t.is([n('noConfirmation'), await t.cmd('order')], [1, 'none']) // asked by Claude
+  t.has(await t.cmd('events', { n: 5 }), 'declined: no confirmation')
+  t.said.length = 0; await sleep(3200); t.world({ blocks: [[3, 64, 3, 'oak_planks']] }); t.order('remove that block'); t.has(await t.cmd('dig', { x: 3, y: 64, z: 3, last: true }), 'no answer') // asked by a command
+  await sleep(200); t.is([t.said, (await t.info([3, 64, 3])).block, await t.cmd('order')], [[MSG.protected, MSG.noConfirmation], 'oak_planks', 'none'])
+}
+CASES['reach from the ground is that of the game'] = async t => {
+  const { Vec3 } = require('vec3'); const reg = require('prismarine-registry')('1.21.11'); const Chunk = require('prismarine-chunk')(reg)
+  const world = new (require('prismarine-world')(reg))(() => new Chunk({ minY: -64, worldHeight: 384 })).sync
+  for (const x of [0, -1]) for (const z of [0, -1]) await world.async?.getColumn(x, z)
+  const set = (x, y, z, n) => world.setBlockStateId(new Vec3(x, y, z), reg.blocksByName[n].defaultState)
+  for (let x = 0; x < 14; x++) for (let z = 0; z < 14; z++) set(x, 63, z, 'grass_block')
+  for (let y = 64; y < 71; y++) set(6, y, 6, 'birch_log')
+  const { goals } = require('mineflayer-pathfinder'); const { digGoal } = require('../src/bot/movement'); const spots = []
+  for (let y = 64; y < 71; y++) { // a trunk is cut from below; how many logs can be reached standing on the ground?
+    const g = digGoal(goals, new Vec3(6, y, 6), world); let n = 0
+    for (let x = 0; x < 13; x++) for (let z = 0; z < 13; z++) if (world.getBlock(new Vec3(x, 64, z)).name === 'air' && g.isEnd(new Vec3(x, 64, z))) n++
+    spots.push(n > 0); set(6, y, 6, 'air')
+  }
+  t.is(spots, [true, true, true, true, true, true, false])
+  set(6, 65, 6, 'stone'); for (const [x, y, z] of [[5, 65, 6], [7, 65, 6], [6, 65, 5], [6, 65, 7], [6, 64, 6], [6, 66, 6]]) set(x, y, z, 'dirt') // walled in: not in view
+  const g = digGoal(goals, new Vec3(6, 65, 6), world); t.is([[3, 6], [6, 3], [8, 8]].some(([x, z]) => g.isEnd(new Vec3(x, 64, z))), false)
+}
+CASES['any wood: an unreachable tree does not decide the kind'] = async t => {
+  t.world({ blocks: [[3, 64, 3, 'jungle_log'], ...trees('birch', 3)], set: { failWalks: 1 } }); t.order('bring me 2 logs of any type')
+  t.is(await t.cmd('bring', { player: 'P', block: 'wood', count: 2, last: true }), 'gave 2 birch_log of 2 asked')
+}
+CASES['lost drops are replaced, for any block'] = async t => {
+  t.world({ blocks: [...row('dirt', 12), ...Array.from({ length: 9 }, (_, i) => [10 + i, 63, 8, 'stone'])], set: { loseDrops: 2 }, inv: { stone_pickaxe: 1 } }); t.order('bring me 5 dirt')
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 5, last: true }), 'gave 5 dirt of 5 asked'); await sleep(50); t.is(t.said.at(-1), 'Done')
+  t.world({ set: { loseDrops: 1 } }); t.order('bring me 4 stone'); t.is(await t.cmd('bring', { player: 'P', block: 'stone', count: 4, last: true }), 'gave 4 cobblestone of 4 asked')
+  t.world({ set: { loseDrops: 1 } }); t.order('get 3 stone'); t.is(await t.cmd('mine', { block: 'stone', count: 3 }), 'mined 3/3 stone'); t.is((await t.info()).inv, { stone_pickaxe: 1, cobblestone: 3 }); await t.cmd('free')
+  t.world({ reset: true, blocks: row('sand', 12), set: { loseDrops: 99 } }); t.order('bring 3 sand') // creative mode: nothing ever drops, so it must not dig on and on
+  t.has(await t.cmd('bring', { player: 'P', block: 'sand', count: 3, last: true }), 'no sand to bring'); t.is((await t.info([13, 63, 5])).block, 'sand')
+}
+const spread = (name, n, gap = 3) => Array.from({ length: n }, (_, i) => [10 + i * gap, 63, 5, name])
+const count = (list, what) => list.filter(x => x === what).length
+CASES['digs everything first, then collects'] = async t => {
+  t.world({ blocks: spread('dirt', 12), set: { realDrops: true } }); t.order('bring me 10 dirt')
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 10, last: true }), 'gave 10 dirt of 10 asked')
+  const { trace } = await t.info(); t.is(trace.slice(0, 10), Array(10).fill('dig')); t.is([count(trace, 'dig'), count(trace, 'pick')], [10, 10])
+}
+CASES['drops picked up on the way are not looked for again'] = async t => {
+  t.world({ blocks: row('dirt', 12), set: { realDrops: true, digMs: 450 } }); t.order('bring me 6 dirt')
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 6, last: true }), 'gave 6 dirt of 6 asked'); t.is(count((await t.info()).trace, 'dig'), 6)
+}
+CASES['drops that fell far down are found on the ground'] = async t => {
+  t.world({ blocks: Array.from({ length: 5 }, (_, i) => [10 + i * 3, 69, 5, 'dirt']), set: { realDrops: true } }); t.order('bring me 5 dirt') // 5 lower: further than pickupRadius
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 5, last: true }), 'gave 5 dirt of 5 asked')
+}
+CASES['drops far behind are fetched too'] = async t => {
+  t.world({ blocks: spread('dirt', 5, 15), set: { realDrops: true } }); t.order('bring me 5 dirt')
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 5, last: true }), 'gave 5 dirt of 5 asked')
+}
+CASES['fewer blocks than asked: what was dug is still collected'] = async t => {
+  t.world({ blocks: spread('dirt', 3), set: { realDrops: true } }); t.order('bring me 8 dirt')
+  t.has(await t.cmd('bring', { player: 'P', block: 'dirt', count: 8, last: true }), 'gave 3 dirt'); t.is(t.got, { dirt: 3 })
+}
+CASES['lost drops are replaced after collecting'] = async t => {
+  t.world({ blocks: spread('dirt', 9), set: { realDrops: true, loseDrops: 2 } }); t.order('bring me 5 dirt')
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 5, last: true }), 'gave 5 dirt of 5 asked'); t.is(count((await t.info()).trace, 'dig'), 7)
+}
+CASES['a fight in between does not lose the drops'] = async t => {
+  t.world({ blocks: spread('dirt', 9), set: { realDrops: true, digMs: 200 } }); t.order('bring me 6 dirt')
+  const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 6, last: true }); await sleep(700); t.world({ mobs: [['zombie', 14]], hurt: true })
+  t.is(await r, 'gave 6 dirt of 6 asked'); t.is((await t.info()).inv, {})
+}
+CASES['a drop it cannot get to is skipped and replaced'] = async t => {
+  t.world({ blocks: spread('dirt', 9), set: { realDrops: true, hangAt: 13 } }); t.order('bring me 5 dirt')
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 5, last: true }), 'gave 5 dirt of 5 asked'); t.is(count((await t.info()).trace, 'dig'), 6)
+  t.has(await t.cmd('events', { n: 40 }), 'could not get the drop at 13,63,5')
+}
+CASES['every stack is thrown at the face of the player'] = async t => {
+  t.world({ inv: { dirt: 150 } }); t.order('give me 150 dirt'); t.is(await t.cmd('give', { player: 'P', item: 'dirt', count: 150, last: true }), 'gave 150 dirt'); t.is((await t.info()).throws, ['face from 3', 'face from 3', 'face from 3'])
+}
+CASES['dirt used for climbing out is replaced'] = async t => {
+  t.world({ blocks: row('dirt', 12), set: { climbCost: 1 } }); t.order('bring me 5 dirt')
+  t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 5, last: true }), 'gave 5 dirt of 5 asked'); t.is(t.got, { dirt: 5 })
+}
+// one block to the side per step, at most one up or down
+const isStairs = path => path.every((k, i) => { if (!i) return true; const [a, b] = [path[i - 1], k].map(s => s.split(',').map(Number)); return Math.abs(a[0] - b[0]) + Math.abs(a[2] - b[2]) <= 1 && Math.abs(a[1] - b[1]) <= 1 })
+CASES['underground: a staircase at least 3 down, back the same way, nothing under its feet'] = async t => {
+  t.world({ at: [0.5, 64, 0.5], blocks: Array.from({ length: 12 }, (_, i) => [4 + i % 4, 60 + Math.floor(i / 4), 2, 'stone']), inv: { stone_pickaxe: 1 } }); t.order('get 6 stone')
+  t.is(await t.cmd('mine', { block: 'stone', count: 6 }), 'mined 6/6 stone')
+  const { path, under, at } = await t.info(); t.is([isStairs(path), under, at], [true, 0, '0,64,0'])
+  const cells = path.filter((k, i) => k !== path[i - 1]); const down = ['0,64,0', ...cells.slice(0, cells.findIndex(k => k.split(',')[1] === '61') + 1)]
+  t.is(down.length > 3, true); t.is(cells.slice(-down.length).reverse(), down)
+}
+CASES['fallen into a hole: a staircase up, no blocks used'] = async t => {
+  const hole = []; for (let y = 56; y < 64; y++) for (let x = 0; x < 3; x++) for (let z = 0; z < 3; z++) hole.push([x, y, z, 'air'])
+  t.world({ at: [1.5, 56, 1.5], blocks: hole, inv: { dirt: 20 } }); t.is(String(await t.cmd('climb')).slice(0, 5), 'up at')
+  const { path, under, at, inv } = await t.info(); t.is([isStairs(path), under, at.split(',')[1], inv.dirt >= 20], [true, 0, '64', true])
+}
+CASES['the pickaxe breaks underground: comes back up and asks for one'] = async t => {
+  t.world({ at: [0.5, 64, 0.5], blocks: Array.from({ length: 24 }, (_, i) => [4 + i % 8, 59 + Math.floor(i / 8), 2, 'stone']), inv: { stone_pickaxe: 1 }, set: { breakAfter: 14 } }); t.order('get 20 stone')
+  t.has(await t.cmd('mine', { block: 'stone', count: 20 }), 'stone needs a pickaxe'); t.is([(await t.info()).at, t.said.at(-1)], ['0,64,0', 'I need a pickaxe for this.'])
+}
+CASES['physics: never walks into a block it is pressed against'] = async t => {
+  const AABB = require('prismarine-physics/lib/aabb'); require('../src/connection/engine').fixPhysics(AABB)
+  const bad = []
+  for (let b = -300; b <= 300; b++) for (const [axis, dir] of [['X', 1], ['X', -1], ['Z', 1], ['Z', -1]]) {
+    const box = (lo, hi, y0, y1) => axis === 'X' ? new AABB(lo, y0, 0, hi, y1, 1) : new AABB(0, y0, lo, 1, y1, hi)
+    const wall = dir > 0 ? box(b, b + 1, 0, 1) : box(b - 1, b, 0, 1); const me = b - dir * 0.3
+    if (Math.abs(wall['computeOffset' + axis](box(me - 0.3, me + 0.3, 0.42, 2.22), dir * 0.1)) > 1e-6) bad.push(axis + dir + '@' + b)
+  }
+  const free = new AABB(5, 0, 0, 6, 1, 1).computeOffsetX(new AABB(4, 0, 0, 4.6, 1, 1), 0.1); t.is([bad, free], [[], 0.1])
+}
+CASES['never digs next to lava or into a build'] = async t => {
+  t.world({ at: [0.5, 64, 0.5], blocks: [[5, 60, 0, 'stone'], [6, 60, 0, 'lava'], [-9, 60, 0, 'stone'], [-9, 60, 2, 'oak_planks'], [0, 60, 14, 'stone']], inv: { stone_pickaxe: 1 } }); t.order('get 1 stone')
+  t.is(await t.cmd('mine', { block: 'stone', count: 1 }), 'mined 1/1 stone'); t.is([(await t.info([5, 60, 0])).block, (await t.info([-9, 60, 0])).block, (await t.info([0, 60, 14])).block], ['stone', 'stone', 'air'])
+}
+CASES['a walk that never ends is started again'] = async t => {
+  t.world({ set: { hangAt: 30, hangs: 2 } }); t.is(await t.cmd('goto', { x: 30, y: 64, z: 0 }), 'at 30,64,0: 30,64,0')
+  t.world({ set: { hangAt: 50, hangs: 99 } }); t.has(await t.cmd('goto', { x: 50, y: 64, z: 0 }), 'stuck, could not get away') // and not for ever
+}
+CASES['collecting skips what it cannot get to'] = async t => {
+  t.world({ set: { hangAt: 4 }, item: ['dirt', 1] }); t.has(await t.cmd('collect'), 'collected 0 drops, 1 out of reach')
+  t.world({ set: { hangAt: null } }); t.has(await t.cmd('collect'), 'collected 1 drops') // asked again: tried again
+}
+CASES['lost drops never cost more of a player build'] = async t => {
+  t.world({ change: [64, 65, 66, 67].map(y => [9, y, 0, 'birch_log']), set: { loseDrops: 1 } }); t.order('bring me 2 birch logs')
+  const r = t.cmd('bring', { player: 'P', block: 'birch_log', count: 2, last: true }); for (let i = 0; i < 80 && !t.said.includes(MSG.protected); i++) await sleep(50)
+  t.chat('P', 'yes'); t.is(await r, 'gave 1 birch_log of 2 asked'); await sleep(50); t.is(t.said.at(-1), 'I could only get 1 of 2.'); t.is((await t.info([9, 66, 0])).block, 'birch_log')
+}
+CASES['a block out of reach is tried again after cutting'] = async t => {
+  t.world({ blocks: [[3, 64, 3, 'birch_log'], [10, 64, 3, 'birch_log']], set: { failWalks: 1 } }); t.order('bring me 2 wood')
+  t.is(await t.cmd('bring', { player: 'P', block: 'wood', count: 2, last: true }), 'gave 2 birch_log of 2 asked')
+}
+CASES['fewer than asked is not called done'] = async t => {
+  t.world({ blocks: trees('birch', 3) }); t.order('bring me 5 wood')
+  t.has(await t.cmd('bring', { player: 'P', block: 'wood', count: 5, last: true }), 'gave 3 birch_log of 5'); await sleep(100)
+  t.is([t.said.at(-1), t.said.includes('Done'), await t.cmd('order')], ['I could only get 3 of 5.', false, 'none'])
+}
+// Real Minecraft handshakes with a small server of each version
+CASES['server version is recognised'] = async t => {
+  const { createServer } = require('minecraft-protocol'); const { detect } = require('../src/connection/engine')
+  let next = PORT + 200
+  const ask = async (version, claim) => {
+    const port = ++next
+    const s = createServer({ host: '127.0.0.1', port, version, 'online-mode': false, beforePing: r => { if (claim) r.version = claim; return r } }); await new Promise(resolve => s.once('listening', resolve))
+    try { return (await detect({ host: '127.0.0.1', port })).version } catch (e) { return `${e.unsupported ? 'UNSUPPORTED ' : ''}${e.message}` } finally { s.close() }
+  }
+  t.is(await Promise.all(VERSIONS.map(v => ask(v))), VERSIONS)
+  t.has(await ask('1.21.11', { name: '99.1', protocol: 5000 }), 'UNSUPPORTED The server runs Minecraft 99.1, which is newer'); t.has(await ask('1.12.2'), 'which is older')
+  t.has(await ask('26.1'), 'UNSUPPORTED The server runs Minecraft 26.1, which is newer than the bot supports. The bot supports 1.16.5 to 1.21.11') // Mineflayer could, the bot does not
+  t.has(await ask('1.21.11', { name: '26w10a', protocol: 0x40000123 }), 'test version'); t.has(await detect({ host: '127.0.0.1', port: PORT + 199 }).catch(e => e.code || e.message), 'ECONNREFUSED')
+  t.is(choose({ name: 'Paper 1.21.7', protocol: 772 }).version, '1.21.7'); t.is(choose({ name: 'My Server', protocol: 772 }).version, '1.21.8')
+}
+
+// a large oak: trunk, sideways branches, wild leaves
+const largeOak = (x, z, how = '') => [...Array.from({ length: 6 }, (_, i) => [x, 64 + i, z, 'oak_log']), [x + 1, 67, z, 'oak_log:x'], [x + 2, 68, z, 'oak_log:x'], [x, 68, z + 1, 'oak_log:z'],
+  ...[[3, 68, 0], [2, 69, 0], [2, 68, 1], [0, 68, 2], [0, 69, 1], [1, 68, 1], [0, 71, 0], [1, 70, 0], [-1, 70, 0]].map(([a, y, c]) => [x + a, y, z + c, 'oak_leaves' + how])]
+CASES['a large oak with sideways branches is a tree: all of it is cut, then the next one'] = async t => {
+  t.world({ blocks: [...largeOak(8, 6), ...largeOak(8, 12)] }); t.has(await t.cmd('check', { x: 8, y: 66, z: 6 }), 'free'); t.order('bring me 12 wood')
+  t.is(await t.cmd('mine', { block: 'wood', count: 12 }), 'mined 12/12 oak_log')
+  t.is(await t.cmd('findblock', { block: 'oak_log', count: 30 }).then(r => [r.split(' ').length, r.split(' ').every(p => /,1[23]$/.test(p))]), [6, true])
+}
+CASES['sideways logs that are no tree stay protected'] = async t => {
+  const wall = Array.from({ length: 6 }, (_, i) => [6 + i, 64, 6, 'oak_log:x'])
+  t.world({ blocks: [...wall, ...Array.from({ length: 6 }, (_, i) => [6 + i, 65, 7, 'oak_leaves'])] }); t.has(await t.cmd('check', { x: 8, y: 64, z: 6 }), 'near oak_log') // a wall under a tree
+  t.world({ blocks: largeOak(20, 6, ':placed') }); t.has(await t.cmd('check', { x: 20, y: 66, z: 6 }), 'near oak_log') // leaves placed by hand
+  const gate = [20, 24].flatMap(x => [64, 65, 66].map(y => [x, y, 20, 'oak_log'])); t.world({ blocks: [...gate, ...[20, 21, 22, 23, 24].flatMap(x => [[x, 67, 20, 'oak_log:x'], [x, 68, 20, 'oak_leaves'], [x, 67, 21, 'oak_leaves']])] })
+  t.has(await t.cmd('check', { x: 20, y: 65, z: 20 }), 'near oak_log') // a beam on two posts
+  t.world({ blocks: [...largeOak(8, 30), [8, 66, 32, 'oak_planks']] }); t.has(await t.cmd('check', { x: 8, y: 66, z: 30 }), 'near oak_planks') // a tree next to a house
+}
+CASES['one tree at a time, also when another log is nearer'] = async t => {
+  t.world({ blocks: [...trees('oak', 6, 6), [6, 64, 5, 'oak_log'], [8, 66, 3, 'oak_log'], [8, 65, 3, 'oak_log'], [8, 64, 3, 'oak_log']] }); t.order('get wood')
+  t.is(await t.cmd('mine', { block: 'wood', count: 6 }), 'mined 6/6 oak_log'); t.is((await t.cmd('findblock', { block: 'oak_log', count: 9 })).split(' ').sort(), ['6,64,5', '8,64,3', '8,65,3', '8,66,3'])
+}
+CASES['a log out of reach is tried again, and does not end the job'] = async t => {
+  t.world({ blocks: trees('birch', 5), set: { failWalks: 2 } }); t.order('get wood') // the first two logs cannot be reached at first
+  t.is(await t.cmd('mine', { block: 'wood', count: 5 }), 'mined 5/5 birch_log')
+}
+CASES['a log the server puts back is hit again'] = async t => {
+  t.world({ blocks: trees('birch', 3), set: { refuse: 2 } }); t.order('get wood')
+  t.is(await t.cmd('mine', { block: 'wood', count: 3 }), 'mined 3/3 birch_log'); const i = await t.info([10, 64, 3]); t.is([i.inv, i.block, i.trace.filter(x => x === 'refused').length], [{ birch_log: 3 }, 'air', 2])
+}
+CASES['a log that never breaks is not counted'] = async t => {
+  t.world({ blocks: trees('birch', 1), set: { refuse: 99 } }); t.order('get wood')
+  const r = await t.cmd('mine', { block: 'wood', count: 1 }); t.has(r, 'no unprotected'); t.is((await t.info()).inv, {}); t.has(await t.cmd('check', { x: 10, y: 64, z: 3 }), 'free')
+}
+CASES['an interrupted dig goes on'] = async t => {
+  t.world({ blocks: trees('birch', 3), set: { abort: 2 } }); t.order('get wood'); t.is(await t.cmd('mine', { block: 'wood', count: 3 }), 'mined 3/3 birch_log')
+}
+
+// ================================================================ the pipeline: IDs, plans, checks, repairs, cache
+CASES['simple orders run without the agent, with an ID and a check'] = async t => {
+  t.world({ blocks: trees('birch', 5) }); t.ask('bring me 3 wood please'); await t.idle(); await t.saysOnly('OK', 'Done'); t.is([t.got, await t.events()], [{ birch_log: 3 }, ''])
+  const p = await t.cmd('progress', { id: 1 }); t.has(p, '#1 done'); t.has(p, 'plan (code): bring(block=wood count=3)'); t.has(p, 'check#1: handed player=P item=*_log count=3')
+}
+CASES['a plan of the agent runs as a whole; the same words need no agent the second time'] = async t => {
+  t.world({ blocks: [...trees('oak', 6), ...row('dirt', 6)] }); t.order('some building stuff'); await sleep(60); const e = await t.events(); t.has(e, '[instruction] #1 P: some building stuff'); t.has(e, '# state of the bot'); t.has(e, 'hp 20')
+  t.has(await t.cmd('plan', { id: 1, steps: [{ cmd: 'bring', args: { block: 'wood', count: 2 } }, { cmd: 'bring', args: { block: 'dirt', count: 2 } }] }), '#1 planned: 2 steps'); await t.idle()
+  t.is([t.got, t.said, await t.events()], [{ oak_log: 2, dirt: 2 }, ['OK', 'Done'], '']); t.order('Some building stuff'); await t.idle(); t.is([t.got, await t.events()], [{ oak_log: 4, dirt: 4 }, '']); t.has(await t.cmd('progress', { id: 2 }), 'plan (cache)')
+}
+CASES['a wrong plan is refused with the reason, the order stays open'] = async t => {
+  t.order('some stuff'); await sleep(60); t.has(await t.cmd('plan', { id: 1, steps: [{ cmd: 'fly' }] }), 'step 1: "fly" is no command for a plan'); t.has(await t.cmd('plan', { id: 1, steps: [{ cmd: 'bring', args: {} }] }), 'bring needs block')
+  t.has(await t.cmd('plan', { id: 9, steps: [{ cmd: 'come' }] }), 'no open order 9'); t.has(await t.cmd('plan', { id: 1, steps: [{ cmd: 'come' }], check: [{ is: 'magic' }] }), 'no kind "magic"'); t.has(await t.cmd('queue'), '#1 planning')
+}
+CASES['the check finds what the command did not: no Done before it is true'] = async t => {
+  t.world({ inv: { bread: 1 } }); t.order('look at me but really give bread'); await sleep(60); await t.events()
+  await t.cmd('plan', { id: 1, steps: [{ cmd: 'look', args: { player: 'P' } }], check: [{ is: 'handed', player: 'P', item: 'bread', count: 1 }] }); await t.idle()
+  t.is([t.got, t.said.at(-1)], [{ bread: 1 }, 'Done']); t.has(await t.cmd('events', { n: 40 }), 'check#1 not passed'); t.has(await t.cmd('events', { n: 40 }), 'repair 1: give') // repaired by code
+}
+CASES['a problem goes back to the agent, a new plan finishes the order'] = async t => {
+  t.world({ set: { failWalks: 99 } }); t.ask('come here'); for (let i = 0; i < 60 && !(await t.cmd('queue')).includes('problem'); i++) await sleep(50); const e = await t.events(); t.has(e, '[problem] #1 P: come here | step 1/1 come(): No path to the goal!'); t.is(t.said.includes('Done'), false)
+  t.world({ set: { failWalks: 0 } }); await t.cmd('plan', { id: 1, steps: [{ cmd: 'come' }] }); await t.idle(); t.is(t.said.at(-1), 'Done')
+}
+CASES['the agent does not answer: the player is told'] = async t => { t.order('some stuff'); await t.idle(6000); t.is([MSG.cant.includes(t.said.at(-1)), await t.cmd('queue')], [true, 'none']) }
+CASES['the agent asks for a yes itself'] = async t => {
+  t.order('some huge thing'); await sleep(60); await t.events(); t.has(await t.cmd('say', { id: 1, msg: 'confirm' }), 'after a yes'); await t.saysOnly(MSG.confirm); t.is(await t.events(), ''); t.chat('P', 'yes'); await sleep(150); t.has(await t.events(), '(confirmed)')
+}
+CASES['cancel one order by its ID, the others go on'] = async t => {
+  t.world({ blocks: row('dirt', 9), set: { digMs: 200 } }); t.ask('bring me 2 dirt'); t.ask('bring me 5 dirt'); t.ask('bring me 1 dirt'); await sleep(150); t.chat('P', '@cancel 2'); await t.idle(); t.is(t.got, { dirt: 3 }); t.has(await t.cmd('progress', { id: 2 }), 'cancelled')
+}
+CASES['stop empties the queue'] = async t => {
+  t.world({ blocks: row('dirt', 9), set: { digMs: 300 } }); for (let i = 0; i < 3; i++) t.ask('bring me 2 dirt'); await sleep(200); t.chat('P', '!stop'); await sleep(100); t.is(await t.cmd('queue'), 'none'); await sleep(900); t.is(t.got, {})
+}
+CASES['IDs grow on, also after a restart'] = async t => {
+  const { createOrderLog } = require('../src/bot/memory'); const f = path.join(os.tmpdir(), `claudeflayer-orders-${process.pid}.json`)
+  const a = createOrderLog(f); t.is([a.nextId(), a.nextId()], [1, 2]); a.put({ id: 2, text: 'x' }); a.flush(); const b = createOrderLog(f); t.is([b.nextId(), b.get(2).text], [3, 'x']); fs.rmSync(f)
+}
+CASES['the plan cache has limits and forgets'] = async t => {
+  const { createPlanCache, createMemo, LIMITS } = require('../src/bot/memory'); const f = path.join(os.tmpdir(), `claudeflayer-plans-${process.pid}.json`)
+  const c = createPlanCache(f, 'v1'); const come = p => ({ steps: [{ cmd: 'come', args: { player: p } }], check: [] })
+  c.put('Come, now!', 'P', come('P')); t.is(c.get('come now', 'Q').steps[0].args.player, 'Q'); t.is(c.put('dig there', 'P', { steps: [{ cmd: 'dig', args: { x: 1, y: 2, z: 3 } }], check: [] }), false) // made for one moment
+  for (let i = 0; i < LIMITS.plans + 20; i++) c.put(`order ${i} of many`, 'P', come('P')); t.is(c.size(), LIMITS.plans); c.flush(); t.is([createPlanCache(f, 'v1').size(), createPlanCache(f, 'v2').size()], [LIMITS.plans, 0]) // v2: the commands changed
+  const m = createMemo(2); let made = 0; const make = () => ++made; m('a', make); m('a', make); m('b', make); m('c', make); m('a', make); t.is(made, 4); fs.rmSync(f)
+}
+CASES['follow ends with the next order'] = async t => {
+  t.world({ blocks: row('dirt', 3) }); t.ask('follow me'); await sleep(300); t.has(await t.cmd('queue'), 'follow'); t.ask('bring me 1 dirt'); await t.idle(); t.is(t.got, { dirt: 1 }); t.has(await t.cmd('progress', { id: 1 }), 'done')
+}
+CASES['into the boat with the player, and out again'] = async t => {
+  t.world({ boat: [6, 'P'] }); for (let i = 0; i < 40 && !(await t.info()).riding; i++) await sleep(100); t.is((await t.info()).riding, true) // idle: at once
+  t.world({ outOfBoat: true }); for (let i = 0; i < 20 && (await t.info()).riding; i++) await sleep(100); t.is((await t.info()).riding, false)
+}
+CASES['the boat of the player is full: the one next to it'] = async t => { t.world({ boat: [9] }); t.world({ boat: [6, 'P'] }); t.ask('get in the boat'); await t.idle(); t.is((await t.info()).riding, true); t.is(t.said.at(-1), 'Done') }
+CASES['leftovers are thrown out once the queue is empty, never its own things'] = async t => {
+  t.world({ inv: { dirt: 3, stone_pickaxe: 1 }, blocks: trees('oak', 5) }); t.ask('bring me 2 planks'); await t.idle(); await sleep(900); const { inv } = await t.info(); t.is(inv, { dirt: 3, stone_pickaxe: 1 }) // 2 of the 4 planks were left
+}
+CASES['what an order was for is kept, not thrown out as a leftover'] = async t => {
+  t.world({ blocks: trees('oak', 3) }); t.order('get wood'); await t.cmd('mine', { block: 'wood', count: 3 }); await t.idle(); await sleep(900); t.is((await t.info()).inv, { oak_log: 3 })
+}
+CASES['what it carries is handed over by bring, so a loss on the way is replaced'] = async t => {
+  t.world({ inv: { dirt: 2 } }); t.ask('bring me 2 dirt'); await t.idle(15000)
+  t.has(await t.cmd('events', { n: 30 }), '#1 by code: bring(block=dirt count=2)'); t.is(t.said.at(-1), 'Done')
+}
+CASES['never digs the ground a player stands on'] = async t => {
+  t.world({ blocks: [[5, 63, 0, 'sand'], [6, 63, 1, 'sand'], [5, 62, 0, 'sand'], [9, 64, 3, 'sand']] }); t.ask('bring me 2 sand'); await t.idle(20000) // P stands at x=5
+  t.is([(await t.info([5, 63, 0])).block, (await t.info([6, 63, 1])).block, (await t.info([9, 64, 3])).block, t.said.at(-1)], ['sand', 'sand', 'air', 'I could only get 1 of 2.'])
+}
+CASES['death: the order starts its step again'] = async t => {
+  t.world({ blocks: row('dirt', 9), set: { digMs: 200 } }); t.ask('bring me 3 dirt'); await sleep(500); t.world({ die: true }); await t.idle(); t.is([t.got, t.said.at(-1), await t.events()], [{ dirt: 3 }, 'Done', ''])
+}
+CASES['a yes nobody asked for is no order'] = async t => { t.chat('P', '@claude yes'); await sleep(150); t.is([await t.cmd('queue'), await t.events(), t.said], ['none', '', []]) }
+
+async function runCase (name, fn, port) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claudeflayer-test-'))
+  for (const d of ['src', 'tests']) fs.cpSync(path.join(ROOT, d), path.join(dir, d), { recursive: true, filter: f => ![path.join('src', 'cache'), path.join('tests', 'training')].includes(path.relative(ROOT, f)) }) // never the saved data or the training worlds
+  fs.symlinkSync(fs.realpathSync(path.join(ROOT, 'node_modules')), path.join(dir, 'node_modules'), 'junction')
+  const edit = (f, pairs) => { const p = path.join(dir, f); let s = fs.readFileSync(p, 'utf8'); for (const [a, b] of pairs) { if (!s.includes(a)) throw new Error(`test.js: "${a}" not in ${f}`); s = s.replace(a, b) } fs.writeFileSync(p, s) }
+  // only the waiting is shorter
+  edit('src/config/profiles/ClaudeFlayer.json', [['"port": 3000', `"port": ${port}`]])
+  edit('src/config/metadata.json', [['"minIntervalMs": 1100', '"minIntervalMs": 10'], ['"confirmWindowSec": 20', '"confirmWindowSec": 1.5'], ['"agentWaitSec": 180', '"agentWaitSec": 4'], ['"needWaitSec": 120', '"needWaitSec": 2.5']])
+  edit('src/config/tuning.js', [['[3000, 5000, 5000, 5000]', '[400, 400, 400, 400]'], ['dropGiveUpSec: 5', 'dropGiveUpSec: 1'], ['chaseGiveUpSec: 15', 'chaseGiveUpSec: 0.8']])
+  edit('src/bot/movement.js', [['lookMs: 700', 'lookMs: 5'], ['stallSec: 6', 'stallSec: 0.6'], ['answerSec: 60', 'answerSec: 1.5'], ['idleWaterMs: 4000', 'idleWaterMs: 300']])
+  edit('src/api/sender_api.js', [['Date.now() - lastSaid.t < 5000', 'Date.now() - lastSaid.t < 5']])
+  const env = { ...process.env, TEST_MC: fn.mc || '1.21.11' }; for (const k of Object.keys(env)) if (k.startsWith('CLAUDEFLAYER_')) delete env[k]
+  const bot = fork(path.join(dir, 'src', 'main.js'), ['localhost', '1', 'Bot'], { execArgv: ['-r', path.join(dir, 'tests', 'test-world.js')], silent: true, env })
+  let output = ''; bot.stdout.on('data', d => { output += d }); bot.stderr.on('data', d => { output += d })
+  const problems = []; const t = { said: [], got: {} }; let info = null
+  bot.on('message', m => { if (m.said) t.said.push(m.said); if (m.got) t.got[m.got] = (t.got[m.got] || 0) + m.n; if (m.inv) info(m) })
+  const http1 = (method, p, body) => new Promise((resolve, reject) => { const r = http.request({ host: '127.0.0.1', port, path: p, method }, res => { let o = ''; res.on('data', c => { o += c }); res.on('end', () => resolve(o)) }); r.on('error', reject); r.end(body) })
+  Object.assign(t, {
+    world: m => bot.send(m), chat: (who, text) => bot.send({ chat: [who, text] }), order: text => t.chat('P', `@claude ${text} somehow`), // "somehow": code cannot read it, so the case plans it, like the agent
+    ask: text => t.chat('P', `@claude ${text}`), // as a player writes it
+    // a command during an order: sent as its plan; answers with the last result once the order ended or stopped to ask
+    cmd: async (cmd, args = {}) => {
+      await sleep(40)
+      const raw = (c, a) => http1('POST', '/cmd', JSON.stringify({ cmd: c, args: a, wait: 30 }))
+      if (cmd === 'order') cmd = 'queue'
+      const m = TASKS.has(cmd) && /^#(\d+) (planning|problem|needs)/.exec(await raw('queue'))
+      if (!m) { const r = await raw(cmd, args); await sleep(60); return r }
+      const { last, ...rest } = args; const from = output.length
+      const sent = await raw('plan', { id: +m[1], steps: [{ cmd, args: rest }] }); if (sent.startsWith('error')) return sent
+      for (let i = 0; i < 900; i++) { await sleep(33); const q = (await raw('queue')).split('\n').find(l => l.startsWith(`#${m[1]} `)); if (!q || (/^#\d+ (problem|needs)/.test(q) && /\[progress\]/.test(output.slice(from)))) break }
+      await sleep(60)
+      const lines = output.slice(from).split('\n').filter(l => /\[(progress|order)\]/.test(l))
+      const p = lines.filter(l => l.includes('[progress]')).pop() || lines.pop() || ''
+      return p.replace(/^.*?\] #\d+ /, '').replace(/^\d+\/\d+ \w+\(.*?\)( failed)?: /, '')
+    },
+    asked: async (msg, times = 1) => { for (let i = 0; i < 60 && t.said.filter(s => s === MSG[msg]).length < times; i++) await sleep(50) }, // until the bot has asked it
+    info: (block, cost) => new Promise(resolve => { info = resolve; bot.send({ ask: { block, cost } }) }),
+    idle: async (ms = 25000) => { await sleep(100); for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await http1('POST', '/cmd', '{"cmd":"queue"}') === 'none') break; await sleep(120) }, // until all orders are finished
+    events: async () => { const e = await http1('GET', '/wait?timeout=0.1'); return e.startsWith('timeout') ? '' : e },
+    is: (a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(`expected ${JSON.stringify(b)}\n      got      ${JSON.stringify(a)}`) },
+    has: (a, b) => { if (!String(a).includes(b)) problems.push(`expected ...${b}...\n      got      ${a}`) },
+    saysOnly: async (...texts) => { await sleep(60); t.is(t.said, texts) }
+  })
+  try {
+    for (let i = 0; i < 100 && !output.includes('[spawn]'); i++) await sleep(50)
+    if (!output.includes('[spawn]')) throw new Error('the bot did not start')
+    await fn(t)
+    if (/\[error\]|TypeError|ReferenceError/.test(output)) problems.push('error in the bot log')
+  } catch (e) { problems.push(e.stack) }
+  bot.kill('SIGKILL')
+  fs.rmSync(dir, { recursive: true, force: true })
+  console.log(`${problems.length ? 'FAIL' : 'ok  '} ${name}${problems.map(p => `\n      ${p}`).join('')}${problems.length ? `\n      --- log\n      ${output.trim().split('\n').slice(-14).join('\n      ')}` : ''}`)
+  return !problems.length
+}
+
+async function main () {
+  const [, part, parts] = /^--part=(\d+)\/(\d+)$/.exec(process.argv[2] || '') || []
+  const todo = Object.entries(CASES).filter(([n], i) => parts ? i % parts === part - 1 : n.includes(process.argv[2] || ''))
+  let next = 0; let passed = 0
+  await Promise.all(Array.from({ length: Math.min(8, os.cpus().length) }, async () => { while (next < todo.length) { const i = next++; if (await runCase(...todo[i], PORT + i)) passed++ } }))
+  console.log(`${passed} of ${todo.length} passed`)
+  process.exitCode = passed === todo.length ? 0 : 1
+}
+main()

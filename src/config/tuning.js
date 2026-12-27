@@ -1,1 +1,222 @@
-// Numbers and block lists: ranges, timeouts, limits. No logic.
+'use strict'
+// Numbers and block lists: ranges, timeouts, limits. No logic; the code reads them with ctx.opt('<task>'). Movement has its own
+// settings, at the top of src/bot/movement.js.
+// Saved edits are applied by themselves within 2 seconds. What one server overrides: src/cache/<bot>/<server>/settings.json.
+module.exports = {
+  // Looking around and answering.
+  basics: {
+    answerMax: 100, // characters of one `answer`
+    nearbyRadius: 32 // `state` and `nearby` list players, mobs and items this close
+  },
+
+  // Placing blocks and building.
+  building: {
+    confirmBlocks: 64, // `build` with this many blocks or more asks the player first (rule 6)
+    placeReach: 4.3, // walk closer when a target block is further than this from the eyes
+    house: { size: 5, height: 3, wall: 'cobblestone', door: 'oak_door', doorSide: 'south' }, // roof defaults to wall
+    site: { size: 5, height: 4, radius: 16, minDist: 3 } // findsite: flat square, clear above, away from the player
+  },
+
+  // Fighting: the defend/retreat reflexes and attack/hunt. Players are never attacked.
+  combat: {
+    onMobAttack: 'fight', // 'fight' back when a hostile mob hits the bot, or 'ignore'
+    helpPlayers: true, // attack a hostile mob hurting a player the bot can clearly see
+    helpRange: 32, // ...within this distance, with line of sight
+    retreatHealthBelow: 6, // at or under this health, stop fighting and run to the nearest player
+    retreatPlayerRange: 64,
+    retreatTimeoutMs: 45000,
+
+    aquatic: /^(cod|salmon|pufferfish|tropical_fish|squid|glow_squid|dolphin|drowned|guardian|elder_guardian|turtle|axolotl|tadpole|nautilus)$/, // attack/hunt: asks the swim question first
+    ranged: /skeleton|stray|bogged|pillager|blaze|ghast|witch|drowned|breeze/, // mobs that hurt from afar
+    meleeThreatRange: 6, // a melee mob this close to the bot is the attacker
+    playerThreatRange: 5, // a melee mob this close to a hurt player is the attacker
+    rangedThreatRange: 20,
+
+    hitRange: 3.5, // swing when the target is this close
+    sweepGuard: 3, // a player this close to the target: no sword (its sweep would hit them too), an axe or the hand
+    swingMs: 600, // time between swings
+    chaseDistance: 2,
+    chaseGiveUpSec: 15, // a mob it gets no closer to (fenced in, across water) for this long is left for another one
+    fight: { maxDistance: 16, timeoutMs: 30000 }, // fighting back for itself
+    guard: { maxDistance: 40, timeoutMs: 60000 }, // defending a player: no retreat; keep above helpRange
+    attackSearchRange: 32, // `attack target=` looks this far
+    drops: { cow: ['beef', 'leather'], mooshroom: ['beef', 'leather'], pig: ['porkchop'], sheep: ['mutton', '*_wool'], chicken: ['chicken', 'feather'], rabbit: ['rabbit', 'rabbit_hide', 'rabbit_foot'], cod: ['cod'], salmon: ['salmon'], squid: ['ink_sac'] }, // hunt: all of it goes to the player
+    meat: { cow: 'beef', mooshroom: 'beef', pig: 'porkchop', sheep: 'mutton', chicken: 'chicken', rabbit: 'rabbit', cod: 'cod', salmon: 'salmon' }, // hunt
+    dropDelayMs: 500, // drops appear a moment after the kill
+    dryKills: 6, // hunt for one item: this many kills without any of it, then it gives up
+    neverAttack: /^(player|players|me|him|her|them)$/i // target words that mean a player
+  },
+
+  // Armor and weapons: the best of what it already carries.
+  equipment: {
+    autoArmor: true,
+    armorTiers: ['netherite', 'diamond', 'iron', 'chainmail', 'turtle', 'golden', 'leather'], // best first
+    weaponTiers: ['netherite', 'diamond', 'iron', 'stone', 'golden', 'wooden'], // best first
+    weapons: /_sword$|_axe$/, // a sword beats an axe of the same tier
+    swapDelayMs: 800 // wait after picking something up before re-checking armor
+  },
+
+  // Eating by itself, and asking players for food.
+  food: {
+    eatWhenFoodBelow: 14,
+    eatWhenHealthBelow: 14, // also eat (food < 20) to heal when health is under this
+    askFoodBelow: 6, // no food and hunger under this → ask players
+    askFoodEverySec: 120,
+    fetchRadius: 8, // hungry without food: pick up food lying this close
+    fetchTimeoutMs: 8000,
+    neverEat: ['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'suspicious_stew', 'chorus_fruit']
+  },
+
+  // What it does with no order; paused by a player's stop until the next one. Action types:
+  //   followNearestPlayer {distance, range} | lookAtNearestPlayer {range} | stayNear {player, distance}
+  //   patrol {points: [[x,y,z], ...]} | standStill.
+  idle: {
+    startAfterSeconds: 5,
+    climbAfterSeconds: 8, // cannot follow and is in a hole or cave: dig a staircase up
+    followRange: 48, // followNearestPlayer looks this far (an action's own range wins)
+    actions: [
+      { type: 'followNearestPlayer', distance: 7 }
+    ]
+  },
+
+  // Giving, collecting drops, chests, crafting.
+  items: {
+    // give: how long the player has to pick the items up after each drop. Too late → the bot takes them back and drops
+    // them again (throwDistance: an item thrown at the face lands that many blocks away); after the last one it says `notReceived` with the coordinates. One number per drop.
+    handover: { waitsMs: [3000, 5000, 5000, 5000], throwDistance: 3, trackRadius: 6, aimMs: 200 },
+    collectRadius: 16,
+    dropGiveUpSec: 5, // any drop, also after mining: skip it after this long without getting closer to it
+    collectMax: 30, // drops picked up per collect
+    containers: /^(chest|trapped_chest|barrel)$/,
+    containerSearch: 3, // a chest within this distance of the given spot counts
+    knownChestRange: 96, // withdraw also goes to chests it has opened before, this far away
+    freeChestSearch: 24, maxChests: 12, // no chest named: the nearest with room within this distance
+    fullForgetMin: 30, // a chest found full is tried last for this long
+    keepOnDeposit: /_sword$|_pickaxe$|_axe$|_shovel$/, // deposit item=all never stores these
+    keepFoodOnDeposit: true,
+    craftingTableSearch: 32,
+    craft: {
+      confirm: /^(diamond|netherite)_|^(enchanting_table|beacon|jukebox)$/, // valuable: needs the player's yes first (policies.js asks already when the order names it)
+      parts: /_planks$|^stick$/, // made on the way when missing
+      gather: /^(?!stripped_)\w+_log$/, // cut by itself when missing
+      gatherRounds: 3
+    },
+    // no order left: what it dug by the way is thrown out, never tools, food or what a player gave it for later
+    tidy: {
+      junk: /^(dirt|grass_block|coarse_dirt|cobblestone|cobbled_deepslate|stone|deepslate|andesite|diorite|granite|tuff|gravel|sand|red_sand|sandstone|flint|clay_ball|snowball|stick|\w+_sapling|\w+_propagule|\w+_seeds|rotten_flesh|string|bone|arrow|gunpowder|spider_eye|\w+_log|\w+_planks|raw_\w+|coal)$/,
+      stepBlocks: /^(dirt|cobblestone|cobbled_deepslate)$/, keepStepBlocks: 8 // needed to get out of a hole
+    },
+    craftRetries: 3, craftSettleMs: 150, // a run that made nothing (ingredients left in the grid) is done again, this many times
+  },
+
+  // Places and notes: nothing to tune.
+  memory: {},
+
+  // Mining and gathering: the defaults for every block. A task with `blocks` (wood) overrides them for its blocks.
+  mining: {
+    searchRadius: 32, // look for blocks this far away (max= on the command overrides)
+    heavy: 64, // this many blocks or more: ask for the right tool first (rule 10)
+    groups: { // one word, several blocks: the nearest one of any kind
+      wood: /^(?!stripped_)\w+_log$/,
+      coal_ore: /^(deepslate_)?coal_ore$/, iron_ore: /^(deepslate_)?iron_ore$/, copper_ore: /^(deepslate_)?copper_ore$/,
+      gold_ore: /^(deepslate_)?gold_ore$/, redstone_ore: /^(deepslate_)?redstone_ore$/, lapis_ore: /^(deepslate_)?lapis_ore$/,
+      diamond_ore: /^(deepslate_)?diamond_ore$/, emerald_ore: /^(deepslate_)?emerald_ore$/, dirt: /^(dirt|grass_block)$/
+    },
+    oneKind: ['wood'], // of these groups: stay with the first kind it got, so the player gets one stack
+    recall: { range: 160, tries: 3 }, // nothing near: go to where it saw some before, this far, before searching
+    // step blocks placed to get up a tree are taken down again, this far away at most
+    stepBlocks: { range: 24, max: 40, kinds: /^(dirt|cobblestone|cobbled_deepslate|stone|deepslate|andesite|diorite|granite|tuff|netherrack|sand|gravel)$/ },
+    candidates: 80, // how many found blocks to consider per step
+    candidatesMax: 600, // when all of those are protected: look at this many before giving up
+    maxUnreachable: 15, // give up after this many blocks in a row it could not get to
+    // Drops are collected after all blocks are dug, not after each one.
+    pickupRadius: 5, // collect drops within this distance of the dug block
+    dropSettleMs: 400, // a drop needs this long to appear and land
+    pickupWaitMs: 700, // wait this long for a fresh drop to be picked up (the game allows it after 500)
+    oldPickupWaitMs: 300, // the same for drops that have been lying there
+    dropViewRadius: 24, // further away than this the bot cannot be sure a drop is gone: it goes there to look
+    dropMaxAgeSec: 180, // long jobs: collect in between once a drop is this old (the game removes it after 300)
+    nextNearLast: false, // true: take the block closest to the last one dug (finish one tree/vein first)
+    treeThinkMs: 1000, // plan the way to a log of the tree it stands at no longer than this
+    treeTries: 4, // this many logs of one tree in a row out of reach: on to the next tree
+
+    // Every dig is checked: the server has to confirm that the block is gone, otherwise it is hit again.
+    dig: { tries: 3, answerMs: 400, retryMs: 150, standStillMs: 600 },
+
+    oldMaterials: { wood: 'axe', dirt: 'shovel', rock: 'pickaxe' }, // Minecraft 1.16
+
+    // block → item it drops, for `bring`. Blocks not listed, or drops a version does not have: the block itself.
+    drops: {
+      stone: 'cobblestone',
+      deepslate: 'cobbled_deepslate',
+      grass_block: 'dirt',
+      dirt_path: 'dirt',
+      farmland: 'dirt',
+      mycelium: 'dirt',
+      podzol: 'dirt',
+      coal_ore: 'coal',
+      deepslate_coal_ore: 'coal',
+      iron_ore: 'raw_iron',
+      deepslate_iron_ore: 'raw_iron',
+      copper_ore: 'raw_copper',
+      deepslate_copper_ore: 'raw_copper',
+      gold_ore: 'raw_gold',
+      deepslate_gold_ore: 'raw_gold',
+      nether_gold_ore: 'gold_nugget',
+      redstone_ore: 'redstone',
+      deepslate_redstone_ore: 'redstone',
+      lapis_ore: 'lapis_lazuli',
+      deepslate_lapis_ore: 'lapis_lazuli',
+      diamond_ore: 'diamond',
+      deepslate_diamond_ore: 'diamond',
+      emerald_ore: 'emerald',
+      deepslate_emerald_ore: 'emerald',
+      nether_quartz_ore: 'quartz',
+      clay: 'clay_ball',
+      snow_block: 'snowball',
+      glowstone: 'glowstone_dust'
+    }
+  },
+
+  // Never break anything players built, or anything near it. Used by every dig, mine, place and walk.
+  protection: {
+    margin: 3, // blocks around anything player-built that are off-limits for digging
+    zoneMargin: 6, // blocks around a remembered protected zone that are off-limits
+    stepBlockMargin: 1, // a step-up block the bot places while walking may not touch a build
+    underPlayer: { around: 1.5, deep: 5 }, // never digs the ground this close around and below the feet of a player
+    cacheMs: 10000, // how long a "protected?" answer is reused
+
+    // block names that are player-made (crafted, never generated by the world)
+    artificial: /planks|_slab$|_stairs$|_fence|_wall$|_door$|trapdoor|glass|wool|carpet|bricks|brick_|concrete|terracotta|torch|lantern|chest|barrel|furnace|smoker|crafting_table|_bed$|ladder|_sign$|_hanging_sign|banner|bookshelf|lectern|anvil|hopper|dispenser|dropper|piston|observer|redstone|repeater|comparator|lever|_button$|pressure_plate|rail$|smooth_|polished_|chiseled_|cut_|stripped_|quartz|_block$|bell$|campfire|composter|cauldron|loom|cartography|fletching|smithing|stonecutter|grindstone|enchanting|brewing|beacon|flower_pot|candle|scaffolding|^target$|^tnt$|^cobblestone$|^sponge$|^jukebox$|note_block|^bed$|shulker_box|ender_chest|respawn_anchor|lodestone|crafter|decorated_pot|chain$|iron_bars|^glowstone$|sea_lantern|^bricks$|daylight_detector/,
+    // exceptions: names that match `artificial` but also appear naturally in the world
+    natural: /^(grass_block|snow_block|brown_mushroom_block|red_mushroom_block|mushroom_stem|magma_block|moss_block|packed_ice|blue_ice|dripstone_block|amethyst_block|budding_amethyst|bone_block|slime_block|honey_block|sculk|sculk_catalyst|nether_wart_block|warped_wart_block|dried_kelp_block|terracotta|(white|orange|yellow|red|brown|light_gray)_terracotta|raw_\w+_block|mud|packed_mud|calcite|tuff|basalt|polished_basalt|smooth_basalt|quartz_ore|nether_quartz_ore)$/,
+    // blocks without a collision box that still count as built
+    builtNonSolid: /torch|rail|button|lever|pressure_plate|sign|carpet|redstone|flower_pot|candle/,
+    // logs are natural when upright; lying sideways (axis x or z) they are almost always part of a build
+    logs: /_log$|_wood$|_stem$|_hyphae$/,
+
+    // Large oaks and cherries grow sideways branches. They are no build when all logs connected to them look like one wild tree:
+    // at most one trunk on the ground, nothing sideways lying on something, enough leaves nobody placed, no log a player placed.
+    tree: { maxLogs: 150, minLeaves: 6, ground: /^(grass_block|dirt|coarse_dirt|rooted_dirt|podzol|mycelium|mud|moss_block|snow_block|clay)$/ },
+    ownDigMs: 15000, // a block the bot dug itself and the server puts back within this time was not placed by a player
+
+    // a sapling turning into a log = a growing tree: logs of that kind this close, at that moment, are not a build
+    grown: { sapling: /_sapling$|_propagule$|_fungus$|azalea$/, reach: 5, withinMs: 1000 },
+
+    // remembering blocks that players place while the bot watches
+    playerPlaced: {
+      maxPlayerDistance: 7, // a new block this close to a player (and closer to them than to the bot) is theirs
+      ignore: /water|lava|fire|snow|vine|leaves|sand$|gravel|powder|bubble/, // blocks that appear on their own
+      replaceable: /water|lava/ // a block placed into these still counts as placed into air
+    }
+  },
+
+  // Cutting trees: overrides mining for every log.
+  wood: {
+    blocks: /_log$|_wood$|_stem$|_hyphae$/, // the blocks these values are for
+    searchRadius: 48, // forests are often a bit away from the base
+    nextNearLast: true, // finish the tree it is on before walking to the next one
+    maxUnreachable: 15, // tall tree tops it cannot reach count here
+    pickupRadius: 6 // logs from high up fall further
+  }
+}

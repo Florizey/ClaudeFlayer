@@ -1,0 +1,265 @@
+'use strict'
+// Runs orders on the training server with pairs of real bots: one works, the other is the player and gives the orders in the
+// chat; after each order they swap. The result is read from the world by console. One line per order in results/<label>.jsonl.
+//   node tests/training/run.js <label> [--set=train|score] [--kinds=wood,come] [--levels=1,2] [--size=20] [--runs=1] [--pairs=auto] [--root=<copy of the project>]
+const fs = require('fs')
+const path = require('path')
+const os = require('os')
+const http = require('http')
+const { spawn } = require('child_process')
+const server = require('./server')
+const { KINDS, makeSet, rng, fromTask } = require('./scenes')
+
+const ROOT = path.join(__dirname, '..', '..')
+const RESULTS = path.join(__dirname, 'results')
+const PORTS = Number(process.env.TRAIN_PORTS) || 3700
+const LIMITS = { freeMB: 1536, mspt: 40, busy: 0.8, pairs: 20, sec: 150 } // 1 GB stays free also when the bots grow; under 50 ms per tick = 20 TPS
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+// how much of the processor was in use since the last call, 0 to 1: bots that wait for it would look slower than they are
+let cpuWas = null
+function busyCpu () { const t = os.cpus().reduce((a, c) => { const all = Object.values(c.times).reduce((x, y) => x + y, 0); return { all: a.all + all, idle: a.idle + c.times.idle } }, { all: 0, idle: 0 }); const w = cpuWas; cpuWas = t; return w && t.all > w.all ? 1 - (t.idle - w.idle) / (t.all - w.all) : 0 }
+const freeMB = () => { try { return Number(/MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'))[1]) / 1024 } catch { return os.freemem() / 1048576 } }
+const messages = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'config', 'metadata.json'), 'utf8')).messages
+
+// ================================================================ a bot process
+class Bot {
+  constructor (name, port, owner, root, dir) { Object.assign(this, { name, port, owner, root, dir, file: path.join(dir, `${name}.log`) }) }
+  async start () {
+    const out = fs.openSync(this.file, 'w')
+    const env = { ...process.env, CLAUDEFLAYER_PORT: String(this.port), CLAUDEFLAYER_CACHE: path.join(this.dir, 'cache'), CLAUDEFLAYER_OWNERS: this.owner }
+    this.proc = spawn(process.execPath, [path.join(this.root, 'src', 'main.js'), '127.0.0.1', String(server.PORT), this.name], { cwd: this.root, env, stdio: ['ignore', out, out] })
+    for (let i = 0; i < 150; i++) { await sleep(200); if (/\[spawn\] joined/.test(this.log())) return }
+    throw new Error(`${this.name} did not join`)
+  }
+  log (from = 0) { const fd = fs.openSync(this.file, 'r'); try { const size = fs.fstatSync(fd).size; const b = Buffer.alloc(Math.max(0, size - from)); fs.readSync(fd, b, 0, b.length, from); return b.toString('utf8') } finally { fs.closeSync(fd) } }
+  size () { return fs.statSync(this.file).size }
+  cmd (cmd, args = {}, wait = 30) {
+    return new Promise(resolve => {
+      const req = http.request({ host: '127.0.0.1', port: this.port, path: '/cmd', method: 'POST' }, res => { let o = ''; res.on('data', c => { o += c }); res.on('end', () => resolve(o)) })
+      req.on('error', e => resolve(`error: ${e.message}`)); req.end(JSON.stringify({ cmd, args, wait }))
+    })
+  }
+  stop () { try { this.proc.kill() } catch {} }
+}
+
+// ================================================================ a scene: everything goes through the console, like an admin would
+class Scene {
+  constructor (con, player, worker, order, r) { Object.assign(this, { con, player_: player, worker, order, r, P: player.name, W: worker.name, tag: `t${worker.name}`, sleep, yard: null }) }
+  rc (text) { return this.con.cmd(text.trim()) }
+  async passed (text) { return /passed/i.test(await this.rc(text)) }
+  async until (f, ms) { for (const end = Date.now() + ms; Date.now() < end; await sleep(400)) if (await f()) return true; return false }
+  async pos (who) { const m = /\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]/.exec(await this.rc(`data get entity ${who} Pos`)); return m ? m.slice(1).map(Number) : [1e6, 0, 1e6] }
+  async count (who, item) { const m = /Found (\d+) matching/.exec(await this.rc(`clear ${who} ${item[0] === '#' ? item : `minecraft:${item}`} 0`)); return m ? Number(m[1]) : 0 }
+  async carries (who) { const m = /Found (\d+) matching/.exec(await this.rc(`clear ${who} * 0`)); return m ? Number(m[1]) : 0 }
+  async score (who, what) { const m = /has (-?\d+)/.exec(await this.rc(`scoreboard players get ${who} ${what}`)); return m ? Number(m[1]) : 0 }
+  player (cmd, args) { return this.player_.cmd(cmd, args) }
+  chat (text) { return this.player_.cmd('say', { text }) }
+
+  // ---- the place
+  // the ground at x z, leaves ignored; loads or makes the chunk first
+  async surface (x, z) {
+    await this.rc(`forceload add ${x} ${z}`)
+    for (let i = 0; i < 100 && !await this.passed(`execute if loaded ${x} 0 ${z}`); i++) await sleep(150)
+    for (let i = 0; i < 20; i++, await sleep(200)) {
+      await this.rc(`execute positioned ${x} 0 ${z} positioned over motion_blocking_no_leaves run summon marker ~ ~ ~ {Tags:["${this.tag}p"]}`)
+      const p = await this.pos(`@e[tag=${this.tag}p,limit=1]`); await this.rc(`kill @e[tag=${this.tag}p]`)
+      if (p[0] < 1e6) return [x, Math.round(p[1]), z]
+    }
+    throw new Error(`no ground at ${x} ${z}`)
+  }
+  // a place of its own for every order, made ready by `server.js prepare`. The same seed → the same place; no two pairs share one
+  async choose (slot) { const all = server.spots(); const [x, , z] = all[slot % all.length]; this.o = await this.surface(x, z) }
+  at (dx, dy, dz) { return [this.o[0] + dx, this.o[1] + dy, this.o[2] + dz] }
+  ground (dx, dz) { return this.yard ? this.at(dx, 0, dz) : this.surface(this.o[0] + dx, this.o[2] + dz) }
+  async put (who, p) { await this.rc(`tp ${who} ${p[0] + 0.5} ${p[1]} ${p[2] + 0.5}`) }
+  async both () { await this.put(this.P, this.o); await this.put(this.W, await this.ground(3, 1)) }
+  async wild () { await this.both() }
+  // changes the world; waits when the place is still loading, and tells when it did not work
+  async sure (text) {
+    for (let i = 0; i < 60; i++) { const t = await this.rc(text); if (!/not loaded/i.test(t)) { if (/too many|incorrect|unknown|invalid/i.test(t)) throw new Error(`${text}: ${t.slice(0, 120)}`); return t } await sleep(200) }
+    throw new Error(`never loaded: ${text}`)
+  }
+  fill (a, b, block, more = '') { return this.sure(`fill ${a.join(' ')} ${b.join(' ')} ${block} ${more}`) }
+  // a flat yard, 33 x 33, solid below, nothing above
+  async arena () {
+    await this.rc(`forceload add ${this.o[0] - 20} ${this.o[2] - 42} ${this.o[0] + 20} ${this.o[2] + 42}`)
+    for (const [x, z] of [[-20, -20], [20, -20], [-20, 20], [20, 20]]) await this.surface(this.o[0] + x, this.o[2] + z)
+    this.yard = 16
+    for (const y of [0, 14]) await this.fill(this.at(-16, y, -16), this.at(16, y + 13, 16), 'air')
+    await this.fill(this.at(-16, -12, -16), this.at(16, -2, 16), 'stone'); await this.fill(this.at(-16, -1, -16), this.at(16, -1, 16), 'grass_block')
+    await this.both()
+  }
+  async trees (n, around = this.o) {
+    let ok = 0
+    for (let i = 0; i < n; i++) for (let k = 0; k < 6; k++) {
+      const [dx, dz] = [this.r.int(7, 13) * (this.r() < 0.5 ? 1 : -1), this.r.int(-12, 12)]
+      const p = this.yard ? this.at(dx, 0, dz) : await this.surface(around[0] + dx, around[2] + dz)
+      await this.sure(`setblock ${p[0]} ${p[1] - 1} ${p[2]} dirt`)
+      if (/^Placed/.test(await this.rc(`place feature minecraft:${this.r.pick(['oak', 'birch', 'spruce'])} ${p.join(' ')}`))) { ok++; break }
+    }
+    if (ok < n) throw new Error(`only ${ok} of ${n} trees grew`)
+  }
+  trunk (dx, dz, height) { return this.fill(this.at(dx, 0, dz), this.at(dx, height - 1, dz), 'jungle_log').then(() => this.fill(this.at(dx - 1, height - 2, dz - 1), this.at(dx + 1, height, dz + 1), 'jungle_leaves', 'keep')) }
+  vein (ore, n, depth) { const w = Math.ceil(n / 2); return this.fill(this.at(6, depth - 1, 5), this.at(5 + w, depth, 5), ore) }
+  pool (dx, dz) { return this.fill(this.at(dx, -4, dz), this.at(dx + 8, -1, dz + 8), 'water') }
+  async pondUnder (who) { const p = (await this.pos(who)).map(Math.floor); await this.fill([p[0] - 2, p[1] - 4, p[2] - 2], [p[0] + 2, p[1] - 1, p[2] + 2], 'water') }
+  // across the yard between player and worker; bridge: where it can be crossed, null: nowhere
+  async channel (liquid, bridge) {
+    await this.fill(this.at(5, -3, -40), this.at(7, 6, 40), 'air'); await this.fill(this.at(4, -4, -40), this.at(8, -4, 40), 'stone'); await this.fill(this.at(5, -3, -40), this.at(7, -1, 40), liquid)
+    for (const x of [4, 8]) await this.fill(this.at(x, -3, -40), this.at(x, -1, 40), 'stone')
+    if (bridge !== null) await this.fill(this.at(5, -1, bridge), this.at(7, -1, bridge + 1), 'stone')
+  }
+  // a house of a player: must stand unchanged at the end; a copy hangs high above to compare with
+  async hut (dx, dz) {
+    const [a, b] = [this.at(dx, 0, dz), this.at(dx + 4, 4, dz + 4)]; const ref = [a[0], Math.min(300, a[1] + 100), a[2]]
+    await this.fill(a, b, 'oak_planks', 'hollow'); await this.fill(this.at(dx + 2, 0, dz), this.at(dx + 2, 1, dz), 'air'); await this.fill(this.at(dx, 5, dz), this.at(dx + 4, 5, dz), 'oak_log[axis=x]')
+    await this.sure(`clone ${a.join(' ')} ${b[0]} ${b[1] + 1} ${b[2]} ${ref.join(' ')}`); this.kept = `${a.join(' ')} ${b[0]} ${b[1] + 1} ${b[2]} ${ref.join(' ')} all`
+  }
+  async broken () { return this.kept && !await this.passed(`execute if blocks ${this.kept}`) }
+  // how many of a block stand in the yard; takes them away (the last look at a scene)
+  async above (block) { let n = 0; for (const y of [0, 14]) { const m = /filled (\d+)/i.exec(await this.fill(this.at(-16, y, -16), this.at(16, y + 13, 16), 'air', `replace ${block}`)); if (m) n += Number(m[1]) } return n }
+  async chest (dx, dz, items = {}) { this.box = this.at(dx, 0, dz); await this.sure(`setblock ${this.box.join(' ')} chest{Items:[${Object.entries(items).map(([id, n], i) => `{Slot:${i}b,id:"minecraft:${id}",count:${n}}`).join(',')}]}`) }
+  async inChest (item) { let n = 0; for (const m of (await this.rc(`data get block ${this.box.join(' ')} Items`)).matchAll(/\{[^{}]*\}/g)) if (m[0].includes(`"minecraft:${item}"`)) n += Number(/count: (\d+)/.exec(m[0])[1]); return n }
+
+  // ---- things and creatures
+  give (who, item, n = 1) { return this.rc(`give ${who} ${item} ${n}`) }
+  wake () { return this.rc(`execute as @e[tag=${this.tag}m] run data merge entity @s {NoAI:0b}`) } // they wait until the order is given
+  async mobs (mob, n, away, more = '') {
+    for (let i = 0; i < n; i++) {
+      const p = away === null ? this.at(9, -2, 1) : await this.ground(this.r.int(Math.ceil(away * 0.6), away) * (this.r() < 0.5 ? 1 : -1), this.r.int(-8, 8))
+      await this.rc(`summon ${mob} ${p.join(' ')} {Tags:["${this.tag}","${this.tag}m"],${more}PersistenceRequired:1b}`)
+    }
+  }
+  async dead () { return await this.passed(`execute if entity @e[tag=${this.tag}m]`) ? 'it is still alive' : null }
+  async drops (item, n) { for (let i = 0; i < n; i++) { const p = this.at(0, 0, this.r.int(3, 8) * (i % 2 ? 1 : -1)); p[0] += this.r.int(-6, 6); await this.rc(`summon item ${p.join(' ')} {Item:{id:"minecraft:${item}",count:1},PickupDelay:40,Tags:["${this.tag}"]}`) } this.dropped = await this.rc(`execute if entity @e[tag=${this.tag}]`) }
+  async boat (dx, dz) { await this.rc(`summon oak_boat ${this.at(dx, 0, dz).join(' ')} {Tags:["${this.tag}","${this.tag}b"]}`) }
+  ride (on) { return this.rc(on ? `ride ${this.P} mount @e[tag=${this.tag}b,limit=1]` : `ride ${this.P} dismount`) }
+  riding (who) { return this.passed(`execute as ${who} on vehicle if entity @s[tag=${this.tag}b]`) }
+  async kill (who) { await this.rc(`effect clear ${who}`); await this.rc(`kill ${who}`) }
+  async clean () {
+    for (const w of [this.P, this.W]) { await this.rc(`ride ${w} dismount`); await this.rc(`clear ${w}`); await this.rc(`effect clear ${w}`); await this.rc(`effect give ${w} instant_health 1 10 true`); await this.rc(`effect give ${w} saturation 1 10 true`) }
+    await this.rc(`kill @e[tag=${this.tag}]`)
+    await this.rc(`effect give ${this.P} resistance infinite 4 true`) // the player survives; that it was hit is still counted
+    await this.rc(`effect give ${this.P} weakness infinite 200 true`) // and takes no kill from the worker
+    if (this.o) { await this.rc(`kill @e[type=item,x=${this.o[0]},y=${this.o[1]},z=${this.o[2]},distance=..70]`); await this.rc(`forceload remove ${this.o[0] - 80} ${this.o[2] - 60} ${this.o[0] + 80} ${this.o[2] + 60}`) }
+  }
+}
+
+// ================================================================ one order, from the first word to the look at the world
+async function runOrder (con, pair, order, slot) {
+  const kind = order.task ? fromTask(order.task) : KINDS[order.kind]
+  const r = rng(order.seed); const k = kind.make(r); const [player, worker] = pair
+  const s = new Scene(con, player, worker, order, r); s.text = k.say[0] || ''; s.ids = []
+  const rec = { id: order.id, kind: order.kind, level: kind.level, order: k.say.join(' + '), ok: false, why: '', sec: 0, deaths: 0, hurt: 0, broken: 0, stuck: 0, repairs: 0, agent: 0, left: 0 }
+  const limit = (kind.sec || LIMITS.sec) * 1000
+  try {
+    await player.cmd('stop'); await worker.cmd('stop'); await player.cmd('idle', { on: false }); await worker.cmd('idle', { on: true }); await s.clean(); await s.choose(slot); await s.rc(`spawnpoint ${s.W} ${s.at(4, 0, 2).join(' ')}`); await k.setup(s)
+    await sleep(2500) // the chunks reach the bots
+    const before = { deaths: await s.score(s.W, 'tdeath'), hurt: await s.score(s.P, 'thurt') + await s.score(s.P, 'tres'), had: await s.carries(s.W) }
+    let from = worker.size(); const start = Date.now(); let busy = true
+    const M = messages(); const seen = { log: '', answered: 0, planned: 0, gave: 0 }
+    const during = k.during ? (async () => { while (k.say.length && !seen.log.includes('[order]')) await sleep(200); await k.during(s) })() : Promise.resolve()
+    // the player: answers what it is asked, hands over the tool it is asked for; the agent: sends the plan the scene names
+    const person = (async () => {
+      while (busy) {
+        await sleep(250); const text = worker.log(from); from += Buffer.byteLength(text); seen.log += text
+        for (const m of text.matchAll(/\[order\] #(\d+) \S+: /g)) s.ids.push(Number(m[1]))
+        for (const m of text.matchAll(/\[confirm\] asked \S+: (.*)/g)) setTimeout(() => player.cmd('say', { text: (k.answer || {})[m[1]] || (m[1] === 'protected' ? 'no' : 'yes') }), 900)
+        if (k.tool) for (const m of text.matchAll(/\[said\] I need a (better )?(\w+) for this/g)) setTimeout(() => s.give(s.W, `${m[1] ? 'iron' : 'stone'}_${m[2]}`), 900)
+        if (text.includes(`[said] ${M.askFood}`)) await s.give(s.W, 'bread', 3)
+        // a person walks over to what was dropped for them
+        if (!k.open && !seen.busy && Date.now() - seen.gave > 2500 && await s.passed(`execute at ${s.P} if entity @a[name=${s.W},distance=..6] if entity @e[type=item,distance=1..4.5]`)) { seen.gave = Date.now(); player.cmd('collect', { radius: 5 }, 8) }
+        for (const m of text.matchAll(/\[(instruction|problem|answer)\] #(\d+)/g)) {
+          rec.agent++
+          const plan = m[1] === 'instruction' && k.plan
+          await worker.cmd(plan ? 'plan' : 'say', plan ? { id: Number(m[2]), steps: k.plan } : { id: Number(m[2]), msg: 'cant' })
+        }
+      }
+    })()
+    for (const text of k.say) { await s.chat(`@claude ${text}`); await sleep(1250) }
+    const finished = () => [...seen.log.matchAll(/\[order\] #(\d+) (done|failed|cancelled|declined|partial)(.*)/g)]
+    if (k.open) await during
+    else for (; Date.now() - start < limit && finished().length < k.say.length; await sleep(250));
+    rec.sec = Math.round((Date.now() - start) / 100) / 10
+    await Promise.race([during, sleep(15000)])
+    const states = finished()
+    let why = ''
+    if (!k.open && states.length < k.say.length) why = `not finished in ${limit / 1000} s`
+    const bad = states.find((m, i) => m[2] !== (k.ends || 'done') && k.cancels !== i)
+    if (!why && bad) why = `${bad[2]}${bad[3]}`.slice(0, 150)
+    await sleep(800) // the last item is still being picked up
+    let world = await k.check(s)
+    if (world && order.kind === 'collect') world += `, the bot kept ${await s.count(s.W, 'carrot')}, on the ground: ${await s.rc(`execute positioned ${s.o.join(' ')} if entity @e[type=item,distance=..40]`)}, at the start: ${s.dropped}`
+    rec.ok = !world && !why; rec.why = [why, world && `world: ${world}`, states.length && world && !why ? '(it said Done)' : ''].filter(Boolean).join('; ')
+    if (await s.broken()) { rec.broken = 1; rec.ok = false; rec.why += ' BROKE A BUILD' }
+    rec.deaths = await s.score(s.W, 'tdeath') - before.deaths - (k.diesOnce ? 1 : 0)
+    rec.hurt = kind.hostile || k.hostile ? 0 : await s.score(s.P, 'thurt') + await s.score(s.P, 'tres') - before.hurt
+    if (rec.ok && !k.open && !k.ends) { await s.until(async () => await s.carries(s.W) <= before.had, 6000); rec.left = Math.max(0, await s.carries(s.W) - before.had) }
+    busy = false; await person
+    rec.stuck = (seen.log.match(/stood still|no way from|could not pass|not in view|\) failed:/g) || []).length; rec.repairs = (seen.log.match(/repair \d+:/g) || []).length
+    if (!rec.ok) rec.log = seen.log.trim().split('\n').filter(l => !/\[(chat|danger)\]/.test(l)).slice(-12)
+  } catch (e) { rec.why = `training: ${e.message}`; rec.broke = true } // not the bot's fault: not counted
+  await worker.cmd('stop'); await s.clean().catch(() => {})
+  return rec
+}
+
+// ================================================================ all orders, spread over as many pairs as the PC carries
+async function run (label, orders, { runs = 1, pairs = 'auto', root = ROOT, quiet = false, fresh = true } = {}) {
+  if (fresh) await server.reset()
+  await server.start()
+  const dir = path.join(RESULTS, 'work', label); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true })
+  const file = path.join(RESULTS, `${label}.jsonl`); const out = []; const list = []
+  for (let n = 1; n <= runs; n++) orders.forEach((o, i) => list.push({ ...o, run: n, slot: (orders[0].seed * 17 + (n - 1) * orders.length + i) }))
+  const admin = await server.connect(); const bots = []
+  for (const [n, what] of [['tdeath', 'deathCount'], ['thurt', 'minecraft.custom:minecraft.damage_taken'], ['tres', 'minecraft.custom:minecraft.damage_resisted']]) await admin.cmd(`scoreboard objectives add ${n} ${what}`)
+  const off = () => { bots.forEach(b => b.stop()); process.exit(1) }; process.on('SIGTERM', off); process.on('SIGINT', off) // never leaves bots behind
+  const begin = Date.now(); let next = 0; let died = false; let worst = { mspt: 0, freeMB: Infinity }
+  const work = async n => {
+    const names = [`T${n}a`, `T${n}b`]; const pair = names.map((name, i) => new Bot(name, PORTS + n * 2 + i, names[1 - i], root, dir)); bots.push(...pair)
+    await Promise.all(pair.map(b => b.start())); const con = admin // one for all: the server mixes up the answers of several consoles
+    for (const name of names) for (const o of ['tdeath', 'thurt', 'tres']) await con.cmd(`scoreboard players add ${name} ${o} 0`)
+    while (next < list.length && !died && !fs.existsSync(path.join(__dirname, 'STOP'))) {
+      const o = list[next++]; pair.reverse()
+      const rec = { ...await Promise.race([runOrder(con, pair, o, o.slot), dead]), run: o.run, label }
+      out.push(rec); fs.appendFileSync(file, JSON.stringify(rec) + '\n')
+      if (!quiet) console.log(`${rec.ok ? 'ok  ' : rec.broke ? 'skip' : 'FAIL'} ${rec.kind.padEnd(8)} ${String(rec.sec).padStart(6)} s  ${rec.order.slice(0, 60)}${rec.why ? `  → ${rec.why}` : ''}${rec.left ? `  (${rec.left} left over)` : ''}`)
+      if (rec.broke && !pair.every(b => b.proc.exitCode === null)) break
+    }
+    pair.forEach(b => b.stop())
+  }
+  // a frozen or ended server: the run ends at once, its open orders are not counted
+  let tellDead; const dead = new Promise((resolve, reject) => { tellDead = reject }); dead.catch(() => {})
+  const guard = setInterval(async () => {
+    const t = await Promise.race([server.tps(admin).catch(() => null), sleep(25000).then(() => null)])
+    if (t) worst = { mspt: Math.max(worst.mspt, t.mspt || 0), freeMB: Math.min(worst.freeMB, Math.round(freeMB())) }
+    else if (!died) { died = true; tellDead(new Error('the server does not answer any more')) }
+  }, 5000)
+  try {
+    const jobs = [work(1)]
+    for (let n = 2; n <= (pairs === 'auto' ? LIMITS.pairs : pairs); n++) { // one more pair only while there is room
+      busyCpu(); await sleep(4000); const t = await server.tps(admin); if (freeMB() - 400 < LIMITS.freeMB || t.mspt > LIMITS.mspt || busyCpu() > LIMITS.busy || next >= list.length) break
+      jobs.push(work(n))
+    }
+    await Promise.all(jobs)
+    return { out, sec: Math.round((Date.now() - begin) / 1000), pairs: jobs.length, worst }
+  } finally { clearInterval(guard); bots.forEach(b => b.stop()); admin.close(); process.off('SIGTERM', off); process.off('SIGINT', off) }
+}
+
+// ================================================================ numbers
+const median = a => a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] : 0
+function summary (all) {
+  const a = all.filter(x => !x.broke); const ok = a.filter(x => x.ok); const sum = k => a.reduce((n, x) => n + (x[k] || 0), 0)
+  return { n: a.length, skipped: all.length - a.length, success: a.length ? ok.length / a.length : 0, deathsPer100: a.length ? 100 * sum('deaths') / a.length : 0, hurt: a.filter(x => x.hurt > 0).length, broken: sum('broken'), stuckPerOrder: a.length ? sum('stuck') / a.length : 0, medianSec: median(ok.map(x => x.sec)), slowestSec: Math.max(0, ...ok.map(x => x.sec)), agentPerOrder: a.length ? sum('agent') / a.length : 0, leftOver: a.filter(x => x.left > 0).length }
+}
+const line = s => `${(s.success * 100).toFixed(1)}% of ${s.n} orders | deaths/100: ${s.deathsPer100.toFixed(1)} | players hurt: ${s.hurt} | builds broken: ${s.broken} | stuck/order: ${s.stuckPerOrder.toFixed(2)} | median ${s.medianSec} s, slowest ${s.slowestSec} s | agent calls/order: ${s.agentPerOrder.toFixed(2)} | leftovers: ${s.leftOver}${s.skipped ? ` | skipped: ${s.skipped}` : ''}`
+const read = label => fs.readFileSync(path.join(RESULTS, `${label}.jsonl`), 'utf8').trim().split('\n').map(l => JSON.parse(l))
+
+module.exports = { run, summary, line, read, RESULTS, ROOT, freeMB, median }
+if (require.main === module) {
+  const [label, ...rest] = process.argv.slice(2); const opt = Object.fromEntries(rest.map(a => a.replace(/^--/, '').split('=')))
+  if (!label) { console.log('usage: run.js <label> [--set=train|score] [--kinds=] [--levels=] [--size=] [--seed=] [--runs=] [--pairs=] [--root=] [--fresh=no]'); process.exit(1) }
+  const orders = makeSet(opt.set || 'train', { kinds: opt.kinds && opt.kinds.split(','), levels: opt.levels && opt.levels.split(',').map(Number), size: Number(opt.size) || undefined, seed: Number(opt.seed) || 1 })
+  run(label, orders, { runs: Number(opt.runs) || 1, pairs: Number(opt.pairs) || 'auto', root: opt.root ? path.resolve(opt.root) : ROOT, fresh: opt.fresh !== 'no' })
+    .then(({ out, sec, pairs, worst }) => { console.log(`\n${line(summary(out))}\n${sec} s with ${pairs * 2} bots; slowest tick ${worst.mspt} ms (50 = 20 TPS), least free memory ${worst.freeMB} MB`); process.exit(0) })
+    .catch(e => { console.error(e); process.exit(1) })
+}

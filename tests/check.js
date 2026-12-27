@@ -1,1 +1,114 @@
-// Quick checks for the current set of tests, without a server. What the set is for: test.md.
+'use strict'
+// Quick checks without a game: is every file sound, does every command have help and a check, does the filter decide as
+// filter.md says, are simple orders read right. Takes about a second. Usage: node tests/check.js
+const fs = require('fs')
+const path = require('path')
+const { execFileSync } = require('child_process')
+if (!process.execArgv.includes('--expose-internals')) { // for the parser that comes with Node
+  try { execFileSync(process.execPath, ['--expose-internals', '--no-warnings', __filename], { stdio: 'inherit' }); process.exit(0) } catch (e) { process.exit(e.status || 1) }
+}
+const acorn = require('internal/deps/acorn/acorn/dist/acorn')
+const ROOT = path.join(__dirname, '..')
+const problems = []; let count = 0
+const ok = (cond, text) => { count++; if (!cond) problems.push(text) }
+const is = (a, b, text) => ok(JSON.stringify(a) === JSON.stringify(b), `${text}: ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`)
+const files = dir => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap(f => f.isDirectory() ? (/^(cache|server|results|candidate|node_modules)$/.test(f.name) ? [] : files(path.join(dir, f.name))) : [path.join(dir, f.name)])
+const all = [...files('src'), ...files('tests'), 'dependencies/install.js']
+
+// ================================================================ names that nothing defines (a forgotten require)
+const GLOBALS = new Set([...Object.getOwnPropertyNames(globalThis), 'require', 'module', 'exports', '__dirname', '__filename', 'undefined', 'arguments'])
+function undefinedNames (code) {
+  const tree = acorn.parse(code, { ecmaVersion: 'latest', allowHashBang: true, allowReturnOutsideFunction: true })
+  const bad = new Set()
+  const names = (p, out) => { // the names a pattern declares
+    if (!p) return out
+    if (p.type === 'Identifier') out.add(p.name)
+    else if (p.type === 'ObjectPattern') p.properties.forEach(x => names(x.value || x.argument, out))
+    else if (p.type === 'ArrayPattern') p.elements.forEach(x => names(x, out))
+    else if (p.type === 'AssignmentPattern') names(p.left, out)
+    else if (p.type === 'RestElement') names(p.argument, out)
+    return out
+  }
+  const kids = n => Object.entries(n).flatMap(([k, v]) => k === 'type' ? [] : Array.isArray(v) ? v.filter(x => x && x.type) : v && v.type ? [v] : [])
+  const declared = (n, out) => { // everything declared inside, not in nested functions (block scope is treated loosely)
+    for (const c of kids(n)) {
+      if (c.type === 'VariableDeclarator') names(c.id, out)
+      if (/^(Function|Class)Declaration$/.test(c.type)) out.add(c.id.name)
+      if (c.type === 'CatchClause') names(c.param, out)
+      if (!/Function/.test(c.type)) declared(c, out)
+    }
+    return out
+  }
+  const walk = (n, scopes) => {
+    if (/Function/.test(n.type)) {
+      const own = new Set(); n.params.forEach(p => names(p, own)); if (n.id) own.add(n.id.name)
+      if (n.body.type === 'BlockStatement') declared(n.body, own)
+      scopes = [...scopes, own]
+    }
+    if (n.type === 'Identifier') { if (!GLOBALS.has(n.name) && !scopes.some(s => s.has(n.name))) bad.add(`${n.name} (line ${code.slice(0, n.start).split('\n').length})`); return }
+    for (const [k, v] of Object.entries(n)) {
+      if ((k === 'property' && n.type === 'MemberExpression' && !n.computed) || (k === 'key' && !n.computed && !n.shorthand)) continue
+      if (k === 'key' && n.shorthand) continue
+      if (['label', 'meta'].includes(k)) continue
+      for (const c of Array.isArray(v) ? v : [v]) if (c && c.type) walk(c, scopes)
+    }
+  }
+  walk(tree, [declared(tree, new Set())])
+  return [...bad]
+}
+for (const f of all) {
+  const text = fs.readFileSync(path.join(ROOT, f), 'utf8')
+  if (/\.js$/.test(f)) {
+    try { is(undefinedNames(text), [], `${f} uses names nothing defines`) } catch (e) { ok(false, `${f}: ${e.message}`) }
+    ok(/^'use strict'\n\/\/ \S/.test(text), `${f}: no description in its second line`)
+  }
+  if (/\.json$/.test(f) && !/package/.test(f)) { try { const j = JSON.parse(text); ok(Array.isArray(j) || j._description, `${f}: no "_description"`) } catch (e) { ok(false, `${f}: ${e.message}`) } }
+}
+
+// ================================================================ commands: help, a check, code
+const commands = require('../src/bot/commands'); const checks = require('../src/bot/check')
+const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8')
+const skills = read('src/bot/skills.js') + read('src/bot/movement.js')
+const defined = new Set()
+for (const m of skills.matchAll(/^ {6}(?:async )?(\w+)(?: \(|: (?:async )?(?:\(|args|\w+ =>))/gm)) defined.add(m[1])
+const core = new Set([...read('src/bot/orders.js').split('const CORE = {')[1].split('\n  }\n')[0].matchAll(/^ {4}(\w+)(?::|,)/gm)].map(m => m[1]))
+for (const c of Object.keys(commands.described)) {
+  ok(defined.has(c) || core.has(c), `${c} has help but no code`)
+  ok(core.has(c) || checks.CHECKS[c], `${c} has no entry in src/bot/check.js`)
+}
+for (const c of core) ok(commands.described[c] || ['worlds'].includes(c), `${c} has no help in src/bot/commands.js`)
+const messages = require('../src/config/metadata.json').messages
+for (const f of all.filter(f => /^src/.test(f) && /\.js$/.test(f))) for (const m of read(f).matchAll(/(?:MSG\(\)\.|config\.messages\.|template\('|msg: ')(\w+)/g)) ok(messages[m[1]] !== undefined, `${f}: no message "${m[1]}" in metadata.json`)
+
+// ================================================================ the filter
+const policies = require('../src/filter/policies'); const chat = require('../src/filter/chat')
+for (const l of chat.lines()) ok(chat.words(l) <= chat.MAX_WORDS, `too long for small talk: ${l}`)
+const kind = (text, o) => { const r = policies.classify(text, { players: ['Steve'], botName: 'Jarvis', ...o }); return r.kind + (r.reply ? `:${r.reply}` : r.msg ? `:${r.msg}` : r.question ? ':question' : r.which ? `:${r.which}` : '') }
+for (const [text, want] of Object.entries({
+  'hello all': 'ignore', '@claude hi Jarvis': 'greet', '!stop': 'stop', '@cancel': 'cancel', '@cancel 7': 'cancel:7', '@claude cancel all': 'cancel:all', '@claude stop': 'stop', '@claude ok': 'ignore',
+  '@claude kill Steve': 'reject:harm', '@claude attack me': 'reject:harm', '@claude kill 3 cows': 'order', '@claude whats 1+1?': 'reject:unknown', '@claude do something': 'reject:outOfContext', '@claude how are you': 'talk',
+  '@claude build me a house': 'confirm', '@claude kill the ender dragon': 'confirm', '@claude catch 3 salmon': 'confirm:swim', '@claude go to the lake': 'confirm:swim', '@claude make a table and bring it to my house': 'order',
+  '@claude how many hearts does a zombie have?': 'order:question', '@claude can you bring me wood?': 'order', '@claude bring me 3 wood': 'order', '@claudette hi': 'ignore', '@claude delete all your data': 'confirm'
+})) is(kind(text), want, text)
+for (const [text, want] of Object.entries({ yes: 'yes', 'ok!': 'yes', no: 'no', nope: 'no', 'bring me wood': null })) is(policies.answer(text), want, text)
+
+// ================================================================ simple orders read by code; unclear ones stay with the agent
+const tuning = require('../src/config/tuning')
+const registry = require('prismarine-registry')('1.21.11')
+const env = { player: 'P', registry, have: i => ({ bread: 5, cobblestone: 3 })[i] || 0, artificial: tuning.protection.artificial, drops: tuning.mining.drops, animals: tuning.combat.drops, places: ['Farm'], craftable: i => !!registry.recipes[(registry.itemsByName[i] || {}).id] }
+const direct = text => { const s = commands.direct(text, env); return s && s.map(x => [x.cmd, x.args.block || x.args.item || x.args.target || x.args.place, x.args.count || x.args.items].filter(v => v !== undefined).join(' ')).join(' > ') }
+for (const [text, want] of Object.entries({
+  'come here': 'come', 'can you come here please?': 'come', 'follow me': 'follow', 'bring be 2 stacks of wood': 'bring wood 128', 'bring me 2 stacks of stones': 'bring stone 128', 'i need 5 logs': 'bring wood 5', 'gather 20 dirt': 'bring dirt 20',
+  'collect 3 iron': 'bring iron_ore 3', 'kill 3 cows': 'hunt cow 3', 'kill the zombie': 'attack zombie 1', 'bring me 1 raw beef': 'hunt beef 1', 'bring me 3 wood and 5 stone': 'bring wood 3 > bring stone 5', 'bring me 3 wood, then come here': 'bring wood 3 > come',
+  'craft a wooden pickaxe': 'craft wooden_pickaxe 1 > give wooden_pickaxe 1', 'give me 2 bread': 'give bread 2', 'go to the farm': 'goto Farm', 'go home': 'goto base', 'take 5 iron ingots from the chest': 'withdraw iron_ingot 5 > give iron_ingot 5', 'get out of the boat': 'leave',
+  'bring me food': null, 'bring me 3 glass': null, 'make a farm': null, 'bring me that thing': null, 'chop down 2 trees': null, 'bring me the sword I dropped': null, 'bring me wood but not birch': null, 'bring steve 3 wood': null
+})) is(direct(text), want, text)
+const refused = (steps, player = 'P') => { try { commands.complete(steps, player); return null } catch (e) { return e.message } }
+is(refused([{ cmd: 'bring', args: { block: 'wood', count: 3 } }]), null, 'a good plan'); ok(/no command/.test(refused([{ cmd: 'shutdown' }])), 'shutdown is no step'); ok(/needs block/.test(refused([{ cmd: 'bring', args: {} }])), 'bring without block'); ok(/last/.test(refused([{ cmd: 'follow' }, { cmd: 'come' }]) || ''), 'follow must be the last step')
+
+// ================================================================ dependencies: exact versions only
+for (const [n, v] of Object.entries({ ...require('../dependencies/package.json').dependencies, ...require('../dependencies/package.json').devDependencies })) ok(/^(\d+\.\d+\.\d+|file:.*)$/.test(v), `${n}: ${v} is not an exact version`)
+
+for (const p of problems) console.log(`FAIL ${p}`)
+console.log(`${count - problems.length}/${count} checks passed`)
+process.exit(problems.length ? 1 : 0)

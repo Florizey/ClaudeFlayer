@@ -1,0 +1,90 @@
+'use strict'
+// The training orders: for each kind the words of the player, the scene it happens in, and how the WORLD shows that it was done.
+// Never trusts what the bot says. A kind: { level 1 (common) .. 4 (hard), make(r) → { say: [texts], setup(s), check(s) } }, optional:
+//   during(s): what happens meanwhile; plan: what the agent would send if the bot asks it; tool: handed over when it says "I need a ..";
+//   answer: { swim|confirm|protected|base: text } (default yes); ends: 'cancelled' (the order must not finish)
+// s: the scene helpers of run.js. s.P / s.W: names of player and worker, s.o: the spot. Checks → null when right, else what is wrong.
+
+function rng (seed) { // the same numbers for the same seed
+  let a = seed >>> 0
+  const f = () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+  f.int = (lo, hi) => lo + Math.floor(f() * (hi - lo + 1))
+  f.pick = list => list[Math.floor(f() * list.length)]
+  return f
+}
+// the player got at least n of these (all kinds together)
+const got = (n, ...items) => async s => { let c = 0; for (const i of items) c += await s.count(s.P, i); return c >= n ? null : `player has ${c} of ${n} ${items[0]}` }
+const all = (...checks) => async s => { for (const c of checks) { const r = await c(s); if (r) return r } return null }
+const near = within => async s => { const [a, b] = [await s.pos(s.P), await s.pos(s.W)]; const d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); return d <= within ? null : `${d.toFixed(1)} blocks from the player` }
+const LOG = '#minecraft:logs'
+
+const KINDS = {
+  // ================================================================ level 1: the most common orders
+  come: { level: 1, make: r => { const d = r.int(12, 28); return { say: [r.pick(['come here', 'come to me please', 'can you come here?'])], setup: async s => { await s.wild(); await s.put(s.W, await s.ground(d * (r() < 0.5 ? -1 : 1), r.int(-8, 8))) }, check: near(5) } } },
+  give: { level: 1, make: r => { const n = r.int(1, 12); const i = r.pick(['bread', 'torch', 'arrow', 'cobblestone']); return { say: [`give me ${n} ${i}`], setup: async s => { await s.wild(); await s.give(s.W, i, n + r.int(0, 9)) }, check: got(n, i) } } },
+  wood: { level: 1, make: r => { const n = r.int(2, 8); return { say: [r.pick([`bring me ${n} wood`, `get me ${n} logs`, `gather ${n} wood`, `i need ${n} logs`])], setup: async s => { await s.wild(); await s.trees(3) }, check: got(n, LOG) } } },
+  dirt: { level: 1, make: r => { const n = r.int(3, 12); return { say: [`bring me ${n} dirt`], setup: s => s.wild(), check: got(n, 'dirt') } } },
+  follow: {
+    level: 1,
+    make: r => ({ say: ['follow me'], open: true, setup: s => s.wild(), during: async s => { await s.sleep(2500); await s.player('walk', { blocks: r.int(14, 24), dir: r.pick(['north', 'south', 'east', 'west']) }); await s.sleep(5000) }, check: near(11) })
+  },
+  stop: { level: 1, make: r => ({ say: ['bring me 40 dirt'], ends: 'cancelled', setup: s => s.wild(), during: async s => { await s.sleep(r.int(2500, 6000)); await s.chat('!stop') }, check: async s => { const a = await s.pos(s.W); await s.sleep(2500); const b = await s.pos(s.W); return Math.hypot(a[0] - b[0], a[2] - b[2]) < 0.6 ? null : 'still moves after stop' } }) },
+
+  // ================================================================ level 2: one job with something to find or make
+  planks: { level: 2, make: r => { const n = r.int(4, 14); return { say: [`bring me ${n} planks`], setup: async s => { await s.wild(); await s.trees(3) }, check: got(n, '#minecraft:planks') } } },
+  stone: { level: 2, make: r => { const n = r.int(3, 16); return { say: [r.pick([`bring me ${n} stone`, `get me ${n} cobblestone`])], setup: async s => { await s.wild(); await s.give(s.W, 'stone_pickaxe') }, check: got(n, 'cobblestone', 'cobbled_deepslate', 'stone') } } },
+  hunt: { level: 2, make: r => { const [mob, meat] = r.pick([['cow', 'beef'], ['pig', 'porkchop'], ['sheep', 'mutton'], ['chicken', 'chicken']]); const n = r.int(1, 3); return { say: [r.pick([`kill ${n} ${mob}${n > 1 && mob !== 'sheep' ? 's' : ''}`, `bring me ${n} raw ${meat}`])], setup: async s => { await s.wild(); await s.mobs(mob, n + 2, 14); if (r() < 0.5) await s.give(s.W, 'stone_sword') }, check: got(n, meat) } } },
+  fight: { level: 2, make: r => { const mob = r.pick(['zombie', 'spider', 'husk']); return { say: [`kill the ${mob}`], hostile: true, setup: async s => { await s.arena(); await s.give(s.W, 'iron_sword'); await s.mobs(mob, 1, 9, 'NoAI:1b,') }, during: s => s.wake(), check: s => s.dead() } } },
+  store: { level: 2, make: r => { const n = r.int(4, 30); return { say: [`put ${n} dirt in the chest`], setup: async s => { await s.arena(); await s.give(s.W, 'dirt', n + 5); await s.chest(5, 3) }, check: async s => { const c = await s.inChest('dirt'); return c === n ? null : `chest has ${c} of ${n}` } } } },
+  fetch: { level: 2, make: r => { const n = r.int(2, 9); const i = r.pick(['iron_ingot', 'bread', 'coal']); return { say: [`take ${n} ${i.replace('_', ' ')} from the chest`], setup: async s => { await s.arena(); await s.chest(5, 3, { [i]: 20, stick: 5 }) }, check: got(n, i) } } },
+  craft: { level: 2, make: r => { const [i, n] = r.pick([['stick', 8], ['torch', 4], ['crafting_table', 1], ['ladder', 3], ['bucket', 1]]); return { say: [`craft ${n} ${i.replace('_', ' ')}${n > 1 && i !== 'torch' ? 's' : n > 1 ? 'es' : ''}`], setup: async s => { await s.arena(); await s.give(s.W, 'oak_planks', 12); if (i === 'torch') await s.give(s.W, 'coal', 2); if (i === 'ladder') await s.give(s.W, 'stick', 7); if (i === 'bucket') await s.give(s.W, 'iron_ingot', 3) }, check: got(n, i) } } },
+  collect: { level: 2, make: r => { const n = r.int(3, 9); return { say: ['collect the items lying around'], setup: async s => { await s.arena(); await s.drops('carrot', n) }, check: got(n, 'carrot') } } },
+
+  // ================================================================ level 3: something is in the way, or several things at once
+  two: { level: 3, make: r => { const [a, b] = [r.int(2, 5), r.int(3, 6)]; return { say: [`bring me ${a} wood`, `bring me ${b} dirt`], setup: async s => { await s.wild(); await s.trees(3) }, check: all(got(a, LOG), got(b, 'dirt')) } } },
+  both: { level: 3, make: r => { const [a, b] = [r.int(2, 5), r.int(3, 6)]; return { say: [`bring me ${a} wood and ${b} stone`], setup: async s => { await s.wild(); await s.trees(3); await s.give(s.W, 'iron_pickaxe') }, check: all(got(a, LOG), got(b, 'cobblestone', 'cobbled_deepslate', 'stone')) } } },
+  far: { level: 3, make: r => { const n = r.int(3, 6); return { say: [`bring me ${n} wood`], setup: async s => { await s.wild(); const g = await s.ground(r.int(40, 55), r.int(-10, 10)); await s.put(s.W, g); await s.trees(3, g) }, check: got(n, LOG) } } },
+  hut: { level: 3, make: r => { const n = r.int(4, 10); return { say: [r.pick([`bring me ${n} planks`, `bring me ${n} wood`])], setup: async s => { await s.arena(); await s.hut(6, 4); await s.trees(3) }, check: s => got(n, s.text.includes('planks') ? '#minecraft:planks' : LOG)(s) } } },
+  river: { level: 3, make: r => ({ say: ['come here'], setup: async s => { await s.arena(); await s.channel(r.pick(['water', 'water', 'lava']), r.int(-9, 9)); await s.put(s.W, s.at(12, 0, 0)) }, check: near(5) }) },
+  broad: { level: 3, make: () => ({ say: ['come here'], setup: async s => { await s.arena(); await s.channel('water', null); await s.put(s.W, s.at(12, 0, 0)) }, check: near(5) }) },
+  coal: { level: 3, make: r => { const n = r.int(2, 5); return { say: [`bring me ${n} coal`], setup: async s => { await s.arena(); await s.vein('coal_ore', n + 2, -r.int(4, 7)); await s.give(s.W, 'stone_pickaxe') }, check: got(n, 'coal') } } },
+  iron: { level: 3, make: r => { const n = r.int(1, 4); return { say: [`mine ${n} iron for me`], tool: true, setup: async s => { await s.arena(); await s.vein('iron_ore', n + 2, -r.int(4, 7)); await s.give(s.W, 'wooden_pickaxe') }, check: got(n, 'raw_iron') } } },
+  tool: { level: 3, make: r => { const n = r.int(3, 6); return { say: [`bring me ${n} stone`], tool: true, setup: s => s.arena(), check: got(n, 'cobblestone', 'stone') } } },
+  tall: { level: 3, make: r => { const n = r.int(9, 14); return { say: [`bring me ${n} wood`], setup: async s => { await s.arena(); await s.trunk(8, -6, n + 2); await s.give(s.W, 'dirt', 24) }, check: all(got(n, LOG), async s => { const c = await s.above('dirt'); return c ? `${c} step blocks left standing` : null }) } } },
+  scratch: { level: 3, make: r => { const i = r.pick(['wooden_pickaxe', 'wooden_axe', 'chest', 'bowl']); return { say: [`make me a ${i.replace('_', ' ')}`], setup: async s => { await s.wild(); await s.trees(4) }, check: got(1, i) } } },
+  cancel: { level: 3, make: r => ({ say: ['bring me 40 dirt', 'bring me 2 dirt'], setup: s => s.wild(), during: async s => { await s.sleep(5000); await s.chat(`@cancel ${s.ids[0]}`) }, cancels: 0, check: async s => { const c = await s.count(s.P, 'dirt'); return c >= 2 && c < 12 ? null : `player has ${c}, not about 2` } }) },
+  boat: {
+    level: 3,
+    make: () => ({
+      open: true, say: [], setup: async s => { await s.arena(); await s.pool(4, -3); await s.boat(6, 0) },
+      during: async s => { await s.sleep(1000); await s.ride(true) },
+      check: async s => { if (!await s.until(() => s.riding(s.W), 12000)) return 'did not get into the boat'; await s.sleep(1500); await s.ride(false); return await s.until(async () => !await s.riding(s.W), 6000) ? null : 'did not leave the boat' }
+    })
+  },
+  pond: { level: 3, make: r => { const n = r.int(2, 5); return { say: [`bring me ${n} wood`], setup: async s => { await s.arena(); await s.trees(3) }, during: async s => { await s.sleep(r.int(2500, 5000)); await s.pondUnder(s.W) }, check: got(n, LOG) } } },
+  fish: { level: 3, make: () => ({ say: ['kill 1 salmon'], setup: async s => { await s.arena(); await s.pool(5, -3); await s.mobs('salmon', 3, null) }, check: got(1, 'salmon') }) },
+
+  // ================================================================ level 4: long and hard
+  stacks: { level: 4, sec: 420, make: () => ({ say: ['bring me a stack of wood'], setup: async s => { await s.wild(); await s.trees(9); await s.give(s.W, 'iron_axe') }, check: got(64, LOG) }) },
+  house: { level: 4, sec: 240, make: () => ({ say: ['build me a house'], plan: [{ cmd: 'house', args: {} }], setup: async s => { await s.arena(); await s.give(s.W, 'cobblestone', 64); await s.give(s.W, 'cobblestone', 64); await s.give(s.W, 'oak_door') }, check: async s => { const c = await s.above('cobblestone'); return c >= 60 ? null : `${c} blocks of the house stand` } }) },
+  five: { level: 4, sec: 300, make: () => ({ say: ['bring me 2 wood', 'bring me 2 dirt', 'give me 1 bread', 'bring me 1 wood', 'bring me 3 dirt'], setup: async s => { await s.wild(); await s.trees(3); await s.give(s.W, 'bread', 3) }, check: all(got(3, LOG), got(5, 'dirt'), got(1, 'bread')) }) },
+  death: { level: 4, sec: 240, make: r => { const n = r.int(4, 8); return { say: [`bring me ${n} dirt`], diesOnce: true, setup: s => s.wild(), during: async s => { await s.sleep(3500); await s.kill(s.W) }, check: got(n, 'dirt') } } },
+  night: { level: 4, hostile: true, sec: 240, make: r => { const n = r.int(3, 6); return { say: [`bring me ${n} wood`], hostile: true, setup: async s => { await s.wild(); await s.trees(3); await s.give(s.W, 'stone_sword'); await s.mobs('zombie', 2, 14); await s.mobs('skeleton', 1, 16) }, check: got(n, LOG) } } },
+  plan: { level: 4, make: r => { const [a, b] = [r.int(2, 4), r.int(2, 4)]; return { say: ['we need some stuff for the camp fire place'], plan: [{ cmd: 'bring', args: { block: 'wood', count: a } }, { cmd: 'bring', args: { block: 'dirt', count: b } }], setup: async s => { await s.wild(); await s.trees(3) }, check: all(got(a, LOG), got(b, 'dirt')) } } }
+}
+
+// what a line of tests/test.md may ask for: "order | check"; an own scene where trees, animals and a pickaxe are there
+const WORLD_CHECKS = { near: a => near(Number(a[0] || 5)), has: a => got(Number(a[0]), ...a.slice(1)), dead: () => s => s.dead() }
+function fromTask (line) {
+  const [say, what = 'near 6', gives = ''] = line.split('|').map(x => x.trim()); const [name, ...args] = what.split(/\s+/)
+  if (!WORLD_CHECKS[name]) throw new Error(`tests/test.md: no check "${name}" (${Object.keys(WORLD_CHECKS).join(', ')})`)
+  return { level: 0, make: () => ({ say: say.split(' ; '), setup: async s => { await s.wild(); await s.trees(3); for (const m of ['cow', 'sheep']) await s.mobs(m, 3, 16); for (const g of gives.split(',').map(x => x.trim()).filter(Boolean)) { const [i, n] = g.split(/\s+/); await s.give(s.W, i, Number(n || 1)) } }, check: WORLD_CHECKS[name](args) }) }
+}
+
+// Sets. train: to work on. score: only to measure, its seeds and results are never used to choose a change
+const OFFSET = { train: 0, score: 500000, random: 0 }
+function makeSet (name, { kinds, levels, size, seed = 1 } = {}) {
+  const names = Object.keys(KINDS).filter(k => (!kinds || kinds.includes(k)) && (!levels || levels.includes(KINDS[k].level)))
+  return Array.from({ length: size || names.length }, (_, i) => ({ id: `${name}-${seed}-${i + 1}`, kind: names[i % names.length], seed: OFFSET[name] + seed * 1000 + i }))
+}
+module.exports = { KINDS, makeSet, rng, fromTask }

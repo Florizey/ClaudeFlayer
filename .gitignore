@@ -16,3 +16,9 @@ Thumbs.db
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# Training: the local server, worlds, candidates and results stay on this PC
+/tests/training/server/
+/tests/training/candidate/
+/tests/training/results/
+/tests/training/STOP

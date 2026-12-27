@@ -1,3 +1,5 @@
+# What stays out of git: installed libraries, the engine, saved data.
+
 # Installed by dependencies/install.js (npm run setup), never edited by hand
 /mineflayer/
 /node_modules

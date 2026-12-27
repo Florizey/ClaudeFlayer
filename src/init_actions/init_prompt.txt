@@ -1,0 +1,1 @@
+# The greeting that asks for the server IP, port and bot name. Lines starting with # are not shown.

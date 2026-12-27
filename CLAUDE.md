@@ -1,5 +1,7 @@
 # ClaudeFlayer
 
+Rules for Claude when working in this project. **Agent** means the AI; **bot** means the player in Minecraft that it controls.
+
 How to install, run and listen: @context/MODEL_CONTEXT.md
 
 ## Dependencies

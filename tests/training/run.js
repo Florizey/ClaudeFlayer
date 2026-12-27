@@ -130,7 +130,9 @@ class Scene {
   }
   async dead () { return await this.passed(`execute if entity @e[tag=${this.tag}m]`) ? 'it is still alive' : null }
   async drops (item, n) { for (let i = 0; i < n; i++) { const p = this.at(0, 0, this.r.int(3, 8) * (i % 2 ? 1 : -1)); p[0] += this.r.int(-6, 6); await this.rc(`summon item ${p.join(' ')} {Item:{id:"minecraft:${item}",count:1},PickupDelay:40,Tags:["${this.tag}"]}`) } this.dropped = await this.rc(`execute if entity @e[tag=${this.tag}]`) }
-  async boat (dx, dz) { await this.rc(`summon oak_boat ${this.at(dx, 0, dz).join(' ')} {Tags:["${this.tag}","${this.tag}b"]}`) }
+  // theirs: the one the player sits down in
+  async boat (dx, dz, kind = 'oak_boat', theirs = true) { await this.rc(`summon ${kind} ${this.at(dx, 0, dz).join(' ')} {Tags:["${this.tag}"${theirs ? `,"${this.tag}b"` : ''}]}`) }
+  sits (who) { return this.passed(`execute as ${who} on vehicle if entity @s`) }
   ride (on) { return this.rc(on ? `ride ${this.P} mount @e[tag=${this.tag}b,limit=1]` : `ride ${this.P} dismount`) }
   riding (who) { return this.passed(`execute as ${who} on vehicle if entity @s[tag=${this.tag}b]`) }
   async kill (who) { await this.rc(`effect clear ${who}`); await this.rc(`kill ${who}`) }

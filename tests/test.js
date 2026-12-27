@@ -852,6 +852,17 @@ CASES['idle: looks at the player and follows them with its eyes, dances after a 
   t.is([keys.some(([k, on]) => k === 'sneak' && on), keys.filter(([k]) => k === 'sneak').at(-1)[1], keys.some(([k, on]) => k === 'jump' && on)], [true, false, false])
 }
 CASES['idle: looks at the player and follows them with its eyes, dances after a while, stops for an order'].tuning = [['startAfterSeconds: 5', 'startAfterSeconds: 0.2'], ['afterSec: 60', 'afterSec: 1.2'], ['beatMs: 420', 'beatMs: 100']]
+CASES['who sits in a boat is where the boat is'] = async t => {
+  const { Vec3 } = require('vec3'); const bot = new (require('events'))(); bot._client = new (require('events'))()
+  const boat = { id: 5, position: new Vec3(9, 63, 9) }; const P = { id: 2, position: new Vec3(0, 64, 0), vehicle: boat }; bot.entity = { id: 1 }; bot.entities = { 1: bot.entity, 2: P, 5: boat }
+  require('../src/connection/engine').rideFix(bot); bot._client.emit('set_passengers', { entityId: 5, passengers: [2] }); t.is([P.position.x, P.position.z], [9, 9])
+  boat.position = new Vec3(20, 63, 9); bot.emit('entityMoved', boat); t.is(P.position.x, 20)
+  bot._client.emit('set_passengers', { entityId: 5, passengers: [] }); boat.position = new Vec3(30, 63, 9); bot.emit('entityMoved', boat); t.is([P.vehicle, P.position.x], [null, 20])
+}
+CASES['the player is on deep water: throws from the bank, does not look for them at the bottom'] = async t => {
+  const pool = []; for (let x = 10; x <= 16; x++) for (let z = -3; z <= 3; z++) for (let y = 60; y <= 63; y++) pool.push([x, y, z, 'water'])
+  t.world({ blocks: pool, inv: { dirt: 4 }, pat: [12, 64, 0] }); t.ask('give me 2 dirt'); await t.idle(); t.is(t.got, { dirt: 2 }); t.is((await t.info()).at.split(',')[1], '64')
+}
 CASES['never digs the ground a player stands on'] = async t => {
   t.world({ blocks: [[5, 63, 0, 'sand'], [6, 63, 1, 'sand'], [5, 62, 0, 'sand'], [9, 64, 3, 'sand']] }); t.ask('bring me 2 sand'); await t.idle(20000) // P stands at x=5
   t.is([(await t.info([5, 63, 0])).block, (await t.info([6, 63, 1])).block, (await t.info([9, 64, 3])).block, t.said.at(-1)], ['sand', 'sand', 'air', 'I could only get 1 of 2.'])

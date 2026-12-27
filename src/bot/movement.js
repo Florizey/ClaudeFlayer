@@ -937,7 +937,7 @@ function walking (ctx, stairs) {
         if (throwing) {
           const far = S('items').handover.throwDistance
           let ground = p.y // they may be jumping or flying
-          for (let i = 0; i < 4 && (bot.blockAt(v(p.x, ground - 1, p.z)) || {}).boundingBox === 'empty'; i++) ground--
+          for (let i = 0; i < 4 && (bot.blockAt(v(p.x, ground - 1, p.z)) || {}).boundingBox === 'empty' && !ctx.isWater(bot.blockAt(v(p.x, ground - 1, p.z))) && !ctx.isWater(bot.blockAt(v(p.x, ground, p.z))); i++) ground-- // on the water, or in a boat there: the surface
           try {
             await smartGoto(Object.assign(throwGoal(goals, pl.entity.position.clone(), ground, far), { toPlayer: true }), token)
             if (pl.entity && (Math.abs(ctx.dist(pl.entity) - far) <= 1.2 || ++near >= S('movement').reachTries)) return pl.entity

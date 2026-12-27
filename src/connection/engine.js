@@ -35,7 +35,7 @@ function toolFix (bot) {
   bot.pathfinder.bestHarvestTool = block => block ? bestTool(block) : null
 }
 // Riding: the server sends who sits in a boat now. The library only reads who got in, so the bot thought it still sat in a boat
-// it had left, or one that was gone.
+// it had left, or one that was gone. And it sends no position for who sits in one: they are where the boat is, not where they got in.
 function rideFix (bot) {
   const out = e => { const was = e.vehicle; e.vehicle = null; if (e === bot.entity) { bot.vehicle = null; bot.emit('dismount', was) } }
   const inside = boat => Object.values(bot.entities).filter(e => e.vehicle === boat)
@@ -44,7 +44,10 @@ function rideFix (bot) {
     if (!boat) return
     for (const e of inside(boat)) if (!passengers.includes(e.id)) out(e)
     boat.passengers = passengers.map(id => bot.entities[id]).filter(Boolean)
+    carry(boat)
   })
+  const carry = boat => { for (const e of boat.passengers || []) if (e && e !== bot.entity && e.position) { e.position = boat.position.clone(); bot.emit('entityMoved', e) } }
+  bot.on('entityMoved', e => { if (e.passengers && e.passengers.length) carry(e) })
   bot.on('entityGone', boat => { inside(boat).forEach(out); if (bot.vehicle === boat) out(bot.entity) })
 }
 // The head: `force` made it jump to the new direction in one tick, and the usual turn took two seconds for a full circle, so the
@@ -122,4 +125,4 @@ async function detect ({ host, port }) {
   return choose(answer.version)
 }
 
-module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, headFix }
+module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, headFix, rideFix }

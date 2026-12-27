@@ -125,6 +125,40 @@ const IDLE = {
   }, { stays: true }) }) }
 }
 
+// The player sits down in a boat while the bot stands by, follows or works: it sits down too (after its work), gets out when
+// they do, stays out of the water and alive. Their boat has room for two, or a chest in it: then it takes the one beside it
+const boats = (say, work) => ({
+  level: 3, group: 'boats', sec: 90, make: r => {
+    const water = r() < 0.5; const beside = r() < 0.5; let died = 0
+    const where = `(${water ? 'water' : 'land'}, ${beside ? 'the boat beside it' : 'the same boat'})`
+    return {
+      open: true, say,
+      setup: async s => {
+        await s.arena(); if (water) await s.pool(4, -3)
+        await s.boat(6, 0, beside ? 'oak_chest_boat' : 'oak_boat'); if (beside) await s.boat(6, 2, 'oak_boat', false)
+        died = await s.score(s.W, 'tdeath')
+      },
+      during: async s => { await s.sleep(work ? 1500 : 2500); await s.ride(true) },
+      check: async s => {
+        const told = why => `${why} ${where}`
+        if (!await s.until(() => s.sits(s.W), work ? 45000 : 12000)) return told('did not sit down in a boat')
+        if (!beside && !await s.riding(s.W)) return told('sat down in another boat')
+        if (work) { // an order while it sits there: gets out, does it, comes back
+          const n = await s.count(s.P, 'dirt'); if (n < 3) return told(`sat down before its work was done: ${n} of 3 dirt`)
+        }
+        await s.sleep(r.int(1000, 4000)); if (!await s.sits(s.W)) return told('got out while the player was still in')
+        await s.ride(false)
+        if (!await s.until(async () => !await s.sits(s.W), 6000)) return told('stayed behind in the boat')
+        await s.put(s.P, s.at(-8, 0, 0)); await s.sleep(12000)
+        if (await s.score(s.W, 'tdeath') > died) return told('died after it got out')
+        if (await s.sits(s.W)) return told('sat down again without the player')
+        if (await s.passed(`execute at ${s.W} if block ~ ~ ~ water`)) return told('still in the water 12 s after it got out')
+        return null
+      }
+    }
+  }
+})
+
 const KINDS = {
   ...PLACES,
   ...IDLE,
@@ -163,6 +197,9 @@ const KINDS = {
   tall: { level: 3, make: r => { const n = r.int(9, 14); return { say: [`bring me ${n} wood`], setup: async s => { await s.arena(); await s.trunk(8, -6, n + 2); await s.give(s.W, 'dirt', 24) }, check: all(got(n, LOG), async s => { const c = await s.above('dirt'); return c ? `${c} step blocks left standing` : null }) } } },
   scratch: { level: 3, make: r => { const i = r.pick(['wooden_pickaxe', 'wooden_axe', 'chest', 'bowl']); return { say: [`make me a ${i.replace('_', ' ')}`], setup: async s => { await s.wild(); await s.trees(4) }, check: got(1, i) } } },
   cancel: { level: 3, make: r => ({ say: ['bring me 40 dirt', 'bring me 2 dirt'], setup: s => s.wild(), during: async s => { await s.sleep(5000); await s.chat(`@cancel ${s.ids[0]}`) }, cancels: 0, check: async s => { const c = await s.count(s.P, 'dirt'); return c >= 2 && c < 12 ? null : `player has ${c}, not about 2` } }) },
+  boatIdle: boats([]),
+  boatFollow: boats(['follow me']),
+  boatOrder: boats(['bring me 3 dirt'], true),
   boat: {
     level: 3,
     make: () => ({

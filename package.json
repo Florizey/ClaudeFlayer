@@ -1,0 +1,13 @@
+{
+  "name": "claudeflayer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Scripts only. The libraries are listed in dependencies/package.json",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "setup": "node dependencies/install.js",
+    "setup:check": "node dependencies/install.js --check",
+    "start": "node src/main.js",
+    "test": "node tests/check.js && node tests/test.js"
+  }
+}

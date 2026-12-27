@@ -1,7 +1,10 @@
-# Everything the bot generates: libraries (npm), memory.json, logs
-cache/
-# npm's folder while dependencies/install.js runs (moved to cache/shared afterwards)
-dependencies/node_modules/
+# Installed by dependencies/install.js (npm run setup), never edited by hand
+/mineflayer/
+/node_modules
+/dependencies/node_modules/
+
+# Data the bot saves while it runs
+/src/cache/
 
 # OS / editor clutter
 .DS_Store
@@ -9,11 +12,5 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Development context for Claude (local only)
-Development/
-
 # Local Claude Code settings
 .claude/settings.local.json
-
-# Project README (kept out of git)
-README.md

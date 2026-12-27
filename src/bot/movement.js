@@ -58,6 +58,7 @@ const settings = {
     getOutMs: 20000, // gives up swimming out after this long
     stuckMs: 2000, byHandMs: 3000, // swimming out: no closer to land after stuckMs → swim there by hand for byHandMs
     pondMax: 24, pondCells: 1200, // fell into water: the whole connected water (this far, this many columns) is avoided, not one spot
+    airBelow: 17, airCells: 6000, // under water with a ceiling above and less air than this: swims the way to the nearest air, looking through this many cells
     surfaceStuckMs: 2500, // low air and jumping has not lifted it a block after this long: swims to dry land instead
     idleWaterMs: 4000, // idle in the water this long: it gets out
     noReflexTasks: /^(follow|come)$/ // following or coming to a player: water is the player's choice
@@ -70,6 +71,8 @@ const settings = {
     places: 8, // no safe staircase here (water): go to dry ground nearby and try again, this many times (2 each)
     maxNodes: 40000, // how long to think about one route
     stepTimeoutMs: 2500, // walking one step takes longer than this: plan again
+    stepBlocks: /^(dirt|cobblestone|cobbled_deepslate|stone|deepslate|andesite|diorite|granite|tuff|netherrack)$/, // what it builds up with to get out
+    digTo: 64, // no way on foot to a goal at most this far: a way with digging and swimming, planned by the staircases
     trappedCells: 1200 // looks this far for a way out on foot before it digs one
   },
 
@@ -190,7 +193,7 @@ function staircases (ctx) {
   const LIQUID = /water|lava|bubble_column|kelp|seagrass/
   const BAD = /lava|fire|magma|cactus|sweet_berry|powder_snow|cobweb|wither_rose|portal/
   const FALLS = /sand$|gravel$|concrete_powder$/
-  const wet = b => LIQUID.test(b.name) || !!(b.getProperties && b.getProperties().waterlogged === true)
+  const wet = b => LIQUID.test(b.name || '') || !!(b.getProperties && b.getProperties().waterlogged === true)
 
   // ---------------------------------------------------------------- what the blocks around are
   const isOpen = b => !!b && b.boundingBox === 'empty' && !wet(b) && !BAD.test(b.name)
@@ -214,11 +217,16 @@ function staircases (ctx) {
     for (let y = around + 48; y > around - 48; y--) { const b = at(new Vec3(x, y, z)); if (b && b.boundingBox !== 'empty' && !/_leaves$|_log$/.test(b.name)) return y + 1 }
     return around
   }
+  // the top of water it can swim in: air above it
+  const surface = p => { const b = at(p); return !!b && b.boundingBox === 'empty' && wet(b) && !/lava/.test(b.name) && isOpen(at(p.offset(0, 1, 0))) }
   // out in the open, not at the bottom of a pit: the land around is not higher
   function atSurface (p) {
     if (!skyAbove(p)) return false
-    const around = [[4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, 3], [3, -3], [-3, -3]].map(([x, z]) => surfaceY(p.x + x, p.z + z, p.y))
-    return around.filter(y => y <= p.y + 1).length >= 3
+    // near and further away: in the corner of a wide pit the near ones are still in the pit
+    return [4, 9].every(r => {
+      const c = Math.round(r * 0.7)
+      return [[r, 0], [-r, 0], [0, r], [0, -r], [c, c], [-c, c], [c, -c], [-c, -c]].filter(([x, z]) => surfaceY(p.x + x, p.z + z, p.y) <= p.y + 1).length >= 3
+    })
   }
 
   // Where to start a staircase when it does not work here (in or next to water): the nearest open ground with no water
@@ -237,21 +245,22 @@ function staircases (ctx) {
   }
 
   // ---------------------------------------------------------------- planning
-  // One step from p in direction d, dy = -1, 0 or 1 → { to, clear: the cells that must be open, floor } (top first: what falls comes down before)
+  // One step from p in direction d, dy = -1, 0 or 1 (-2, -3: a drop that does not hurt) → { to, clear: the cells that must be open, floor } (top first: what falls comes down before)
   function step (p, [dx, dz], dy) {
     const to = p.offset(dx, dy, dz)
-    const clear = dy < 0 ? [to.offset(0, 2, 0), to.offset(0, 1, 0), to] : dy > 0 ? [p.offset(0, 2, 0), to.offset(0, 1, 0), to] : [to.offset(0, 1, 0), to]
+    const clear = dy < 0 ? Array.from({ length: 2 - dy }, (_, i) => p.offset(dx, 1 - i, dz)) : dy > 0 ? [p.offset(0, 2, 0), to.offset(0, 1, 0), to] : [to.offset(0, 1, 0), to]
     return { to, clear, floor: to.offset(0, -1, 0) }
   }
   // in: isGoal(cell), guess(cell) = estimated cost to go → out: [{ to, clear, floor }] or null.
   // Too far to think through at once: the way to the most promising cell (partial = true), the rest is planned from there.
   // keep: Set of block keys that must stay (the steps of the way back); dig: false = only walk;
-  // prefer: Set of cells to walk on if there is a choice
-  async function plan (start, isGoal, guess, token, { keep = new Set(), maxNodes = C().maxNodes, dig = true, prefer = null } = {}) {
+  // prefer: Set of cells to walk on if there is a choice; swim: may also swim, at the surface
+  async function plan (start, isGoal, guess, token, { keep = new Set(), maxNodes = C().maxNodes, dig = true, prefer = null, swim = false } = {}) {
     const open = new Map(); const cost = new Map(); const ground = new Map()
     const memo = (m, p, f) => { const k = key(p); let v = m.get(k); if (v === undefined) { v = f(at(p), p); m.set(k, v) } return v }
     const costOf = p => memo(cost, p, b => isOpen(b) ? 0 : dig ? digCost(b) : Infinity)
     const floorAt = p => memo(ground, p, b => isFloor(b))
+    const pool = new Map(); const swims = p => swim && memo(pool, p, () => surface(p))
     // binary heap on f
     const heap = []
     const push = n => { let i = heap.push(n) - 1; while (i > 0) { const j = (i - 1) >> 1; if (heap[j].f <= heap[i].f) break; [heap[i], heap[j]] = [heap[j], heap[i]]; i = j } }
@@ -274,10 +283,12 @@ function staircases (ctx) {
       const left = guess(node.p)
       if (left < closestGuess) { closestGuess = left; closest = node }
       for (let d = 0; d < 4; d++) {
-        for (let dy = -1; dy <= 1; dy++) {
+        for (let dy = swim ? -3 : -1; dy <= 1; dy++) {
           const m = step(node.p, DIRS[d], dy)
-          if (!floorAt(m.floor)) continue
-          let c = 1; const digs = []
+          const wade = swims(m.to)
+          if (!wade && !floorAt(m.floor)) continue
+          if (wade) { m.swim = true; m.clear = m.clear.filter(q => !q.equals(m.to)) }
+          let c = wade ? 2.5 : 1; const digs = []
           for (const q of m.clear) { const x = costOf(q); if (x) { c += x; digs.push(q) } if (c === Infinity) break }
           if (c === Infinity) continue
           // nor onto a block this plan has dug away before
@@ -326,7 +337,7 @@ function staircases (ctx) {
     }
   }
   let onDug = null // told about every block a route digs
-  const arrived = q => { const p = B().entity.position; return Math.abs(p.x - q.x - 0.5) < 0.3 && Math.abs(p.z - q.z - 0.5) < 0.3 && Math.abs(p.y - q.y) < 0.6 && B().entity.onGround !== false }
+  const arrived = q => { const p = B().entity.position; if (surface(q)) return Math.abs(p.x - q.x - 0.5) < 0.45 && Math.abs(p.z - q.z - 0.5) < 0.45 && Math.abs(p.y - q.y) < 1.1; return Math.abs(p.x - q.x - 0.5) < 0.3 && Math.abs(p.z - q.z - 0.5) < 0.3 && Math.abs(p.y - q.y) < 0.6 && B().entity.onGround !== false }
   // walk to a cell next to it (by hand: the pathfinder is slow and sometimes stops for good)
   async function walkTo (q, token) {
     const bot = B()
@@ -339,14 +350,14 @@ function staircases (ctx) {
           if (arrived(q)) return
           await bot.lookAt(new Vec3(q.x + 0.5, q.y + 1.6, q.z + 0.5), true)
           bot.setControlState('forward', true)
-          bot.setControlState('jump', q.y > bot.entity.position.y + 0.4)
+          bot.setControlState('jump', bot.entity.isInWater || q.y > bot.entity.position.y + 0.4)
           await sleep(50)
         }
       } finally { bot.setControlState('forward', false); bot.setControlState('jump', false) }
       const t = setTimeout(() => { if (!token.cancelled) ctx.stopMotion() }, 4000)
       try { await bot.pathfinder.goto(new goals.GoalBlock(q.x, q.y, q.z)) } catch {} finally { clearTimeout(t) }
       check(token)
-      if (feet().equals(q)) return
+      if (feet().equals(q) || arrived(q)) return
     }
     throw new Error(`could not step to ${key(q)}`)
   }
@@ -354,7 +365,7 @@ function staircases (ctx) {
     for (const m of path) {
       check(token)
       for (const q of m.clear) { if (enough && enough()) return; await digBlock(q, token) }
-      if (!isFloor(at(m.floor))) throw new Error(`no floor at ${key(m.floor)}`)
+      if (!m.swim && !isFloor(at(m.floor))) throw new Error(`no floor at ${key(m.floor)}`)
       await walkTo(m.to, token)
       remember(m.to)
     }
@@ -364,13 +375,41 @@ function staircases (ctx) {
   async function go (isGoal, guess, token, opts = {}) {
     for (let i = 0, legs = 0; i < 6 && legs < 30; legs++) {
       check(token)
-      const start = feet()
+      let start = feet()
+      if (opts.swim) for (let up = 0; up < 3 && !surface(start) && wet(at(start) || {}); up++) start = start.offset(0, 1, 0) // bobbing: it is a block below the surface now and then
       if (isGoal(start) || (opts.enough && opts.enough())) return true
       const path = await plan(start, isGoal, guess, token, { keep: keepSet(), ...opts })
       if (!path) return false
       try { await run(path, token, opts.enough) } catch (e) { i++; check(token); log('stairs', `${e.message}, planning again`); await sleep(300) }
     }
     return isGoal(feet())
+  }
+
+  // A way to a goal nobody can walk to: down from a rock, out of deep water over a steep bank, through a wall of earth.
+  // Digs steps, swims at the surface, never through builds, never straight down. → whether it is there
+  async function digTo (goal, target, token) {
+    if (B().entity.position.distanceTo(target) > C().digTo) return false
+    log('stairs', `no way on foot from ${key(feet())} to ${key(target.floored())}, digging and swimming where needed`)
+    ctx.crossingWater(true)
+    try { return await go(p => goal.isEnd(p), p => 1.5 * Math.max(Math.abs(p.y - target.y), Math.abs(p.x - target.x) + Math.abs(p.z - target.z)), token, { swim: true }) } finally { ctx.crossingWater(false) }
+  }
+
+  // Step blocks to build up with, dug out of the ground around it: aside, or one step down, never under its feet. → whether it has `want`
+  const stepBlocks = () => B().inventory.items().filter(i => C().stepBlocks.test(i.name)).reduce((n, i) => n + i.count, 0)
+  async function gatherSteps (want, token) {
+    for (let tries = 0; stepBlocks() < want && tries < want + 6; tries++) {
+      const from = feet(); let best = null
+      for (const d of DIRS) for (const dy of [0, -1]) {
+        const m = step(from, d, dy); if (!isFloor(at(m.floor))) continue
+        const digs = m.clear.filter(q => !isOpen(at(q)))
+        const drops = q => { const b = at(q); return digCost(b) < Infinity && (!b.harvestTools || B().inventory.items().some(i => b.harvestTools[i.type])) }
+        if (digs.length && digs.every(drops) && (!best || digs.length * 2 + dy > best.score)) best = { m, score: digs.length * 2 + dy }
+      }
+      if (!best) return false
+      if (!tries) log('stairs', `digging up to ${want} step blocks to build up with`)
+      try { await run([best.m], token); await sleep(300) } catch (e) { check(token); return stepBlocks() >= want }
+    }
+    return stepBlocks() >= want
   }
 
   // ---------------------------------------------------------------- the way back
@@ -429,7 +468,7 @@ function staircases (ctx) {
   }
 
   return {
-    feet, key, isOpen, isFloor, floods, digCost, digBlock, skyAbove, atSurface, dryPlace, go, towards, begin, route, forget, keepSet, underground, trapped, climbOut,
+    feet, key, isOpen, isFloor, floods, digCost, digBlock, skyAbove, atSurface, dryPlace, go, towards, begin, route, forget, keepSet, underground, trapped, climbOut, digTo, gatherSteps, stepBlocks,
     // fn runs with every block the routes dig reported to `report`
     watching: async (report, fn) => { const old = onDug; onDug = report; try { return await fn() } finally { onDug = old } }
   }
@@ -601,7 +640,7 @@ function walking (ctx, stairs) {
     const base = ctx.getMoves()
     let scaffolded = false; let cutting = false
     let lastErr = null
-    let stalls = 0; let climbed = false; let stages = 0; let lakes = 0
+    let stalls = 0; let climbed = false; let stages = 0; let lakes = 0; let dug = false
     // still down where it mined: first back up the way it came, unless the goal is down there too
     const target = goalTarget(goal)
     if (stairs.underground() && !(target && target.y < stairs.route().entry[1] - 1)) await stairs.climbOut(token)
@@ -636,7 +675,13 @@ function walking (ctx, stairs) {
         // too far to plan in one go (water, hills between): first to somewhere on the way, then on from there
         if (target && lakes < 3 && await crossWater(target, token)) { lakes++; i = -1; continue }
         if (target && stages < S('movement').stages && await oneStage(target, stages++, token)) { i = -1; continue }
+        if (target && !dug && !base.dig && !base.scaffold) { dug = true; if (await stairs.digTo(goal, target, token)) return }
         if (scaffolded || base.scaffold || !S('movement').stepUpWhenStuck) break
+        // up with blocks: how high? None left: digs some; that is not possible either: asks for them, and says so
+        const high = target ? Math.ceil(target.y - bot.entity.position.y) : 0
+        if (!base.dig && high > 1 && high <= 20 && stairs.trapped() && stairs.stepBlocks() < high && !await stairs.gatherSteps(high + 2, token)) {
+          throw ctx.fail(`shut in at ${key(bot.entity.position.floored())}, needs blocks to build up`, { reply: { msg: 'need', item: `${high} dirt to get out of here` } })
+        }
         scaffolded = true
         log('move', `no way from ${key(bot.entity.position.floored())}${target ? ` to ${key(target.floored())}` : ''}, retrying with step-up blocks allowed`)
         ctx.setMoves({ ...base, leaves: true, scaffold: true }, token)

@@ -18,7 +18,56 @@ const all = (...checks) => async s => { for (const c of checks) { const r = awai
 const near = within => Object.assign(async s => { const [a, b] = [await s.pos(s.P), await s.pos(s.W)]; const d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); return d <= within ? null : `${d.toFixed(1)} blocks from the player` }, { stays: true }) // stays: the player does not walk about meanwhile
 const LOG = '#minecraft:logs'
 
+// ---- difficult places (topic 1 of tests/test.md): the bot is put into one, the player on the flat ground says "come to me".
+// With nothing, a pickaxe, blocks, or both. It has 3 minutes, must stay alive and may not ask the agent
+const KITS = [[], [['stone_pickaxe', 1]], [['dirt', 16]], [['stone_pickaxe', 1], ['dirt', 16]], [['oak_log', 4]]]
+const hard = (level, build, more = {}) => ({
+  level, sec: 180, group: 'hard', make: r => {
+    const kit = r.pick(KITS); let died = 0
+    return {
+      ...more, say: [r.pick(['come to me', 'come here'])],
+      setup: async s => { await s.arena(); const at = await build(s, r); await s.put(s.P, s.at(-10, 0, r.int(-6, 6))); await s.put(s.W, at); for (const [i, n] of kit) await s.give(s.W, i, n); died = await s.score(s.W, 'tdeath') },
+      check: Object.assign(async s => {
+        if (await s.score(s.W, 'tdeath') > died) return `died (it had ${kit.map(k => k[0]).join('+') || 'nothing'})`
+        const n = await near(5)(s); return n && `${n} (it had ${kit.map(k => k[0]).join('+') || 'nothing'})`
+      }, { stays: true })
+    }
+  }
+})
+const PLACES = {
+  // a cellar somebody built, no stairs: nothing of it may be dug. Up with blocks; it has none: it says so and gets some
+  cellar: hard(4, async (s, r) => {
+    const d = r.int(3, 6); await s.fill(s.at(5, -d - 3, -3), s.at(11, -d - 1, 3), 'dirt'); await s.fill(s.at(5, -d, -3), s.at(11, -1, 3), 'oak_planks'); await s.fill(s.at(6, -d, -2), s.at(10, -1, 2), 'air')
+    const [a, b] = [s.at(5, -d, -3), s.at(11, -1, 3)]; const ref = [a[0], Math.min(300, a[1] + 100), a[2]]
+    await s.sure(`clone ${a.join(' ')} ${b.join(' ')} ${ref.join(' ')}`); s.kept = `${ref.join(' ')} ${ref[0] + 6} ${ref[1] + d - 1} ${ref[2] + 6} ${a.join(' ')} masked` // everything that was built is still there
+    return s.at(8, -d, 0)
+  }, { blocks: true }),
+  // walls too hard to dig, earth below: digs its blocks there and builds up
+  hardPit: hard(4, async (s, r) => { const d = r.int(3, 6); await s.fill(s.at(4, -d - 3, -4), s.at(12, -1, 4), 'obsidian'); await s.fill(s.at(6, -d - 2, -2), s.at(10, -d - 1, 2), 'dirt'); await s.fill(s.at(6, -d, -2), s.at(10, -1, 2), 'air'); return s.at(8, -d, 0) }),
+  // a shaft of one block, straight down
+  shaft: hard(3, async (s, r) => { const d = r.int(4, 10); await s.fill(s.at(8, -d, 0), s.at(8, -1, 0), 'air'); return s.at(8, -d, 0) }),
+  // a wide hole with walls too high to jump
+  pit: hard(3, async (s, r) => { const d = r.int(3, 9); const w = r.int(1, 2); await s.fill(s.at(8 - w, -d, -w), s.at(8 + w, -1, w), 'air'); return s.at(8, -d, 0) }),
+  // a closed cave
+  cave: hard(3, async (s, r) => { const d = r.int(6, 11); await s.fill(s.at(5, -d, -3), s.at(11, -d + 2, 3), 'air'); return s.at(8, -d, r.int(-2, 2)) }),
+  // at the bottom of deep water; the bank is one or two blocks above it
+  deepWater: hard(3, async (s, r) => { const d = r.int(4, 9); const low = r.int(1, 2); await s.fill(s.at(5, -d, -3), s.at(12, -1, 4), 'air'); await s.fill(s.at(5, -d, -3), s.at(12, -low, 4), 'water'); return s.at(8, -d, 0) }),
+  // a cave full of water; the way up is at its other end
+  floodedCave: hard(4, async (s, r) => { const d = r.int(4, 7); const l = r.int(4, 7); await s.fill(s.at(5, -d, 0), s.at(5 + l, -d + 1, 1), 'water'); await s.fill(s.at(5 + l, -d, 0), s.at(6 + l, -1, 1), 'water'); return s.at(5, -d, 0) }),
+  // on top of a steep rock
+  rock: hard(3, async (s, r) => { const h = r.int(6, 13); const w = r.int(2, 3); await s.fill(s.at(8 - w, 0, -w), s.at(8 + w, h - 1, w), r.pick(['stone', 'dirt'])); return s.at(8, h, 0) }),
+  // at the edge of a high plateau; the only gentle way down is on its far side
+  cliff: hard(3, async (s, r) => {
+    const h = r.int(5, 8); await s.fill(s.at(3, 0, -8), s.at(9, h - 1, 8), 'stone')
+    for (let i = 0; i < h; i++) await s.fill(s.at(10 + i, 0, 6), s.at(10 + i, h - 1 - i, 8), 'stone')
+    return s.at(3, h, -5)
+  }),
+  // an overhang over deep water: up is not the way to the air
+  underLedge: hard(4, async (s, r) => { const d = r.int(4, 6); await s.fill(s.at(4, -d, -3), s.at(13, -1, 3), 'water'); await s.fill(s.at(4, -2, -3), s.at(9, -1, 3), 'stone'); return s.at(5, -d, 0) })
+}
+
 const KINDS = {
+  ...PLACES,
   // ================================================================ level 1: the most common orders
   come: { level: 1, make: r => { const d = r.int(12, 28); return { say: [r.pick(['come here', 'come to me please', 'can you come here?'])], setup: async s => { await s.wild(); await s.put(s.W, await s.ground(d * (r() < 0.5 ? -1 : 1), r.int(-8, 8))) }, check: near(5) } } },
   give: { level: 1, make: r => { const n = r.int(1, 12); const i = r.pick(['bread', 'torch', 'arrow', 'cobblestone']); return { say: [`give me ${n} ${i}`], setup: async s => { await s.wild(); await s.give(s.W, i, n + r.int(0, 9)) }, check: got(n, i) } } },
@@ -100,7 +149,7 @@ function fromTask (line) {
 // Sets. train: to work on. score: only to measure, its seeds and results are never used to choose a change
 const OFFSET = { train: 0, score: 500000, random: 0 }
 function makeSet (name, { kinds, levels, size, seed = 1 } = {}) {
-  const names = Object.keys(KINDS).filter(k => (!kinds || kinds.includes(k)) && (!levels || levels.includes(KINDS[k].level)))
+  const names = Object.keys(KINDS).filter(k => (!kinds || kinds.includes(k) || kinds.includes(KINDS[k].group)) && (!levels || levels.includes(KINDS[k].level)))
   return Array.from({ length: size || names.length }, (_, i) => ({ id: `${name}-${seed}-${i + 1}`, kind: names[i % names.length], seed: OFFSET[name] + seed * 1000 + i }))
 }
 module.exports = { KINDS, makeSet, rng, fromTask }

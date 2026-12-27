@@ -164,6 +164,7 @@ async function runOrder (con, pair, order, slot) {
         for (const m of text.matchAll(/\[order\] #(\d+) \S+: /g)) s.ids.push(Number(m[1]))
         for (const m of text.matchAll(/\[confirm\] asked \S+: (.*)/g)) setTimeout(() => player.cmd('say', { text: (k.answer || {})[m[1]] || (m[1] === 'protected' ? 'no' : 'yes') }), 900)
         if (k.tool) for (const m of text.matchAll(/\[said\] I need a (better )?(\w+) for this/g)) setTimeout(() => s.give(s.W, `${m[1] ? 'iron' : 'stone'}_${m[2]}`), 900)
+        if (k.blocks && /\[said\] I need \d+ dirt/.test(text)) await s.give(s.W, 'dirt', 16)
         if (text.includes(`[said] ${M.askFood}`)) await s.give(s.W, 'bread', 3)
         // a person walks over to what was dropped for them
         if (!k.open && !k.check.stays && Date.now() - seen.gave > 2500 && await s.passed(`execute at ${s.P} if entity @a[name=${s.W},distance=..6] if entity @e[type=item,distance=1..4.5]`)) { seen.gave = Date.now(); player.cmd('collect', { radius: 5 }, 8) }
@@ -215,7 +216,10 @@ async function run (label, orders, { runs = 1, pairs = 'auto', root = ROOT, quie
   const begin = Date.now(); let next = 0; let died = false; let worst = { mspt: 0, freeMB: Infinity }
   const work = async n => {
     const names = [`T${n}a`, `T${n}b`]; const pair = names.map((name, i) => new Bot(name, PORTS + n * 2 + i, names[1 - i], root, dir)); bots.push(...pair)
-    await Promise.all(pair.map(b => b.start())); const con = admin // one for all: the server mixes up the answers of several consoles
+    // slow to join (many at once): once more, then this pair is left out and the others go on
+    const joins = () => Promise.all(pair.map(b => b.start())).then(() => true, e => { pair.forEach(b => b.stop()); console.log(`       ${e.message}`); return false })
+    if (!await joins() && (await sleep(5000), !await joins())) { if (n === 1) throw new Error('the bots cannot join'); return }
+    const con = admin // one for all: the server mixes up the answers of several consoles
     for (const name of names) for (const o of ['tdeath', 'thurt', 'tres']) await con.cmd(`scoreboard players add ${name} ${o} 0`)
     while (next < list.length && !died && !fs.existsSync(path.join(__dirname, 'STOP'))) {
       // the next order whose place is free: at one place only one at a time

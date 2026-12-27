@@ -213,6 +213,45 @@ function createReflexes (ctx) {
     }
     return best
   }
+  // under water with something solid above: the cells (feet) to swim through until its head is in the air, or null
+  const wetOrAir = p => { const b = B().blockAt(p); return !!b && b.boundingBox === 'empty' && !/lava/.test(b.name) }
+  const underCeiling = () => {
+    const bot = B(); let p = bot.entity.position.floored().offset(0, 1, 0)
+    if (!bot.entity.isInWater || !isWater(bot.blockAt(p))) return false
+    for (let i = 0; i < 40 && isWater(bot.blockAt(p)); i++) p = p.offset(0, 1, 0)
+    return !ctx.isAir(bot.blockAt(p))
+  }
+  function wayToAir () {
+    const start = B().entity.position.floored(); const from = new Map([[`${start}`, null]]); const todo = [start]
+    for (let n = 0; n < todo.length && n < M().dangers.airCells; n++) {
+      const p = todo[n]
+      if (ctx.isAir(B().blockAt(p.offset(0, 1, 0)))) { const way = []; for (let q = p; q; q = from.get(`${q}`)) way.push(q); return way.reverse() }
+      for (const [x, y, z] of [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]]) {
+        const q = p.offset(x, y, z)
+        if (from.has(`${q}`) || !wetOrAir(q) || !wetOrAir(q.offset(0, 1, 0))) continue
+        from.set(`${q}`, p); todo.push(q)
+      }
+    }
+    return null
+  }
+  let noAirAt = 0
+  async function swimToAir (way) {
+    const bot = B(); const id = ctx.beginReflex('surface', `under water with a ceiling above (air ${bot.oxygenLevel}): swimming ${way.length - 1} blocks to the air`)
+    ctx.reflex().byHand = true
+    const end = Date.now() + 3000 + way.length * 900
+    for (let i = 1; active(id) && i < way.length && Date.now() < end;) {
+      const me = bot.entity.position; const q = way[i].offset(0.5, 0.1, 0.5)
+      if (Math.hypot(q.x - me.x, q.z - me.z) < 0.35 && Math.abs(q.y - me.y) < 0.7) { i++; continue }
+      await bot.lookAt(new ctx.Vec3(q.x, q.y + 1.6, q.z), true).catch(() => {})
+      bot.setControlState('forward', Math.hypot(q.x - me.x, q.z - me.z) > 0.2)
+      bot.setControlState('jump', q.y > me.y + 0.1); bot.setControlState('sneak', q.y < me.y - 0.6)
+      await sleep(50)
+    }
+    if (!active(id)) return
+    bot.clearControlStates(); bot.setControlState('jump', true) // stay up and breathe
+    for (const until = Date.now() + 5000; active(id) && Date.now() < until && bot.entity.isInWater && bot.oxygenLevel < 19 && ctx.isAir(bot.blockAt(bot.entity.position.offset(0, 1.6, 0)));) await sleep(100)
+    if (active(id)) { bot.clearControlStates(); ctx.endReflex(bot.oxygenLevel > 12 ? 'breathing' : 'could not reach the air') }
+  }
   function markDanger (kind, p, why) {
     const d = M().dangers
     const pos = [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)]
@@ -388,8 +427,14 @@ function createReflexes (ctx) {
     if (bot.vehicle) return maybeEat() // in a boat: water below is fine
     const r = ctx.reflex()
     if (inHazard()) { if (!r || r.name !== 'escape') bg(escapeHazard()); return }
-    if (waterAndHoles()) return
     const air = bot.oxygenLevel
+    if (air !== undefined && air < M().dangers.airBelow && (!r || ['surface', 'get out'].includes(r.name)) && !(r && r.byHand) && Date.now() - noAirAt > 2000 && underCeiling()) {
+      const way = wayToAir()
+      if (way) return bg(swimToAir(way))
+      noAirAt = Date.now(); log('reflex', 'under water, and no way to the air')
+    }
+    if (r && r.byHand) return
+    if (waterAndHoles()) return
     if (bot.entity.isInWater && air !== undefined && air < 8 && !r) { crossing = null; ctx.beginReflex('surface', `low air (${air})`); bot.setControlState('jump', true); surfacing = { t: Date.now(), y: bot.entity.position.y } }
     const now = ctx.reflex()
     if (now && now.name === 'surface' && (air >= 18 || !bot.entity.isInWater)) {

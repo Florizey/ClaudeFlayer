@@ -15,7 +15,7 @@ function createBot () {
   const { Recipe } = real('prismarine-recipe')(registry)
   const bot = new EventEmitter()
   const blocks = new Map()
-  let ids = 100; let inv = {}; let takes = true; let failWalks = 0; let digMs = 1; let loseDrops = 0; let realDrops = false; let hangAt = null; let hangs = Infinity; let unhang = null; let climbCost = 0; let looked = null; let throws = []; let path = []; let under = 0; let breakAfter = 0; let trace = []; let goal = null; let unloadedDig = false; let stuckCraft = 0; let grid = []; const plugins = []; let chests = {}; let fullChests = new Set(); let cursor = null // chests: 'x,y,z' -> { item: count }
+  let ids = 100; let inv = {}; let takes = true; let failWalks = 0; let digMs = 1; let loseDrops = 0; let realDrops = false; let detour = 0; let hangAt = null; let hangs = Infinity; let unhang = null; let climbCost = 0; let looked = null; let throws = []; let path = []; let under = 0; let breakAfter = 0; let trace = []; let goal = null; let unloadedDig = false; let stuckCraft = 0; let grid = []; const plugins = []; let chests = {}; let fullChests = new Set(); let cursor = null // chests: 'x,y,z' -> { item: count }
   const K = p => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`
   const drops = require('../src/config/tuning').mining.drops
   const add = (n, c) => { inv[n] = (inv[n] || 0) + c; if (inv[n] <= 0) delete inv[n] }
@@ -72,10 +72,16 @@ function createBot () {
   const pathfinderApi = {
     setMovements: m => { world.moves = m }, bestHarvestTool: b => { if (!b) throw new TypeError("Cannot read properties of null (reading 'digTime')"); return null }, isMoving: () => false, // like the library: no block → throws
     setGoal: g => { goal = g; if (unhang) { unhang(); unhang = null } if (g) setTimeout(() => { if (goal === g) moveTo(g) }, 20) },
-    goto: async g => { await new Promise(resolve => setTimeout(resolve, 2)); if (unloadedDig) { unloadedDig = false; setTimeout(() => bot.pathfinder.bestHarvestTool(bot.blockAt(new Vec3(0, -999, 0), false) && null), 1) } if (failWalks > 0) { failWalks--; throw new Error('No path to the goal!') } if (hangAt !== null && g.x === hangAt && hangs-- > 0) { await new Promise(resolve => { unhang = resolve }); throw new Error('goal changed') } moveTo(g) } // hangAt: a walk to this x never ends
+    goto: async g => { await new Promise(resolve => setTimeout(resolve, 2)); if (unloadedDig) { unloadedDig = false; setTimeout(() => bot.pathfinder.bestHarvestTool(bot.blockAt(new Vec3(0, -999, 0), false) && null), 1) } if (detour) { // a long way round, like the library reports it; the walk can be stopped
+      const far = detour; detour = 0; const to = new Vec3(g.x, g.y, g.z); let stopped = false
+      bot.emit('path_update', { status: 'success', path: [bot.entity.position.offset(0, 0, far / 2), to.offset(0, 0, far / 2), to] })
+      await new Promise(resolve => { unhang = () => { stopped = true; resolve() }; setTimeout(resolve, 250) }); unhang = null
+      if (stopped) throw new Error('Path was stopped before it could be completed!')
+    }
+    if (failWalks > 0) { failWalks--; throw new Error('No path to the goal!') } if (hangAt !== null && g.x === hangAt && hangs-- > 0) { await new Promise(resolve => { unhang = resolve }); throw new Error('goal changed') } moveTo(g) } // hangAt: a walk to this x never ends
   }
   process.on('message', m => {
-    if (m.reset) { chests = {}; fullChests = new Set(); world.hits = []; world.held = null; bot.heldItem = null; blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 1; loseDrops = 0; realDrops = false; hangAt = null; hangs = Infinity; climbCost = 0; path = []; under = 0; breakAfter = 0; trace = []; throws = []; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
+    if (m.reset) { chests = {}; fullChests = new Set(); world.hits = []; world.held = null; bot.heldItem = null; blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 1; loseDrops = 0; realDrops = false; detour = 0; hangAt = null; hangs = Infinity; climbCost = 0; path = []; under = 0; breakAfter = 0; trace = []; throws = []; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
     if (m.chat) bot.emit('chat', m.chat[0], m.chat[1])
     if (m.inv) inv = { ...m.inv }
     if (m.blocks) for (const [x, y, z, n] of m.blocks) blocks.set(`${x},${y},${z}`, n)
@@ -86,7 +92,8 @@ function createBot () {
     if (m.gone) for (const e of Object.values(bot.entities)) if (e.name === m.gone) remove(e)
     if (m.item) spawnItem(m.item[0], m.item[1], bot.entity.position.offset(...(m.item[2] || [4, 0, 0]))) // [name, count, how far away]
     if (m.at) bot.entity.position = new Vec3(...m.at)
-    if (m.set) { if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('hangAt' in m.set) hangAt = m.set.hangAt; if ('climbCost' in m.set) climbCost = m.set.climbCost; if ('hangs' in m.set) hangs = m.set.hangs; if ('realDrops' in m.set) realDrops = m.set.realDrops; if ('digMs' in m.set) digMs = m.set.digMs; if ('unloadedDig' in m.set) unloadedDig = m.set.unloadedDig; if ('stuckCraft' in m.set) stuckCraft = m.set.stuckCraft; if (m.set.fullChests) fullChests = new Set(m.set.fullChests.map(p => p.join(','))); if ('inWater' in m.set) bot.entity.isInWater = m.set.inWater; if ('oxygen' in m.set) bot.oxygenLevel = m.set.oxygen; if ('onGround' in m.set) bot.entity.onGround = m.set.onGround; if (m.set.pos) bot.entity.position = new Vec3(...m.set.pos); if ('breakAfter' in m.set) breakAfter = m.set.breakAfter }
+    if (m.pat) P.position = new Vec3(...m.pat) // where player P stands
+    if (m.set) { if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('detour' in m.set) detour = m.set.detour; if ('hangAt' in m.set) hangAt = m.set.hangAt; if ('climbCost' in m.set) climbCost = m.set.climbCost; if ('hangs' in m.set) hangs = m.set.hangs; if ('realDrops' in m.set) realDrops = m.set.realDrops; if ('digMs' in m.set) digMs = m.set.digMs; if ('unloadedDig' in m.set) unloadedDig = m.set.unloadedDig; if ('stuckCraft' in m.set) stuckCraft = m.set.stuckCraft; if (m.set.fullChests) fullChests = new Set(m.set.fullChests.map(p => p.join(','))); if ('inWater' in m.set) bot.entity.isInWater = m.set.inWater; if ('oxygen' in m.set) bot.oxygenLevel = m.set.oxygen; if ('onGround' in m.set) bot.entity.onGround = m.set.onGround; if (m.set.pos) bot.entity.position = new Vec3(...m.set.pos); if ('breakAfter' in m.set) breakAfter = m.set.breakAfter }
     if (m.set) { if ('refuse' in m.set) refuse = m.set.refuse; if ('abort' in m.set) abort = m.set.abort }
     if (m.boat) { // [x, who sits in it]
       const e = { id: ++ids, type: 'other', name: 'oak_boat', position: new Vec3(m.boat[0], 64, 0), isValid: true, passengers: [] }; bot.entities[e.id] = e

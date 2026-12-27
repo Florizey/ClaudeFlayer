@@ -66,8 +66,41 @@ const PLACES = {
   underLedge: hard(4, async (s, r) => { const d = r.int(4, 6); await s.fill(s.at(4, -d, -3), s.at(13, -1, 3), 'water'); await s.fill(s.at(4, -2, -3), s.at(9, -1, 3), 'stone'); return s.at(5, -d, 0) })
 }
 
+// Dig or walk? Walls between the two, open only at one end, in a yard with a border nobody gets over. One of the ways is clearly
+// faster: it has to take that one. mat, thick: the walls; walls: how many (each costs a long way round); gap: how far the opening is
+const choice = (fast, make) => ({
+  level: 3, sec: 120, group: 'choice', make: r => {
+    const { mat, thick, walls, gap, kit } = make(r); let box = null; let ref = null
+    return {
+      say: [r.pick(['come to me', 'come here'])],
+      setup: async s => {
+        await s.arena(); for (const [a, b] of [[[-16, -16], [16, -16]], [[-16, 16], [16, 16]], [[-16, -16], [-16, 16]], [[16, -16], [16, 16]]]) await s.fill(s.at(a[0], 0, a[1]), s.at(b[0], 5, b[1]), 'obsidian')
+        for (let i = 0; i < walls; i++) {
+          const x = -4 + i * (thick + 3); const side = i % 2 ? -1 : 1
+          await s.fill(s.at(x, 0, -15), s.at(x + thick - 1, 4, 15), mat); await s.fill(s.at(x, 0, side * gap), s.at(x + thick - 1, 4, side * (gap - 1)), 'air')
+        }
+        box = [s.at(-15, 0, -15), s.at(15, 4, 15)]; ref = [box[0][0], Math.min(300, box[0][1] + 100), box[0][2]]
+        await s.sure(`clone ${box[0].join(' ')} ${box[1].join(' ')} ${ref.join(' ')}`)
+        await s.put(s.P, s.at(-10, 0, 0)); await s.put(s.W, s.at(13, 0, 0)); for (const i of kit) await s.give(s.W, i)
+      },
+      check: async s => {
+        const n = await near(7)(s); if (n) return n
+        const same = await s.passed(`execute if blocks ${ref.join(' ')} ${ref[0] + 30} ${ref[1] + 4} ${ref[2] + 30} ${box[0].join(' ')} masked`); const took = same ? 'walk' : 'dig'
+        return took === fast ? null : `took the slow way: ${took} instead of ${fast} (${walls} walls of ${mat}, ${thick} thick, with ${kit[0] || 'nothing'})`
+      }
+    }
+  }
+})
+const CHOICES = {
+  digEarth: choice('dig', r => ({ mat: 'dirt', thick: 1, walls: r.int(2, 4), gap: 15, kit: r.pick([[], ['stone_shovel']]) })),
+  digRock: choice('dig', r => ({ mat: 'stone', thick: 1, walls: r.int(2, 4), gap: 15, kit: ['iron_pickaxe'] })),
+  walkRock: choice('walk', r => ({ mat: 'stone', thick: r.int(1, 2), walls: r.int(1, 3), gap: 15, kit: [] })), // by hand a stone takes 7.5 s
+  walkEarth: choice('walk', r => ({ mat: 'dirt', thick: r.int(2, 4), walls: 1, gap: r.int(3, 5), kit: [] }))
+}
+
 const KINDS = {
   ...PLACES,
+  ...CHOICES,
   // ================================================================ level 1: the most common orders
   come: { level: 1, make: r => { const d = r.int(12, 28); return { say: [r.pick(['come here', 'come to me please', 'can you come here?'])], setup: async s => { await s.wild(); await s.put(s.W, await s.ground(d * (r() < 0.5 ? -1 : 1), r.int(-8, 8))) }, check: near(5) } } },
   give: { level: 1, make: r => { const n = r.int(1, 12); const i = r.pick(['bread', 'torch', 'arrow', 'cobblestone']); return { say: [`give me ${n} ${i}`], setup: async s => { await s.wild(); await s.give(s.W, i, n + r.int(0, 9)) }, check: got(n, i) } } },

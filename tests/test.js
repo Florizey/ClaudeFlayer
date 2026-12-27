@@ -132,7 +132,7 @@ const CASES = {
     t.has(await t.cmd('zones'), '(P)')
   },
   'confirmed in chat is not asked twice': async t => {
-    t.world({ inv: { cobblestone: 80 } }); t.order('build me a house'); await sleep(50); t.is(t.said, [MSG.confirm]); t.chat('P', 'yes'); await sleep(50)
+    t.world({ inv: { cobblestone: 80 } }); t.order('build me a house'); await t.asked('confirm'); t.is(t.said, [MSG.confirm]); t.chat('P', 'yes'); await sleep(50)
     t.has(await t.cmd('house', { player: 'P', last: true }), 'placed 71'); t.is(t.said.filter(s => s === MSG.confirm).length, 1)
   },
   'cancel: late commands are refused, a new order works': async t => {
@@ -828,6 +828,14 @@ CASES['its head is in leaves: breaks them before it walks, but nothing of a buil
 CASES['collect takes everything that lies around, also when it is a lot'] = async t => {
   for (let i = 0; i < 45; i++) t.world({ item: ['dirt', 1, [(i % 9) * 3 - 12, 0, Math.floor(i / 9) * 3 - 6]] })
   t.has(await t.cmd('collect'), 'collected 45 drops')
+}
+CASES['a long way round to a player: digs when that is faster, walks when it is not, never through a build'] = async t => {
+  const wall = n => { const b = []; for (let z = -30; z <= 30; z++) for (let y = 64; y <= 66; y++) b.push([10, y, z, n]); return b }
+  const come = async (n, detour) => { t.world({ reset: true }); t.world({ blocks: wall(n), set: { pos: [0.5, 64, 0.5], detour }, at: [0.5, 64, 0.5], pat: [20, 64, 0] }); t.ask('come here'); await t.idle(); return [(await t.info([10, 64, 0])).block, (await t.cmd('events', { n: 12 }))] }
+  const earth = await come('dirt', 90); t.is(earth[0], 'air'); t.has(earth[1], ': digging')
+  const near = await come('dirt', 12); t.is(near[0], 'dirt')
+  const stone = await come('stone', 60); t.is(stone[0], 'stone'); t.has(stone[1], ': walking') // by hand: far too slow
+  const build = await come('oak_planks', 90); t.is(build[0], 'oak_planks')
 }
 CASES['never digs the ground a player stands on'] = async t => {
   t.world({ blocks: [[5, 63, 0, 'sand'], [6, 63, 1, 'sand'], [5, 62, 0, 'sand'], [9, 64, 3, 'sand']] }); t.ask('bring me 2 sand'); await t.idle(20000) // P stands at x=5

@@ -30,6 +30,9 @@ const settings = {
   retries: 4, // door / leaves / step-up attempts when a walk ends short of its goal
   stallSec: 6, // standing still this long during a walk: it is stuck (longer than thinkTimeoutMs)
   stallTries: 3, // step aside and try again this many times
+  // On the way to a player: a walk of at least `from` seconds that is a detour (`detour` times as long as straight there) is
+  // compared with digging through, in seconds with the tools it carries. It digs only when that is `gain` times faster.
+  shortcut: { from: 7, detour: 1.8, gain: 1.1, walk: 4.6, swim: 2, step: 0.25, dig: 0.15 }, // walk, swim: blocks per second; step, dig: seconds for a cell and on top of each dug block
   stepUpWhenStuck: true, // last resort: allow placing step blocks it carries (never next to builds)
   treeDown: { layers: 8, fall: 5 }, // on top of a tree: down through its leaves, never a longer fall than this
   followDistance: 7, // "follow me": keeps about this far away, the owner's choice. Standing by without an order: tuning.js idle
@@ -394,6 +397,32 @@ function staircases (ctx) {
     try { return await go(p => goal.isEnd(p), p => 1.5 * Math.max(Math.abs(p.y - target.y), Math.abs(p.x - target.x) + Math.abs(p.z - target.z)), token, { swim: true }) } finally { ctx.crossingWater(false) }
   }
 
+  // Digging to a goal instead of a long way round. Open ground is walked as usual, only what is in the way is dug.
+  const through = (goal, target, token) => plan(feet(), p => goal.isEnd(p), p => 1.5 * Math.max(Math.abs(p.y - target.y), Math.abs(p.x - target.x) + Math.abs(p.z - target.z)), token, { keep: keepSet() })
+  // Is that faster than the walk that takes so many seconds? → seconds it takes, or 0. Nothing is dug yet
+  async function shortcut (goal, target, walkSec, token) {
+    const bot = B(); const s = S('movement').shortcut
+    if (feet().distanceTo(target) > C().digTo) return 0
+    const path = await through(goal, target, token)
+    if (!path || path.partial || !path.some(m => m.digs.length)) return 0
+    let sec = 0
+    for (const m of path) sec += m.digs.length ? s.step : 1 / s.walk
+    for (const q of path.flatMap(m => m.digs)) { const b = at(q); const tool = bot.pathfinder.bestHarvestTool(b); sec += s.dig + (b.digTime ? b.digTime(tool ? tool.type : null, false, false, false) / 1000 : b.hardness * 5) }
+    if (sec * s.gain < walkSec) return sec
+    log('move', `walking there takes ${walkSec.toFixed(1)} s, digging through about ${sec.toFixed(1)} s: walking`); return 0
+  }
+  // walk: (cell) → walks there. Ends when nothing is in the way any more: from there it walks
+  async function digThrough (goal, target, token, walk) {
+    for (let i = 0; i < 12; i++) {
+      check(token)
+      const path = await through(goal, target, token); const first = path ? path.findIndex(m => m.digs.length) : -1
+      if (first < 0) return
+      if (first > 1) { await walk(path[first - 1].to); if (feet().distanceTo(path[first - 1].to) > 1.5) return; if (!feet().equals(path[first - 1].to)) continue }
+      let last = first; while (last + 1 < path.length && path[last + 1].digs.length) last++
+      try { await run(path.slice(first > 1 ? first : 0, last + 1), token) } catch (e) { check(token); log('stairs', `${e.message}, planning again`); await sleep(300) }
+    }
+  }
+
   // Its head is inside a block (it came to stand under leaves, something grew or fell there): no way starts like that. Breaks it.
   async function freeHead (token) {
     const q = feet().offset(0, 1, 0); const b = at(q)
@@ -476,7 +505,7 @@ function staircases (ctx) {
   }
 
   return {
-    feet, key, isOpen, isFloor, floods, digCost, digBlock, skyAbove, atSurface, dryPlace, go, towards, begin, route, forget, keepSet, underground, trapped, climbOut, digTo, freeHead, gatherSteps, stepBlocks,
+    feet, key, isOpen, isFloor, floods, digCost, digBlock, skyAbove, atSurface, dryPlace, go, towards, begin, route, forget, keepSet, underground, trapped, climbOut, digTo, shortcut, digThrough, freeHead, gatherSteps, stepBlocks,
     // fn runs with every block the routes dig reported to `report`
     watching: async (report, fn) => { const old = onDug; onDug = report; try { return await fn() } finally { onDug = old } }
   }
@@ -660,6 +689,17 @@ function walking (ctx, stairs) {
       climbed = true
       return stairs.climbOut(token)
     }
+    // To a player: the walk turned out to be a long way round. Thinks about digging while it walks, and stops only to dig
+    let faster = null; let compared = !goal.toPlayer || !target || base.dig
+    const compare = async r => {
+      if (compared || r.status !== 'success' || !r.path.length) return
+      const s = S('movement').shortcut; let sec = 0; let from = bot.entity.position
+      for (const q of r.path) { sec += from.distanceTo(q) / (ctx.isWater(bot.blockAt(new Vec3(Math.floor(q.x), Math.floor(q.y), Math.floor(q.z)))) ? s.swim : s.walk); from = q }
+      if (sec < s.from || sec < s.detour * bot.entity.position.distanceTo(target) / s.walk) return
+      compared = true
+      try { const dig = await stairs.shortcut(goal, target, sec, token); if (dig && !token.cancelled) { faster = { dig, sec }; ctx.stopMotion() } } catch (e) { if (!token.cancelled) log('move', `no shortcut: ${e.message}`) }
+    }
+    bot.on('path_update', compare)
     try {
       for (let i = 0; i <= tries; i++) {
         check(token)
@@ -667,6 +707,12 @@ function walking (ctx, stairs) {
         let ended = true
         try { await stairs.freeHead(token); ended = await walkUnlessStalled(goal, token) } catch (e) { lastErr = e }
         check(token)
+        if (faster) {
+          log('move', `walking there takes ${Math.round(faster.sec)} s, digging through about ${Math.round(faster.dig)} s: digging`); faster = null
+          await stairs.digThrough(goal, target, token, p => walkUnlessStalled(new goals.GoalBlock(p.x, p.y, p.z), token))
+          if (goal.isEnd(bot.entity.position.floored())) return
+          i--; continue
+        }
         if (!ended && !goal.isEnd(bot.entity.position.floored())) {
           log('move', `stood still at ${key(bot.entity.position.floored())}, stepping aside and trying again`)
           if (await getOut()) { i--; continue }
@@ -695,7 +741,7 @@ function walking (ctx, stairs) {
         log('move', `no way from ${key(bot.entity.position.floored())}${target ? ` to ${key(target.floored())}` : ''}, retrying with step-up blocks allowed`)
         ctx.setMoves({ ...base, leaves: true, scaffold: true }, token)
       }
-    } finally { if (scaffolded || cutting) ctx.setMoves(base, token) }
+    } finally { bot.off('path_update', compare); if (scaffolded || cutting) ctx.setMoves(base, token) }
     throw new Error(lastErr ? lastErr.message : 'could not reach the target')
   }
   // The pathfinder cannot plan rising in water or climbing out at its edge: swim there by hand.
@@ -890,13 +936,13 @@ function walking (ctx, stairs) {
           let ground = p.y // they may be jumping or flying
           for (let i = 0; i < 4 && (bot.blockAt(v(p.x, ground - 1, p.z)) || {}).boundingBox === 'empty'; i++) ground--
           try {
-            await smartGoto(throwGoal(goals, pl.entity.position.clone(), ground, far), token)
+            await smartGoto(Object.assign(throwGoal(goals, pl.entity.position.clone(), ground, far), { toPlayer: true }), token)
             if (pl.entity && (Math.abs(ctx.dist(pl.entity) - far) <= 1.2 || ++near >= S('movement').reachTries)) return pl.entity
             continue
           } catch (e) { check(token); log('move', `no good place to throw to ${player}, going close instead`) }
           if (!pl.entity) continue
         }
-        await smartGoto(new goals.GoalNear(p.x, p.y, p.z, range), token)
+        await smartGoto(Object.assign(new goals.GoalNear(p.x, p.y, p.z, range), { toPlayer: true }), token)
         // they may have walked on meanwhile
         if (pl.entity && (ctx.dist(pl.entity) <= range + 1.5 || ++near >= S('movement').reachTries)) return pl.entity
         continue

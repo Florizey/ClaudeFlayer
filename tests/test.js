@@ -624,9 +624,10 @@ CASES['never digs next to lava or into a build'] = async t => {
   t.world({ at: [0.5, 64, 0.5], blocks: [[5, 60, 0, 'stone'], [6, 60, 0, 'lava'], [-9, 60, 0, 'stone'], [-9, 60, 2, 'oak_planks'], [0, 60, 14, 'stone']], inv: { stone_pickaxe: 1 } }); t.order('get 1 stone')
   t.is(await t.cmd('mine', { block: 'stone', count: 1 }), 'mined 1/1 stone'); t.is([(await t.info([5, 60, 0])).block, (await t.info([-9, 60, 0])).block, (await t.info([0, 60, 14])).block], ['stone', 'stone', 'air'])
 }
-CASES['a walk that never ends is started again'] = async t => {
-  t.world({ set: { hangAt: 30, hangs: 2 } }); t.is(await t.cmd('goto', { x: 30, y: 64, z: 0 }), 'at 30,64,0: 30,64,0')
-  t.world({ set: { hangAt: 50, hangs: 99 } }); t.has(await t.cmd('goto', { x: 50, y: 64, z: 0 }), 'stuck, could not get away') // and not for ever
+CASES['a walk that never ends is started again, then done by hand, but not for ever'] = async t => {
+  t.world({ set: { hangAt: 30, hangs: 1 } }); t.is(await t.cmd('goto', { x: 30, y: 64, z: 0 }), 'at 30,64,0: 30,64,0'); t.is((await t.cmd('events', { n: 20 })).includes('digging and swimming'), false)
+  t.world({ set: { hangAt: 50, hangs: 99 } }); t.has(await t.cmd('goto', { x: 50, y: 64, z: 0 }), 'at 50,64,0'); t.has(await t.cmd('events', { n: 20 }), 'digging and swimming where needed')
+  t.world({ blocks: cell, set: { pos: [0.5, 64, 0.5], hangAt: 20, hangs: 99 } }); t.has(await t.cmd('goto', { x: 20, y: 64, z: 0 }), 'stuck, could not get away') // no way at all: gives up
 }
 CASES['collecting skips what it cannot get to'] = async t => {
   t.world({ set: { hangAt: 4 }, item: ['dirt', 1] }); t.has(await t.cmd('collect'), 'collected 0 drops, 1 out of reach')
@@ -803,6 +804,26 @@ CASES['no way on foot: digs and swims there, never without trying to walk first'
 CASES['in the corner of a wide pit it knows that it is shut in'] = async t => {
   const b = []; for (let x = -12; x <= 14; x++) for (let z = -12; z <= 14; z++) for (let y = 64; y <= 68; y++) if (x < 0 || x > 4 || z < 0 || z > 4) b.push([x, y, z, 'obsidian'])
   t.world({ blocks: b, set: { pos: [0.5, 64, 0.5] } }); await t.cmd('climb'); t.has(await t.cmd('events', { n: 20 }), 'no way out at 0,64,0')
+}
+// a bot with only a head and feet: every tick() walks one step like the library does it. → { bot, tick, went }
+function headBot () {
+  const { headFix } = require('../src/connection/engine'); const bot = new (require('events'))(); const went = []
+  Object.assign(bot, { entity: { position: { x: 0, y: 64, z: 0 }, yaw: 0, pitch: 0 }, physics: { simulatePlayer: s => { went.push(s.yaw); return s } }, look: async (yaw, pitch) => { bot.entity.yaw = yaw; bot.entity.pitch = pitch } })
+  headFix(bot); return { bot, went, tick: () => { bot.physics.simulatePlayer({ yaw: bot.entity.yaw }); bot.emit('physicsTick') } }
+}
+CASES['walking a zigzag: the feet follow every step, the head looks calmly ahead'] = async t => {
+  const { bot, went, tick } = headBot(); const path = []; for (let i = 1; i <= 12; i++) path.push({ x: i % 2, z: -i }); bot.emit('path_update', { path })
+  let most = 0; const seen = []
+  for (let i = 0; i < 40; i++) { if (i && i % 5 === 0) { bot.entity.position = { ...path.shift(), y: 64 } } bot.look(i % 10 < 5 ? 0.78 : -0.78, 0); const was = bot.entity.yaw; tick(); most = Math.max(most, Math.abs(bot.entity.yaw - was)); seen.push(bot.entity.yaw) }
+  t.is([went.includes(0.78), went.includes(-0.78)], [true, true]); t.is([most < 0.2, Math.max(...seen) - Math.min(...seen) < 0.8], [true, true])
+}
+CASES['aiming: the head goes exactly there, walking on after it does not jump'] = async t => {
+  const { bot, went, tick } = headBot(); bot.look(1, 0); tick(); await bot.look(-2, 0.5, true); t.is([bot.entity.yaw, bot.entity.pitch], [-2, 0.5]); tick(); t.is(went.at(-1), -2)
+  bot.look(1, 0); tick(); t.is([went.at(-1), Math.abs(bot.entity.yaw + 2) <= 0.4501], [1, true])
+}
+CASES['its head is in leaves: breaks them before it walks, but nothing of a build'] = async t => {
+  t.world({ blocks: [[0, 65, 0, 'oak_leaves']], set: { pos: [0.5, 64, 0.5] } }); t.has(await t.cmd('goto', { x: 12, y: 64, z: 0 }), 'at 12,64,0'); t.is((await t.info([0, 65, 0])).block, 'air')
+  t.world({ blocks: [[0, 65, 0, 'oak_planks']], set: { pos: [0.5, 64, 0.5] } }); await t.cmd('goto', { x: 12, y: 64, z: 0 }); t.is((await t.info([0, 65, 0])).block, 'oak_planks')
 }
 CASES['never digs the ground a player stands on'] = async t => {
   t.world({ blocks: [[5, 63, 0, 'sand'], [6, 63, 1, 'sand'], [5, 62, 0, 'sand'], [9, 64, 3, 'sand']] }); t.ask('bring me 2 sand'); await t.idle(20000) // P stands at x=5

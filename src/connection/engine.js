@@ -47,11 +47,47 @@ function rideFix (bot) {
   })
   bot.on('entityGone', boat => { inside(boat).forEach(out); if (bot.vehicle === boat) out(bot.entity) })
 }
+// The head: `force` made it jump to the new direction in one tick, and the usual turn took two seconds for a full circle, so the
+// bot walked sideways and backwards meanwhile. Now:
+//   aiming (dig, hit, throw, look at someone)   a quick turn like with a mouse; a forced look waits until it is there
+//   walking (the pathfinder steers, pitch 0)    the feet follow every step of the path, the head looks a few blocks ahead and does
+//                                               not swing along with a zigzag. Never far off the feet: a player strafes a little too
+const TURN = 9 // radians per second
+const FOLLOW = 5 // walking: how much of what is left it turns per second
+const AHEAD = 4 // walking: looks at this point of the path
+const OFF = 50 * Math.PI / 180 // walking: at most this far away from where the feet go
+const angle = a => Math.atan2(Math.sin(a), Math.cos(a))
+function headFix (bot) {
+  if (!bot.look || !bot.physics || !bot.physics.simulatePlayer) return
+  bot.physics.yawSpeed = bot.physics.pitchSpeed = TURN
+  const look = bot.look; const simulate = bot.physics.simulatePlayer; let feet = null; let path = []
+  bot.on('path_update', r => { path = r.path || [] })
+  // the bot's own step goes where the feet point; the steps the pathfinder only tries out bring their own direction
+  bot.physics.simulatePlayer = function (state, ...rest) {
+    if (feet !== null && state.yaw === bot.entity.yaw) state.yaw = feet
+    return simulate.call(this, state, ...rest)
+  }
+  bot.on('physicsTick', () => {
+    if (feet === null) return
+    const p = bot.entity.position; const to = path[Math.min(AHEAD, path.length) - 1]; let way = feet
+    if (to && Math.hypot(to.x - p.x, to.z - p.z) > 1) way = feet + Math.max(-OFF, Math.min(OFF, angle(Math.atan2(p.x - to.x, p.z - to.z) - feet)))
+    const ease = left => Math.max(-TURN / 20, Math.min(TURN / 20, left * FOLLOW / 20))
+    bot.entity.yaw += ease(angle(way - bot.entity.yaw)); bot.entity.pitch += ease(-bot.entity.pitch)
+  })
+  bot.look = (yaw, pitch, force) => {
+    if (!force && pitch === 0) { feet = yaw; return Promise.resolve() }
+    feet = null
+    const far = Math.max(Math.abs(angle(yaw - bot.entity.yaw)), Math.abs(pitch - bot.entity.pitch))
+    const turned = look(yaw, pitch, false)
+    return force ? Promise.race([turned, new Promise(resolve => setTimeout(resolve, 60 + far / TURN * 1000))]) : turned
+  }
+}
 function createBot (options) {
   const bot = mineflayer.createBot(options)
   bot.loadPlugin(pathfinder)
   bot.loadPlugin(toolFix)
   bot.loadPlugin(rideFix)
+  bot.loadPlugin(headFix)
   return bot
 }
 
@@ -86,4 +122,4 @@ async function detect ({ host, port }) {
   return choose(answer.version)
 }
 
-module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics }
+module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, headFix }

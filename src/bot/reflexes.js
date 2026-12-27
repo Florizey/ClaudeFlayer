@@ -437,7 +437,7 @@ function createReflexes (ctx) {
     if (waterAndHoles()) return
     if (bot.entity.isInWater && air !== undefined && air < 8 && !r) { crossing = null; ctx.beginReflex('surface', `low air (${air})`); bot.setControlState('jump', true); surfacing = { t: Date.now(), y: bot.entity.position.y } }
     const now = ctx.reflex()
-    if (now && now.name === 'surface' && (air >= 18 || !bot.entity.isInWater)) {
+    if (now && now.name === 'surface' && (air >= 18 || (!bot.entity.isInWater && bot.entity.onGround))) { // a hop above the water is no breath
       ctx.endReflex('breathing')
       // nobody sent it down there: it would go under again and again until it drowns. Out, and around this water from now on
       const t = ctx.task()

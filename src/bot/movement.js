@@ -323,7 +323,7 @@ function staircases (ctx) {
     for (let i = 0; i < 16; i++) { // sand and gravel fall down again
       const b = at(p)
       if (!b || isOpen(b)) return
-      if (digCost(b) === Infinity) throw new Error(`cannot dig ${b.name} at ${key(p)} (${ctx.underPlayer(p) ? 'a player stands there' : ctx.isProtected(p) || (floods(p) ? 'water or lava beside it' : 'too hard')})`)
+      if (digCost(b) === Infinity || ctx.isProtected(p)) throw new Error(`cannot dig ${b.name} at ${key(p)} (${ctx.underPlayer(p) ? 'a player stands there' : ctx.isProtected(p) || (floods(p) ? 'water or lava beside it' : 'too hard')})`)
       while (ctx.isEating()) await sleep(200)
       const tool = bot.pathfinder.bestHarvestTool(b)
       if (tool) await bot.equip(tool, 'hand')
@@ -392,6 +392,14 @@ function staircases (ctx) {
     log('stairs', `no way on foot from ${key(feet())} to ${key(target.floored())}, digging and swimming where needed`)
     ctx.crossingWater(true)
     try { return await go(p => goal.isEnd(p), p => 1.5 * Math.max(Math.abs(p.y - target.y), Math.abs(p.x - target.x) + Math.abs(p.z - target.z)), token, { swim: true }) } finally { ctx.crossingWater(false) }
+  }
+
+  // Its head is inside a block (it came to stand under leaves, something grew or fell there): no way starts like that. Breaks it.
+  async function freeHead (token) {
+    const q = feet().offset(0, 1, 0); const b = at(q)
+    if (!b || isOpen(b) || digCost(b) === Infinity || ctx.isProtected(q)) return false
+    log('stairs', `its head is in ${b.name} at ${key(q)}, breaking it`)
+    await digBlock(q, token); return true
   }
 
   // Step blocks to build up with, dug out of the ground around it: aside, or one step down, never under its feet. → whether it has `want`
@@ -468,7 +476,7 @@ function staircases (ctx) {
   }
 
   return {
-    feet, key, isOpen, isFloor, floods, digCost, digBlock, skyAbove, atSurface, dryPlace, go, towards, begin, route, forget, keepSet, underground, trapped, climbOut, digTo, gatherSteps, stepBlocks,
+    feet, key, isOpen, isFloor, floods, digCost, digBlock, skyAbove, atSurface, dryPlace, go, towards, begin, route, forget, keepSet, underground, trapped, climbOut, digTo, freeHead, gatherSteps, stepBlocks,
     // fn runs with every block the routes dig reported to `report`
     watching: async (report, fn) => { const old = onDug; onDug = report; try { return await fn() } finally { onDug = old } }
   }
@@ -657,11 +665,12 @@ function walking (ctx, stairs) {
         check(token)
         lastErr = null
         let ended = true
-        try { ended = await walkUnlessStalled(goal, token) } catch (e) { lastErr = e }
+        try { await stairs.freeHead(token); ended = await walkUnlessStalled(goal, token) } catch (e) { lastErr = e }
         check(token)
         if (!ended && !goal.isEnd(bot.entity.position.floored())) {
           log('move', `stood still at ${key(bot.entity.position.floored())}, stepping aside and trying again`)
           if (await getOut()) { i--; continue }
+          if (stalls === 1 && target && !dug && !base.dig && !base.scaffold) { dug = true; if (await stairs.digTo(goal, target, token)) return } // the pathfinder does not get on from here: the way of the staircases
           if (++stalls > S('movement').stallTries) throw new Error('stuck, could not get away')
           await stepAside(token)
           i--; continue

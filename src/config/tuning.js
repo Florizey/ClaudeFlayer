@@ -101,11 +101,6 @@ module.exports = {
       gather: /^(?!stripped_)\w+_log$/, // cut by itself when missing
       gatherRounds: 3
     },
-    // no order left: what it dug by the way is thrown out, never tools, food or what a player gave it for later
-    tidy: {
-      junk: /^(dirt|grass_block|coarse_dirt|cobblestone|cobbled_deepslate|stone|deepslate|andesite|diorite|granite|tuff|gravel|sand|red_sand|sandstone|flint|clay_ball|snowball|stick|\w+_sapling|\w+_propagule|\w+_seeds|rotten_flesh|string|bone|arrow|gunpowder|spider_eye|\w+_log|\w+_planks|raw_\w+|coal)$/,
-      stepBlocks: /^(dirt|cobblestone|cobbled_deepslate)$/, keepStepBlocks: 8 // needed to get out of a hole
-    },
     craftRetries: 3, craftSettleMs: 150, // a run that made nothing (ingredients left in the grid) is done again, this many times
   },
 

@@ -64,8 +64,7 @@ const TASKS = {
   idle: {
     about: 'following the nearest player when there is no order',
     help: {
-      idle: ['on=true|false', 'turn it on or off'],
-      tidy: ['', 'throw out what it dug by the way; done by itself when the queue is empty']
+      idle: ['on=true|false', 'turn it on or off']
     },
     triggers: /\b(idle|by default|when (you are|you're) free)\b/i
   },

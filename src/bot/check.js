@@ -121,7 +121,7 @@ const CHECKS = {
   leave: () => ({ is: 'riding', yes: false }),
   climb: () => ({ is: 'outside' }),
   stairs: a => ({ is: 'deeper', blocks: num(a.depth ?? 3) }),
-  ...Object.fromEntries(['follow', 'walk', 'look', 'use', 'press', 'say', 'idle', 'tidy', 'state', 'nearby', 'inventory', 'drops', 'places', 'notes', 'zones', 'check', 'findblock', 'findsite', 'block', 'tool', 'worlds', 'forgetworld'].map(c => [c, () => ({ is: 'nothing' })]))
+  ...Object.fromEntries(['follow', 'walk', 'look', 'use', 'press', 'say', 'idle', 'state', 'nearby', 'inventory', 'drops', 'places', 'notes', 'zones', 'check', 'findblock', 'findsite', 'block', 'tool', 'worlds', 'forgetworld'].map(c => [c, () => ({ is: 'nothing' })]))
 }
 
 // in: steps of a plan → out: its check, a list of { is, ... }. What a later step uses up or walks away from is not looked at

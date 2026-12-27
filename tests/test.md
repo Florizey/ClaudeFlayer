@@ -140,7 +140,8 @@ When an item is dropped and falls within 3 blocks of the bot, the bot goes to it
 
 How it fits with the other rules:
 
-- Not what it dropped itself: items it hands to a player, and leftovers it throws out. Else it takes them back at once.
+- Not what it dropped itself: items it hands to a player, or drops because a player said so. Else it takes them back at
+  once.
 - While it gathers, topic 3 decides: up to 6 blocks first, then pick up everything.
 - Never into lava, over an edge or into deep water for an item.
 

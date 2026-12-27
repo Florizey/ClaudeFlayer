@@ -6,7 +6,7 @@
 //   hands       picks up drops, uses doors and levers
 //   building    place, build, house, findsite
 //   combat      attack, hunt
-//   items       give, collect, craft, deposit, withdraw, drop, tidy, equip
+//   items       give, collect, craft, deposit, withdraw, drop, equip
 //   memory      places, notes, forgetworld
 //   mining      bring, mine, dig, findblock, block, tool (also wood)
 //   protection  check, zones, protect
@@ -839,25 +839,6 @@ function itemCommands (ctx, actions, tasks) {
         if (n < count) args.result = { got: n, total: count }
         await sleep(200)
         return `took ${n} of ${count} ${item}`
-      },
-      // no order left: what the orders left over is thrown out, away from players. Never tools, food, or what it had before
-      async tidy ({ before = {} }, token) {
-        const t = S('items').tidy; const out = []
-        let steps = 0
-        for (const [item, have] of Object.entries(ctx.carried())) {
-          if (!t.junk.test(item)) continue
-          let n = have - (before[item] || 0)
-          if (t.stepBlocks.test(item)) { const keep = Math.min(have, Math.max(0, t.keepStepBlocks - steps)); steps += keep; n = Math.min(n, have - keep) }
-          if (n > 0) out.push([item, n])
-        }
-        if (!out.length) return 'nothing to throw out'
-        const p = ctx.nearestPlayer(16); const me = B().entity.position
-        if (p) await B().lookAt(me.offset((me.x - p.position.x) * 3, 1, (me.z - p.position.z) * 3), true)
-        await sleep(S('items').handover.aimMs)
-        for (const [item, n] of out) { check(token); await tossItems(item, n) }
-        const text = out.map(([i, n]) => `${n} ${i}`).join(', ')
-        ctx.log('items', `threw out ${text}`)
-        return `threw out ${text}`
       }
     },
     instant: {

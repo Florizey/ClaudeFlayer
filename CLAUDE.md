@@ -27,8 +27,8 @@ player: "@claude bring me 3 wood"
 - **"Done" is written only after the check passed.** Never make a check looser to get there.
 - **The bot does some things by itself** (`reflexes.js`): fights back, gets out of water and lava, eats, puts on armor, sits
   down in a boat when the player does, follows the nearest player when it has nothing to do. An order pauses and goes on.
-- **"Get", "gather", "collect", "kill" mean: collect it and bring it to the player.** Whatever nobody asked for is thrown out
-  afterwards, step blocks at trees are taken down again.
+- **"Get", "gather", "collect", "kill" mean: collect it and bring it to the player.** What is left over stays in
+  its inventory, step blocks at trees are taken down again.
 - **All parts share one object, `ctx`,** made in `src/main.js`. A task gets a `token` and calls `check(token)` after every
   wait, so it stops when it is cancelled. A reflex restarts a task with the same `args`: keep progress in `args`.
 

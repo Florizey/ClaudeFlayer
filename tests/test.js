@@ -748,10 +748,10 @@ CASES['into the boat with the player, and out again'] = async t => {
   t.world({ outOfBoat: true }); for (let i = 0; i < 20 && (await t.info()).riding; i++) await sleep(100); t.is((await t.info()).riding, false)
 }
 CASES['the boat of the player is full: the one next to it'] = async t => { t.world({ boat: [9] }); t.world({ boat: [6, 'P'] }); t.ask('get in the boat'); await t.idle(); t.is((await t.info()).riding, true); t.is(t.said.at(-1), 'Done') }
-CASES['leftovers are thrown out once the queue is empty, never its own things'] = async t => {
-  t.world({ inv: { dirt: 3, stone_pickaxe: 1 }, blocks: trees('oak', 5) }); t.ask('bring me 2 planks'); await t.idle(); await sleep(900); const { inv } = await t.info(); t.is(inv, { dirt: 3, stone_pickaxe: 1 }) // 2 of the 4 planks were left
+CASES['leftovers stay in the inventory, nothing is thrown out by itself'] = async t => {
+  t.world({ inv: { dirt: 3, stone_pickaxe: 1 }, blocks: trees('oak', 5) }); t.ask('bring me 2 planks'); await t.idle(); await sleep(900); const { inv } = await t.info(); t.is(inv, { dirt: 3, stone_pickaxe: 1, oak_planks: 2 }) // 2 of the 4 planks were left
 }
-CASES['what an order was for is kept, not thrown out as a leftover'] = async t => {
+CASES['what an order was for is kept'] = async t => {
   t.world({ blocks: trees('oak', 3) }); t.order('get wood'); await t.cmd('mine', { block: 'wood', count: 3 }); await t.idle(); await sleep(900); t.is((await t.info()).inv, { oak_log: 3 })
 }
 CASES['what it carries is handed over by bring, so a loss on the way is replaced'] = async t => {

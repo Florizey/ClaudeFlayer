@@ -102,7 +102,6 @@ module.exports = function createOrders (ctx) {
     o.ended = true; o.state = state
     const i = queue.indexOf(o)
     if (i >= 0) queue.splice(i, 1)
-    if (['failed', 'partial'].includes(state)) keep(o, 'handed') // the player may still want it
     if (o === current) { current = null; cancelTask(why || state); dropSuspended(why || state); stopMotion(); setMoves() }
     ctx.orderLog.put({ id: o.id, player: o.player, text: o.text, by: o.by, steps: o.steps, check: o.check, state, why, sec: Math.round((Date.now() - (o.started || o.came)) / 1000), agentCalls: o.agentCalls, repairs: o.repairs, at: new Date().toISOString() })
     log('order', `${name(o)} ${state}${why ? `: ${why}` : ''}`)
@@ -188,14 +187,12 @@ module.exports = function createOrders (ctx) {
         try { await work(o) } catch (e) { log('error', `${name(o)}: ${e.stack || e.message}`); if (alive(o)) { say(template('cant')); end(o, 'failed', e.message) } }
       }
     } finally { working = false }
-    if (!queue.length && !task) tidyUp()
   }
   async function work (o) {
     o.started = Date.now(); o.state = 'running'; lastOrderPlayer = o.player
     ctx.idle.onOrder()
     const now = o.by === 'code' && byCode(o) // read again: it may carry other things now than when it was planned
     if (now) { o.steps = ctx.commands.complete(now, o.player); o.next = { steps: o.steps, check: ctx.checks.design(ctx, o.steps) } }
-    carriedBefore = carriedBefore || ctx.carried()
     while (alive(o)) {
       if (o.next) {
         o.todo = o.next.steps; o.check = o.next.check; o.at = 0; o.next = null
@@ -294,18 +291,8 @@ module.exports = function createOrders (ctx) {
   function finish (o) {
     if (o.partial) { say(template('partial', o.partial)); return end(o, 'partial') }
     if (!o.understood) say(MSG().done, true)
-    // what it had to get for itself is no leftover
-    keep(o, 'has')
     if (o.by === 'agent' && !o.replans && !o.repairs && !o.confirmed) ctx.plans.put(o.text, o.player, { steps: o.steps, check: o.check })
     end(o, 'done')
-  }
-  // nothing left to do: throw out what the orders left behind
-  // what a check names, of this kind, is not thrown out
-  function keep (o, is) { if (carriedBefore && ctx.spawned()) for (const c of o.check) if (c.is === is) for (const [item, n] of Object.entries(ctx.carried())) if (ctx.fits(c.item)(item)) carriedBefore[item] = n }
-  let carriedBefore = null // what it carried before the first of these orders
-  function tidyUp () {
-    const before = carriedBefore; carriedBefore = null
-    if (before && ctx.spawned() && ctx.skills.tasks.tidy) startTask('tidy', { before })
   }
 
   // ---- what players say
@@ -361,7 +348,6 @@ module.exports = function createOrders (ctx) {
     if (pauseIdle) ctx.idle.pause()
     for (const o of [...waiting, ...queue].reverse()) end(o, 'cancelled', reason)
     cancelTask(reason); dropSuspended(reason); reflex = null
-    carriedBefore = null
     stopMotion(); setMoves()
     lastCommandAt = Date.now()
   }

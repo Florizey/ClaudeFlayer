@@ -192,7 +192,7 @@ async function runOrder (con, pair, order, slot) {
     if (await s.broken()) { rec.broken = 1; rec.ok = false; rec.why += ' BROKE A BUILD' }
     rec.deaths = await s.score(s.W, 'tdeath') - before.deaths - (k.diesOnce ? 1 : 0)
     rec.hurt = kind.hostile || k.hostile ? 0 : await s.score(s.P, 'thurt') + await s.score(s.P, 'tres') - before.hurt
-    if (rec.ok && !k.open && !k.ends) { await s.until(async () => await s.carries(s.W) <= before.had, 6000); rec.left = Math.max(0, await s.carries(s.W) - before.had) }
+    if (rec.ok && !k.open && !k.ends) { rec.left = Math.max(0, await s.carries(s.W) - before.had) }
     busy = false; await person
     rec.stuck = (seen.log.match(/stood still|no way from|could not pass|not in view|\) failed:/g) || []).length; rec.repairs = (seen.log.match(/repair \d+:/g) || []).length
     if (!rec.ok) rec.log = seen.log.trim().split('\n').filter(l => !/\[(chat|danger)\]/.test(l)).slice(-12)

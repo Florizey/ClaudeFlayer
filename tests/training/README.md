@@ -16,6 +16,7 @@ which makes the land around 120 places for the orders (about 15 minutes).
 ```
 node tests/training/loop.js                                   # until: touch tests/training/STOP
 node tests/training/run.js mytest --kinds=wood,come --size=10 # one kind of order
+node tests/training/run.js again1 --again=mytest               # its failed orders again, at the same places
 node tests/training/run.js score --set=score --size=40        # the scoring orders
 ```
 

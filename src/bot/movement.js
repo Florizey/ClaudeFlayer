@@ -25,12 +25,14 @@ const settings = {
   thinkTimeoutMs: 5000, // how long the pathfinder may plan one route
   closeDoorsBehind: true,
   doorSearchRadius: 12, // look for a door this far away when a walk ends short of its goal
+  swimAcross: 40, // looks this far for the other side of water that is in the way
+  stages: 6, stageFrom: 24, // no way found to a goal at least this far: walk there in up to this many parts
   retries: 4, // door / leaves / step-up attempts when a walk ends short of its goal
   stallSec: 6, // standing still this long during a walk: it is stuck (longer than thinkTimeoutMs)
   stallTries: 3, // step aside and try again this many times
   stepUpWhenStuck: true, // last resort: allow placing step blocks it carries (never next to builds)
   treeDown: { layers: 8, fall: 5 }, // on top of a tree: down through its leaves, never a longer fall than this
-  followDistance: 7, // rule 7
+  followDistance: 7, // "follow me": keeps about this far away, the owner's choice. Standing by without an order: tuning.js idle
   followStillMs: 900, // following, but standing too far away for this long: sets off again
   comeRange: 2, // "come" stops this close to the player
   gotoRange: 1, // goto x y z stops this close (player= uses comeRange)
@@ -303,7 +305,7 @@ function staircases (ctx) {
     for (let i = 0; i < 16; i++) { // sand and gravel fall down again
       const b = at(p)
       if (!b || isOpen(b)) return
-      if (digCost(b) === Infinity) throw new Error(`cannot dig ${b.name} at ${key(p)}`)
+      if (digCost(b) === Infinity) throw new Error(`cannot dig ${b.name} at ${key(p)} (${ctx.underPlayer(p) ? 'a player stands there' : ctx.isProtected(p) || (floods(p) ? 'water or lava beside it' : 'too hard')})`)
       while (ctx.isEating()) await sleep(200)
       const tool = bot.pathfinder.bestHarvestTool(b)
       if (tool) await bot.equip(tool, 'hand')
@@ -543,13 +545,56 @@ function walking (ctx, stairs) {
   // ---------------------------------------------------------------- walking to a goal
   // Walk to a goal. If short of it: go through a door on the way; if there is none, retry once
   // allowing it to step up on blocks it carries (still never next to builds), e.g. to leave a hole.
+  // Water on the way that the pathfinder cannot plan across (it does not see how to climb out at the other side): looks for the
+  // other side toward the target and swims there, at the surface. → whether it is across
+  async function crossWater (target, token) {
+    const bot = B(); const me = bot.entity.position.floored(); const max = S('movement').swimAcross
+    const dir = Math.atan2(target.z - me.z, target.x - me.x); const left = p => Math.hypot(target.x - p.x, target.z - p.z)
+    for (const turn of [0, 0.4, -0.4, 0.8, -0.8]) {
+      let shore = me; let landing = null; let wet = 0
+      for (let d = 1; d <= max && !landing; d++) {
+        const x = Math.round(me.x + Math.cos(dir + turn) * d); const z = Math.round(me.z + Math.sin(dir + turn) * d); let found = null
+        for (let y = me.y + 2; y >= me.y - 3 && !found; y--) { const b = bot.blockAt(v(x, y, z)); if (b && b.boundingBox !== 'empty') found = { land: v(x, y + 1, z) }; else if (ctx.isWater(b)) found = { water: true }; else if (b && /lava/.test(b.name)) found = { lava: true } }
+        if (!found || found.lava) break
+        if (found.water) { wet++; continue }
+        const head = bot.blockAt(found.land.offset(0, 1, 0)); const feet = bot.blockAt(found.land)
+        if (!feet || !head || feet.boundingBox !== 'empty' || head.boundingBox !== 'empty') { if (wet) break; continue }
+        if (!wet) shore = found.land; else landing = found.land
+      }
+      if (!landing || wet < 2 || left(landing) > left(me) - 3) continue
+      if (shore.distanceTo(me) > 6) continue // not at the water yet: the way there is the pathfinder's
+      if (shore !== me) try { await walkUnlessStalled(new goals.GoalNear(shore.x, shore.y, shore.z, 1), token) } catch (e) { check(token) }
+      log('move', `swimming across ${wet} blocks of water to ${key(landing)}`)
+      ctx.crossingWater(true)
+      try {
+        const there = () => !bot.entity.isInWater && bot.entity.onGround && bot.entity.position.distanceTo(landing) < 3
+        if (await swimTo(() => landing.offset(0.5, 0.5, 0.5), there, token, 4000 + wet * 800)) return true
+      } finally { ctx.crossingWater(false) }
+      return false
+    }
+    return false
+  }
+  // Walks part of a long way: a third, half or two thirds of it, straight or to one side. → whether it got closer
+  async function oneStage (target, n, token) {
+    const bot = B(); const from = bot.entity.position.clone()
+    const far = Math.hypot(target.x - from.x, target.z - from.z)
+    if (far < S('movement').stageFrom) return false
+    for (const [part, side] of [[0.5, 0], [0.35, 0.35], [0.35, -0.35], [0.25, 0]]) {
+      check(token)
+      const x = from.x + (target.x - from.x) * part - (target.z - from.z) * side; const z = from.z + (target.z - from.z) * part + (target.x - from.x) * side
+      try { await walkUnlessStalled(new goals.GoalNearXZ(x, z, Math.max(5, far * 0.12)), token) } catch (e) { check(token) }
+      const now = bot.entity.position
+      if (Math.hypot(target.x - now.x, target.z - now.z) < far - 5) { log('move', `no way to ${key(target.floored())} in one go, went on to ${key(now.floored())} first`); return true }
+    }
+    return false
+  }
   async function smartGoto (goal, token, tries = S('movement').retries) {
     const bot = B()
     const used = new Set()
     const base = ctx.getMoves()
     let scaffolded = false; let cutting = false
     let lastErr = null
-    let stalls = 0; let climbed = false
+    let stalls = 0; let climbed = false; let stages = 0; let lakes = 0
     // still down where it mined: first back up the way it came, unless the goal is down there too
     const target = goalTarget(goal)
     if (stairs.underground() && !(target && target.y < stairs.route().entry[1] - 1)) await stairs.climbOut(token)
@@ -581,6 +626,9 @@ function walking (ctx, stairs) {
         const door = findDoorToward(goalTarget(goal), used)
         if (door) { used.add(key(door.position)); await passDoor(door, token); continue }
         if (!cutting && !base.dig) { cutting = true; ctx.setMoves({ ...base, leaves: true }, token); continue } // through leaves
+        // too far to plan in one go (water, hills between): first to somewhere on the way, then on from there
+        if (target && lakes < 3 && await crossWater(target, token)) { lakes++; i = -1; continue }
+        if (target && stages < S('movement').stages && await oneStage(target, stages++, token)) { i = -1; continue }
         if (scaffolded || base.scaffold || !S('movement').stepUpWhenStuck) break
         scaffolded = true
         log('move', `no way from ${key(bot.entity.position.floored())}${target ? ` to ${key(target.floored())}` : ''}, retrying with step-up blocks allowed`)

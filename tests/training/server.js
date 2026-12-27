@@ -95,6 +95,7 @@ async function prepare (n = 120) {
     const m = /\[-?[\d.]+d, (-?[\d.]+)d/.exec(await c.cmd('data get entity @e[tag=spot,limit=1] Pos')); await c.cmd('kill @e[tag=spot]')
     const y = m ? Math.round(Number(m[1])) : 0; let ok = y > 62 && y < 110
     for (const bad of ['water', 'lava', 'powder_snow']) ok = ok && !await passed(`execute if block ${x} ${y - 1} ${z} ${bad}`)
+    if (ok) { ok = false; for (const b of ['#dirt', '#sand', '#base_stone_overworld', 'gravel', 'snow_block', 'clay']) ok = ok || await passed(`execute if block ${x} ${y - 1} ${z} ${b}`) } // a person stands on the ground, not on a tree
     // open sky all around: a person under low branches cannot be thrown anything
     for (const [dx, dz] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]]) ok = ok && await passed(`execute if blocks ${x + dx} ${y + 1} ${z + dz} ${x + dx} ${y + 6} ${z + dz} ${x + dx} 300 ${z + dz} all`)
     await free(); if (!ok) continue

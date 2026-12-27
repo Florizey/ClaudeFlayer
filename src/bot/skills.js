@@ -1052,14 +1052,19 @@ function miningCommands (ctx, actions, tasks) {
     const there = () => args.steps.filter(p => { const b = bot.blockAt(p); return b && s.kinds.test(b.name) && p.distanceTo(bot.entity.position) < s.range }).sort((a, b) => b.y - a.y)
     let list = there(); const n = list.length; const spots = new Map()
     ctx.setMoves({ dig: true }, token) // no new ones
-    for (let tries = 0; list.length && tries < n + 5; tries++) {
+    let hard = [] // out of reach at first: once more at the end, then it may climb and think longer
+    for (let tries = 0, second = false; tries < 2 * n + 5; tries++) {
       check(token)
+      if (!list.length) {
+        if (second || !hard.length) break
+        second = true; args.steps.push(...hard); hard = []; list = there(); ctx.setMoves({ dig: true, scaffold: true }, token); continue
+      }
       const p = list[0]; const me = bot.entity.position.floored()
       try {
         if (p.x === me.x && p.z === me.z && p.y === me.y - 1) await ctx.digSure(bot.blockAt(p), token) // its own pillar: down with it
-        else await digAt(bot.blockAt(p), token, true, S('mining').treeThinkMs)
+        else await digAt(bot.blockAt(p), token, true, second ? undefined : S('mining').treeThinkMs)
         spots.set(key(p), { pos: p, at: Date.now() })
-      } catch (e) { check(token); log('mine', `left a step block at ${key(p)}: ${e.message}`); args.steps = args.steps.filter(q => !q.equals(p)) }
+      } catch (e) { check(token); if (second) log('mine', `left a step block at ${key(p)}: ${e.message}`); else hard.push(p); args.steps = args.steps.filter(q => !q.equals(p)) }
       list = there()
     }
     args.steps = []; const taken = spots.size // collecting empties it

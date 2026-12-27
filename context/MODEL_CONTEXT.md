@@ -1,7 +1,7 @@
 # Context for the agent
 
-For an AI agent that reads this project for the first time: how to install the libraries, run the bot, listen for orders and
-carry them out.
+The agent at work: how to install the libraries, run the bot, listen for orders and carry them out. The project as a whole:
+`CLAUDE.md`.
 
 You are the **agent**. The **bot** is a player in Minecraft that you control through a local API. Players write orders in the
 game chat. Code does what is mechanical: simple orders, safety, searching, asking for tools, checking, "OK" and "Done". You
@@ -74,34 +74,3 @@ You see an order only when neither code nor cache can plan it. Then:
 Never work around a refusal of the bot. In the chat only `say`, `reply` and `answer`.
 
 Look up: `queue`, `progress id=4`, `state`, `events n=20`, `playbooks`, `playbook name=mining`.
-
-## 5. The project
-
-| Path | One job |
-|---|---|
-| `src/main.js` | starts everything and joins the modules |
-| `src/api/` | `server.js` in the bot; `listener_api.js`, `sender_api.js` are yours |
-| `src/filter/` | `policies.js` decides on every message, `chat.js` answers by itself |
-| `src/connection/` | connect, watch, reconnect; `engine.js` loads Mineflayer and checks the version |
-| `src/bot/commands.js` | what can be called; reads simple orders without you |
-| `src/bot/orders.js` | IDs, queue, plans, running the steps |
-| `src/bot/check.js` | is it really done: a check for every command |
-| `src/bot/skills.js`, `movement.js` | how it is done; movement also holds its settings and what to do when stuck |
-| `src/bot/reflexes.js`, `protection.js` | what it does by itself; what players built stays whole |
-| `src/bot/memory.js` | reads and writes files, all caches and their limits |
-| `src/config/` | servers, messages, profiles, numbers |
-| `src/cache/<bot>/` | generated: IDs, plans, per server what it knows |
-| `tests/` | `check.js`, `test.js` (no server needed), `training/` (real server) |
-
-**Kept:** bases, chests, crafting tables, where resources were, recipes, plans that worked. **Never kept:** health,
-inventory, positions, results of checks. Limits and lifetimes: `LIMITS` in `memory.js`.
-
-Several bots: give each a file in `src/config/profiles/` with its own port and prefix, and put `CLAUDEFLAYER_BOT=<name>` in
-front of the listener and sender commands.
-
-## 6. Changing the code
-
-- A new command: the code in `skills.js` (or `movement.js`), its help in `commands.js`, its check in `check.js`, a case in
-  `tests/test.js`. `tests/check.js` fails when one is missing.
-- `npm test`, then `node src/api/sender_api.js reload`. Connection, orders, reflexes and API need a restart.
-- Making the bot better on a real server: `tests/training/README.md`.

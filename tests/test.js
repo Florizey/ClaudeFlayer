@@ -354,6 +354,15 @@ const CASES = {
     t.world({ set: { pos: [7, 64, 0], inWater: false, onGround: true } }); t.has(await r, 'gave 2 dirt')
     const log = await t.cmd('events', { n: 40 }); t.is([t.said.includes(MSG.swim), log.includes('[danger]'), log.includes('[reflex]')], [false, false, false])
   },
+  'a crossing that costs its air ends: out to dry land, not down again': async t => {
+    t.world({ blocks: [...row('dirt', 6), [5, 62, 0, 'water'], [5, 63, 0, 'water']], set: { digMs: 1200 } }); t.order('bring me 2 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
+    t.world({ path: [[4, 64, 0], [5, 63, 0], [6, 64, 0]] }); await sleep(100)
+    t.world({ set: { pos: [5, 62, 0], inWater: true, onGround: false, oxygen: 6 }, path: [] }); await sleep(500)
+    t.world({ set: { oxygen: 20 } }); await sleep(500)
+    const log = await t.cmd('events', { n: 40 }); t.is([log.includes('low air (6)'), log.includes('swimming out')], [true, true])
+    t.world({ set: { pos: [7, 64, 0], inWater: false, onGround: true } }); t.has(await r, 'gave 2 dirt')
+  },
   'after a crossing, falling in is handled again': async t => {
     t.world({ blocks: [...row('dirt', 6), [5, 63, 0, 'water']], set: { digMs: 3000 } }); t.order('bring me 2 dirt')
     const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 2, last: true }); await sleep(100)
@@ -748,6 +757,12 @@ CASES['what an order was for is kept, not thrown out as a leftover'] = async t =
 CASES['what it carries is handed over by bring, so a loss on the way is replaced'] = async t => {
   t.world({ inv: { dirt: 2 } }); t.ask('bring me 2 dirt'); await t.idle(15000)
   t.has(await t.cmd('events', { n: 30 }), '#1 by code: bring(block=dirt count=2)'); t.is(t.said.at(-1), 'Done')
+}
+CASES['a lake in the way: swims to the other side, is not taken for a fall into the water'] = async t => {
+  const lake = []; for (let x = 10; x <= 24; x++) for (let z = -12; z <= 12; z++) lake.push([x, 63, z, 'water'])
+  t.world({ blocks: lake, set: { pos: [8, 64, 0], failWalks: 6 } }); t.order('go over there'); const r = t.cmd('goto', { x: 40, y: 64, z: 0 })
+  await r
+  const log = await t.cmd('events', { n: 40 }); t.is([log.includes('swimming across 15 blocks'), log.includes('swimming out')], [true, false])
 }
 CASES['never digs the ground a player stands on'] = async t => {
   t.world({ blocks: [[5, 63, 0, 'sand'], [6, 63, 1, 'sand'], [5, 62, 0, 'sand'], [9, 64, 3, 'sand']] }); t.ask('bring me 2 sand'); await t.idle(20000) // P stands at x=5

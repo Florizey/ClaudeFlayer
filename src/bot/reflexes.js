@@ -249,6 +249,7 @@ function createReflexes (ctx) {
     ctx.endReflex(bot.entity.isInWater ? 'could not reach dry land' : 'on dry land')
   }
   let inWaterSince = 0
+  let acrossByHand = false // movement.js is swimming to the other side: leave it alone while it has air
   function waterAndHoles () {
     const bot = B(); const d = M().dangers
     const p = bot.entity.position
@@ -267,6 +268,8 @@ function createReflexes (ctx) {
       if (Date.now() - inWaterSince < d.idleWaterMs) return false
       inWaterSince = 0; bg(getOutOfWater('in the water while idle')); return true
     }
+    // a crossing that costs its air is none (dangerTick ends it): then out to dry land, and around this water from now on
+    if (bot.entity.isInWater && t && acrossByHand) return false
     if (bot.entity.isInWater && t && crossing && crossing.args === t.args) { crossing.wet = true; return false }
     if (!bot.entity.isInWater || r || !t || d.noReflexTasks.test(t.name) || ctx.swimAllowed() || onPurpose(p)) return false
     bg(getOutOfWater())
@@ -327,9 +330,14 @@ function createReflexes (ctx) {
     if (inHazard()) { if (!r || r.name !== 'escape') bg(escapeHazard()); return }
     if (waterAndHoles()) return
     const air = bot.oxygenLevel
-    if (bot.entity.isInWater && air !== undefined && air < 8 && !r) { ctx.beginReflex('surface', `low air (${air})`); bot.setControlState('jump', true); surfacing = { t: Date.now(), y: bot.entity.position.y } }
+    if (bot.entity.isInWater && air !== undefined && air < 8 && !r) { crossing = null; ctx.beginReflex('surface', `low air (${air})`); bot.setControlState('jump', true); surfacing = { t: Date.now(), y: bot.entity.position.y } }
     const now = ctx.reflex()
-    if (now && now.name === 'surface' && (air >= 18 || !bot.entity.isInWater)) ctx.endReflex('breathing')
+    if (now && now.name === 'surface' && (air >= 18 || !bot.entity.isInWater)) {
+      ctx.endReflex('breathing')
+      // nobody sent it down there: it would go under again and again until it drowns. Out, and around this water from now on
+      const t = ctx.task()
+      if (bot.entity.isInWater && t && !ctx.swimAllowed() && !M().dangers.noReflexTasks.test(t.name)) bg(getOutOfWater('ran out of air in the water'))
+    }
     // jumping does not take it up (under a ledge, in a pit it dug): swim to dry land before it drowns
     else if (now && now.name === 'surface' && surfacing && Date.now() - surfacing.t > M().dangers.surfaceStuckMs && bot.entity.position.y < surfacing.y + 1) {
       surfacing = null; bot.clearControlStates(); ctx.endReflex('could not surface'); bg(getOutOfWater('could not surface'))
@@ -378,7 +386,7 @@ function createReflexes (ctx) {
     if (w) await B().equip(w, 'hand').catch(() => {})
   }
 
-  return { onHurt, dangerTick, dryLand: findDryLand, scheduleArmor, equipWeapon, hit, onPath, isEating: () => eating }
+  return { crossingWater: on => { acrossByHand = on }, onHurt, dangerTick, dryLand: findDryLand, scheduleArmor, equipWeapon, hit, onPath, isEating: () => eating }
 }
 
 // ================================================================ idle: what it does with no order. A player's stop pauses it until the next order, `idle on=false` turns it off

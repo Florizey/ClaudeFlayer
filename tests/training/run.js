@@ -56,9 +56,8 @@ class Scene {
   chat (text) { return this.player_.cmd('say', { text }) }
 
   // ---- the place
-  // the ground at x z, leaves ignored; loads or makes the chunk first
+  // the ground at x z, leaves ignored. The land is loaded by the two bots standing there: `forceload` can freeze the server for good
   async surface (x, z) {
-    await this.rc(`forceload add ${x} ${z}`)
     for (let i = 0; i < 100 && !await this.passed(`execute if loaded ${x} 0 ${z}`); i++) await sleep(150)
     for (let i = 0; i < 20; i++, await sleep(200)) {
       await this.rc(`execute positioned ${x} 0 ${z} positioned over motion_blocking_no_leaves run summon marker ~ ~ ~ {Tags:["${this.tag}p"]}`)
@@ -68,7 +67,7 @@ class Scene {
     throw new Error(`no ground at ${x} ${z}`)
   }
   // a place of its own for every order, made ready by `server.js prepare`. The same seed → the same place; no two pairs share one
-  async choose (slot) { const all = server.spots(); const [x, , z] = all[slot % all.length]; this.o = await this.surface(x, z) }
+  async choose (slot) { const all = server.spots(); const [x, y, z] = all[slot % all.length]; for (const who of [this.P, this.W]) await this.put(who, [x, y, z]); this.o = await this.surface(x, z) }
   at (dx, dy, dz) { return [this.o[0] + dx, this.o[1] + dy, this.o[2] + dz] }
   ground (dx, dz) { return this.yard ? this.at(dx, 0, dz) : this.surface(this.o[0] + dx, this.o[2] + dz) }
   async put (who, p) { await this.rc(`tp ${who} ${p[0] + 0.5} ${p[1]} ${p[2] + 0.5}`) }
@@ -82,8 +81,7 @@ class Scene {
   fill (a, b, block, more = '') { return this.sure(`fill ${a.join(' ')} ${b.join(' ')} ${block} ${more}`) }
   // a flat yard, 33 x 33, solid below, nothing above
   async arena () {
-    await this.rc(`forceload add ${this.o[0] - 20} ${this.o[2] - 42} ${this.o[0] + 20} ${this.o[2] + 42}`)
-    for (const [x, z] of [[-20, -20], [20, -20], [-20, 20], [20, 20]]) await this.surface(this.o[0] + x, this.o[2] + z)
+    for (const [x, z] of [[-20, -42], [20, -42], [-20, 42], [20, 42]]) await this.surface(this.o[0] + x, this.o[2] + z)
     this.yard = 16
     for (const y of [0, 14]) await this.fill(this.at(-16, y, -16), this.at(16, y + 13, 16), 'air')
     await this.fill(this.at(-16, -12, -16), this.at(16, -2, 16), 'stone'); await this.fill(this.at(-16, -1, -16), this.at(16, -1, 16), 'grass_block')
@@ -141,7 +139,7 @@ class Scene {
     await this.rc(`kill @e[tag=${this.tag}]`)
     await this.rc(`effect give ${this.P} resistance infinite 4 true`) // the player survives; that it was hit is still counted
     await this.rc(`effect give ${this.P} weakness infinite 200 true`) // and takes no kill from the worker
-    if (this.o) { await this.rc(`kill @e[type=item,x=${this.o[0]},y=${this.o[1]},z=${this.o[2]},distance=..70]`); await this.rc(`forceload remove ${this.o[0] - 80} ${this.o[2] - 60} ${this.o[0] + 80} ${this.o[2] + 60}`) }
+    if (this.o) { await this.rc(`kill @e[type=item,x=${this.o[0]},y=${this.o[1]},z=${this.o[2]},distance=..70]`) }
   }
 }
 
@@ -150,10 +148,10 @@ async function runOrder (con, pair, order, slot) {
   const kind = order.task ? fromTask(order.task) : KINDS[order.kind]
   const r = rng(order.seed); const k = kind.make(r); const [player, worker] = pair
   const s = new Scene(con, player, worker, order, r); s.text = k.say[0] || ''; s.ids = []
-  const rec = { id: order.id, kind: order.kind, level: kind.level, order: k.say.join(' + '), ok: false, why: '', sec: 0, deaths: 0, hurt: 0, broken: 0, stuck: 0, repairs: 0, agent: 0, left: 0 }
+  const rec = { id: order.id, kind: order.kind, seed: order.seed, slot, level: kind.level, order: k.say.join(' + '), ok: false, why: '', sec: 0, deaths: 0, hurt: 0, broken: 0, stuck: 0, repairs: 0, agent: 0, left: 0 }
   const limit = (kind.sec || LIMITS.sec) * 1000
   try {
-    await player.cmd('stop'); await worker.cmd('stop'); await player.cmd('idle', { on: false }); await worker.cmd('idle', { on: true }); await s.clean(); await s.choose(slot); await s.rc(`spawnpoint ${s.W} ${s.at(4, 0, 2).join(' ')}`); await k.setup(s)
+    await player.cmd('stop'); await worker.cmd('stop'); await player.cmd('idle', { on: false }); await worker.cmd('idle', { on: true }); await s.clean(); await s.choose(slot); await s.rc(`spawnpoint ${s.W} ${s.o.join(' ')}`); await k.setup(s)
     await sleep(2500) // the chunks reach the bots
     const before = { deaths: await s.score(s.W, 'tdeath'), hurt: await s.score(s.P, 'thurt') + await s.score(s.P, 'tres'), had: await s.carries(s.W) }
     let from = worker.size(); const start = Date.now(); let busy = true
@@ -168,7 +166,7 @@ async function runOrder (con, pair, order, slot) {
         if (k.tool) for (const m of text.matchAll(/\[said\] I need a (better )?(\w+) for this/g)) setTimeout(() => s.give(s.W, `${m[1] ? 'iron' : 'stone'}_${m[2]}`), 900)
         if (text.includes(`[said] ${M.askFood}`)) await s.give(s.W, 'bread', 3)
         // a person walks over to what was dropped for them
-        if (!k.open && !seen.busy && Date.now() - seen.gave > 2500 && await s.passed(`execute at ${s.P} if entity @a[name=${s.W},distance=..6] if entity @e[type=item,distance=1..4.5]`)) { seen.gave = Date.now(); player.cmd('collect', { radius: 5 }, 8) }
+        if (!k.open && !k.check.stays && Date.now() - seen.gave > 2500 && await s.passed(`execute at ${s.P} if entity @a[name=${s.W},distance=..6] if entity @e[type=item,distance=1..4.5]`)) { seen.gave = Date.now(); player.cmd('collect', { radius: 5 }, 8) }
         for (const m of text.matchAll(/\[(instruction|problem|answer)\] #(\d+)/g)) {
           rec.agent++
           const plan = m[1] === 'instruction' && k.plan
@@ -208,8 +206,9 @@ async function run (label, orders, { runs = 1, pairs = 'auto', root = ROOT, quie
   if (fresh) await server.reset()
   await server.start()
   const dir = path.join(RESULTS, 'work', label); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true })
-  const file = path.join(RESULTS, `${label}.jsonl`); const out = []; const list = []
-  for (let n = 1; n <= runs; n++) orders.forEach((o, i) => list.push({ ...o, run: n, slot: (orders[0].seed * 17 + (n - 1) * orders.length + i) }))
+  const file = path.join(RESULTS, `${label}.jsonl`); const out = []; const list = []; const places = new Set(); const placeOf = o => o.slot % server.spots().length
+  for (let n = 1; n <= runs; n++) orders.forEach((o, i) => list.push({ ...o, run: n, slot: o.slot ?? (orders[0].seed * 17 + (n - 1) * orders.length + i) }))
+  const long = o => (KINDS[o.kind] || {}).sec || { tall: 150, iron: 100, coal: 90, both: 60, stone: 60 }[o.kind] || 0; list.sort((a, b) => long(b) - long(a)) // the long ones first: nobody waits for one at the end
   const admin = await server.connect(); const bots = []
   for (const [n, what] of [['tdeath', 'deathCount'], ['thurt', 'minecraft.custom:minecraft.damage_taken'], ['tres', 'minecraft.custom:minecraft.damage_resisted']]) await admin.cmd(`scoreboard objectives add ${n} ${what}`)
   const off = () => { bots.forEach(b => b.stop()); process.exit(1) }; process.on('SIGTERM', off); process.on('SIGINT', off) // never leaves bots behind
@@ -219,9 +218,11 @@ async function run (label, orders, { runs = 1, pairs = 'auto', root = ROOT, quie
     await Promise.all(pair.map(b => b.start())); const con = admin // one for all: the server mixes up the answers of several consoles
     for (const name of names) for (const o of ['tdeath', 'thurt', 'tres']) await con.cmd(`scoreboard players add ${name} ${o} 0`)
     while (next < list.length && !died && !fs.existsSync(path.join(__dirname, 'STOP'))) {
-      const o = list[next++]; pair.reverse()
+      // the next order whose place is free: at one place only one at a time
+      const i = list.findIndex((o, i) => i >= next && !places.has(placeOf(o))); if (i < 0) { await sleep(1000); continue }
+      const [o] = list.splice(i, 1); list.splice(next++, 0, o); places.add(placeOf(o)); pair.reverse()
       const rec = { ...await Promise.race([runOrder(con, pair, o, o.slot), dead]), run: o.run, label }
-      out.push(rec); fs.appendFileSync(file, JSON.stringify(rec) + '\n')
+      places.delete(placeOf(o)); out.push(rec); fs.appendFileSync(file, JSON.stringify(rec) + '\n')
       if (!quiet) console.log(`${rec.ok ? 'ok  ' : rec.broke ? 'skip' : 'FAIL'} ${rec.kind.padEnd(8)} ${String(rec.sec).padStart(6)} s  ${rec.order.slice(0, 60)}${rec.why ? `  → ${rec.why}` : ''}${rec.left ? `  (${rec.left} left over)` : ''}`)
       if (rec.broke && !pair.every(b => b.proc.exitCode === null)) break
     }
@@ -238,7 +239,7 @@ async function run (label, orders, { runs = 1, pairs = 'auto', root = ROOT, quie
     const jobs = [work(1)]
     for (let n = 2; n <= (pairs === 'auto' ? LIMITS.pairs : pairs); n++) { // one more pair only while there is room
       busyCpu(); await sleep(4000); const t = await server.tps(admin); if (freeMB() - 400 < LIMITS.freeMB || t.mspt > LIMITS.mspt || busyCpu() > LIMITS.busy || next >= list.length) break
-      jobs.push(work(n))
+      jobs.push(work(n)); if (freeMB() - 900 > LIMITS.freeMB && n < (pairs === 'auto' ? LIMITS.pairs : pairs)) jobs.push(work(++n)) // two at a time while there is plenty
     }
     await Promise.all(jobs)
     return { out, sec: Math.round((Date.now() - begin) / 1000), pairs: jobs.length, worst }
@@ -257,8 +258,9 @@ const read = label => fs.readFileSync(path.join(RESULTS, `${label}.jsonl`), 'utf
 module.exports = { run, summary, line, read, RESULTS, ROOT, freeMB, median }
 if (require.main === module) {
   const [label, ...rest] = process.argv.slice(2); const opt = Object.fromEntries(rest.map(a => a.replace(/^--/, '').split('=')))
-  if (!label) { console.log('usage: run.js <label> [--set=train|score] [--kinds=] [--levels=] [--size=] [--seed=] [--runs=] [--pairs=] [--root=] [--fresh=no]'); process.exit(1) }
-  const orders = makeSet(opt.set || 'train', { kinds: opt.kinds && opt.kinds.split(','), levels: opt.levels && opt.levels.split(',').map(Number), size: Number(opt.size) || undefined, seed: Number(opt.seed) || 1 })
+  if (!label) { console.log('usage: run.js <label> [--set=train|score] [--kinds=] [--levels=] [--size=] [--seed=] [--runs=] [--pairs=] [--root=] [--fresh=no] [--again=<label>]'); process.exit(1) }
+  // --again=<label>: the orders that failed there, at the same places
+  const orders = opt.again ? read(opt.again).filter(r => !r.ok && !r.broke && (!opt.kinds || opt.kinds.split(',').includes(r.kind))).map(({ id, kind, seed, slot }) => ({ id, kind, seed, slot })) : makeSet(opt.set || 'train', { kinds: opt.kinds && opt.kinds.split(','), levels: opt.levels && opt.levels.split(',').map(Number), size: Number(opt.size) || undefined, seed: Number(opt.seed) || 1 })
   run(label, orders, { runs: Number(opt.runs) || 1, pairs: Number(opt.pairs) || 'auto', root: opt.root ? path.resolve(opt.root) : ROOT, fresh: opt.fresh !== 'no' })
     .then(({ out, sec, pairs, worst }) => { console.log(`\n${line(summary(out))}\n${sec} s with ${pairs * 2} bots; slowest tick ${worst.mspt} ms (50 = 20 TPS), least free memory ${worst.freeMB} MB`); process.exit(0) })
     .catch(e => { console.error(e); process.exit(1) })

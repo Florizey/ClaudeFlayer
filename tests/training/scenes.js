@@ -15,7 +15,7 @@ function rng (seed) { // the same numbers for the same seed
 // the player got at least n of these (all kinds together)
 const got = (n, ...items) => async s => { let c = 0; for (const i of items) c += await s.count(s.P, i); return c >= n ? null : `player has ${c} of ${n} ${items[0]}` }
 const all = (...checks) => async s => { for (const c of checks) { const r = await c(s); if (r) return r } return null }
-const near = within => async s => { const [a, b] = [await s.pos(s.P), await s.pos(s.W)]; const d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); return d <= within ? null : `${d.toFixed(1)} blocks from the player` }
+const near = within => Object.assign(async s => { const [a, b] = [await s.pos(s.P), await s.pos(s.W)]; const d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); return d <= within ? null : `${d.toFixed(1)} blocks from the player` }, { stays: true }) // stays: the player does not walk about meanwhile
 const LOG = '#minecraft:logs'
 
 const KINDS = {
@@ -24,9 +24,9 @@ const KINDS = {
   give: { level: 1, make: r => { const n = r.int(1, 12); const i = r.pick(['bread', 'torch', 'arrow', 'cobblestone']); return { say: [`give me ${n} ${i}`], setup: async s => { await s.wild(); await s.give(s.W, i, n + r.int(0, 9)) }, check: got(n, i) } } },
   wood: { level: 1, make: r => { const n = r.int(2, 8); return { say: [r.pick([`bring me ${n} wood`, `get me ${n} logs`, `gather ${n} wood`, `i need ${n} logs`])], setup: async s => { await s.wild(); await s.trees(3) }, check: got(n, LOG) } } },
   dirt: { level: 1, make: r => { const n = r.int(3, 12); return { say: [`bring me ${n} dirt`], setup: s => s.wild(), check: got(n, 'dirt') } } },
-  follow: {
+  follow: { // keeps about 7 blocks away; one that does not follow ends up 20 or more away
     level: 1,
-    make: r => ({ say: ['follow me'], open: true, setup: s => s.wild(), during: async s => { await s.sleep(2500); await s.player('walk', { blocks: r.int(14, 24), dir: r.pick(['north', 'south', 'east', 'west']) }); await s.sleep(5000) }, check: near(11) })
+    make: r => ({ say: ['follow me'], open: true, setup: s => s.wild(), during: async s => { await s.sleep(2500); await s.player('walk', { blocks: r.int(24, 32), dir: r.pick(['north', 'south', 'east', 'west']) }); await s.sleep(5000) }, check: near(11) })
   },
   stop: { level: 1, make: r => ({ say: ['bring me 40 dirt'], ends: 'cancelled', setup: s => s.wild(), during: async s => { await s.sleep(r.int(2500, 6000)); await s.chat('!stop') }, check: async s => { const a = await s.pos(s.W); await s.sleep(2500); const b = await s.pos(s.W); return Math.hypot(a[0] - b[0], a[2] - b[2]) < 0.6 ? null : 'still moves after stop' } }) },
 

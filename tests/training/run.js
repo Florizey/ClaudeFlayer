@@ -212,9 +212,10 @@ async function runOrder (con, pair, order, slot) {
     const states = finished()
     let why = ''
     if (!k.open && states.length < k.say.length) why = `not finished in ${limit / 1000} s`
-    const bad = states.find((m, i) => m[2] !== (k.ends || 'done') && k.cancels !== i)
+    const bad = states.find((m, i) => ![].concat(k.ends || 'done').includes(m[2]) && k.cancels !== i)
     if (!why && bad) why = `${bad[2]}${bad[3]}`.slice(0, 150)
     await sleep(800) // the last item is still being picked up
+    s.ended = states.map(m => m[2]).pop()
     let world = await k.check(s)
     if (world && order.kind === 'collect') world += `, the bot kept ${await s.count(s.W, 'carrot')}, on the ground: ${await s.rc(`execute positioned ${s.o.join(' ')} if entity @e[type=item,distance=..40]`)}, at the start: ${s.dropped}`
     rec.ok = !world && !why; rec.why = [why, world && `world: ${world}`, states.length && world && !why ? '(it said Done)' : ''].filter(Boolean).join('; ')

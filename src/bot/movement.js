@@ -66,6 +66,7 @@ const settings = {
     getOutMs: 20000, digOutMs: 60000, // gives up swimming out after this long; while it digs steps out of the water, after this long
     stuckMs: 2000, byHandMs: 3000, // swimming out: no closer to land after stuckMs → swim there by hand for byHandMs
     pondMax: 24, pondCells: 1200, // fell into water: the whole connected water (this far, this many columns) is avoided, not one spot
+    buriedMs: 400, // its head is in a block for so long: digs itself free
     airBelow: 17, airCells: 6000, // under water with a ceiling above and less air than this: swims the way to the nearest air, looking through this many cells
     surfaceStuckMs: 2500, // low air and jumping has not lifted it a block after this long: swims to dry land instead
     idleWaterMs: 4000, // idle in the water this long: it gets out
@@ -236,9 +237,10 @@ function staircases (ctx) {
     if (!b || b.boundingBox === 'empty') return Infinity // liquids and the like
     if (b.diggable === false || b.hardness === null || b.hardness < 0 || b.hardness > 20) return Infinity
     if (ctx.protectedCached(b.position) || floods(b.position)) return Infinity
-    const above = at(b.position.offset(0, 1, 0))
+    let sand = 0; while (sand < 40 && FALLS.test((at(b.position.offset(0, sand + 1, 0)) || {}).name || '')) sand++ // all of it comes down
+    const top = sand && at(b.position.offset(0, sand + 1, 0)); if (top && wet(top) && afloat !== 2) return Infinity // and the lake after it
     const byHand = b.harvestTools && !B().inventory.items().some(i => b.harvestTools[i.type]) // stone without a pickaxe: possible, but very slow
-    return 2 + Math.min(b.hardness, 6) * (byHand ? 10 : 1.5) + (above && FALLS.test(above.name) ? 4 : 0)
+    return 2 + Math.min(b.hardness, 6) * (byHand ? 10 : 1.5) + 4 * sand
   }
   const skyAbove = p => {
     for (let y = 0; y < 100; y++) { const b = at(p.offset(0, y, 0)); if (!b) return true; if (b.boundingBox !== 'empty' && !/_leaves$|_log$/.test(b.name)) return false }

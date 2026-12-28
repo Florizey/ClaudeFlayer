@@ -427,7 +427,7 @@ function buildingCommands (ctx, actions) {
 // ================================================================ combat. Fighting back and defending players is automatic (reflexes.js)
 function combatCommands (ctx, actions, tasks) {
   const { goals, sleep, check, log } = ctx
-  const { B, S, explore } = actions
+  const { B, S, explore, smartGoto } = actions
 
   async function killOne (args, token) {
     const { target } = args
@@ -446,7 +446,7 @@ function combatCommands (ctx, actions, tasks) {
     await ctx.equipWeapon()
     bot.pathfinder.setGoal(new goals.GoalFollow(e, c.chaseDistance), true)
     // gave up on when it gets no closer and lands no hit for a while: then the next one (it used to follow it until the order timed out)
-    let best = Infinity; let progressAt = Date.now()
+    let best = Infinity; let progressAt = Date.now(); let wetSince = 0; let walked = false
     while (true) {
       check(token)
       const id = e.id
@@ -454,7 +454,15 @@ function combatCommands (ctx, actions, tasks) {
       if (!e || !e.isValid) return
       const d = ctx.dist(e)
       if (d < best - 1) { best = d; progressAt = Date.now() }
-      if (d < c.hitRange) { await ctx.hit(e); progressAt = Date.now() } // no sword sweep next to a player
+      const wades = d < c.hitRange && c.meat[target] && ctx.isWater(bot.blockAt(e.position)) // its meat would drift off: waits for it to come out, for a while
+      if (wades) wetSince = wetSince || Date.now()
+      if (d < c.hitRange && !(wades && Date.now() - wetSince < c.wadeMs)) { await ctx.hit(e); progressAt = Date.now() } // no sword sweep next to a player
+      if (Date.now() - progressAt > c.chaseStuckSec * 1000 && !walked) { // following alone does not get it there (up a bank, through a gate): the way with all means
+        walked = true; const p = e.position.floored()
+        try { await smartGoto(new goals.GoalNear(p.x, p.y, p.z, 2), token) } catch (err) { check(token) }
+        if (bot.entities[id]) bot.pathfinder.setGoal(new goals.GoalFollow(e, c.chaseDistance), true)
+        progressAt = Date.now() - c.chaseStuckSec * 1000; continue
+      }
       if (Date.now() - progressAt > c.chaseGiveUpSec * 1000) {
         skip.add(id); bot.pathfinder.setGoal(null)
         log('combat', `could not get to the ${target} at ${e.position.floored()} in ${c.chaseGiveUpSec}s, trying another`)
@@ -509,6 +517,13 @@ function combatCommands (ctx, actions, tasks) {
       }
     }
   }
+}
+
+// A job inside a job (craft: dig the stone first). Its args stay in args.nested, so that a reflex in between does not make it start
+// all over again, at the place that did not work before. run: (args of the job) → does it
+async function nested (args, token, name, make, run) {
+  const jobs = args.nested = args.nested || {}; const job = jobs[name] = jobs[name] || make()
+  try { const r = await run(job); delete jobs[name]; return r } catch (e) { if (!token.cancelled) delete jobs[name]; throw e }
 }
 
 // ================================================================ food: gathering everything to eat, cooking it. Numbers: tuning.js food
@@ -621,13 +636,13 @@ function foodCommands (ctx, actions, tasks) {
   const fuelOf = (lane, name) => Math.ceil(lane.reduce((n, j) => n + j.count, 0) / heatOf(name)) + (heatOf(name) < 8 ? lane.length - 1 : 0) // wood burns down while it changes the food
   const needs = (jobs, name) => lanesOf(jobs).reduce((n, lane) => n + fuelOf(lane, name), 0)
   const fuelFor = jobs => [...new Set(B().inventory.items().map(i => i.name))].filter(heatOf).sort((a, b) => /_(log|wood)$/.test(a) - /_(log|wood)$/.test(b) || heatOf(a) - heatOf(b)).find(n => ctx.countItem(n) >= needs(jobs, n))
-  async function getFuel (jobs, token) {
+  async function getFuel (args, jobs, token) {
     if (fuelFor(jobs)) return fuelFor(jobs)
     const planks = needs(jobs, 'oak_planks'); const logs = Math.ceil(planks / 4)
     const most = () => B().inventory.items().filter(i => /_log$/.test(i.name) && ctx.countItem(i.name) >= logs)[0]
     if (!most()) {
       log('food', `no fuel: getting ${logs} wood`)
-      try { await tasks.mine({ block: 'wood', count: logs, looked: true }, token) } catch (e) {
+      try { await nested(args, token, 'fuel', () => ({ block: 'wood', count: logs, looked: true }), job => tasks.mine(job, token)) } catch (e) {
         check(token); log('food', `no wood (${e.message}), trying coal`)
         await tasks.mine({ block: 'coal_ore', count: needs(jobs, 'coal'), looked: true, near: true }, token)
       }
@@ -669,8 +684,8 @@ function foodCommands (ctx, actions, tasks) {
         let p = lit[j.lane] ? lit[j.lane].at : args.placed.find(q => !used.includes(key(q))) || await freeFurnace(args, token)
         const own = !p && (!used.length || (args.placed.length < f.furnaces && (ctx.countItem('furnace') || count(/^(cobblestone|cobbled_deepslate|blackstone)$/) >= 8)))
         if (!p && !own) break
-        if (own && !ctx.countItem('furnace')) await tasks.craft({ item: 'furnace', count: 1 }, token) // before the fuel: a table takes planks too
-        if (!lit[j.lane]) args.fuel = await getFuel(cold(), token)
+        if (own && !ctx.countItem('furnace')) await nested(args, token, 'furnace', () => ({ item: 'furnace', count: 1 }), job => tasks.craft(job, token)) // before the fuel: a table takes planks too
+        if (!lit[j.lane]) args.fuel = await getFuel(args, cold(), token)
         if (own) { p = await actions.putDown('furnace', token); args.placed.push(p) }
         j.count = Math.min(j.count, ctx.countItem(j.item)); if (!j.count) { j.done = true; continue } // eaten meanwhile
         await opened(p, token, async w => {
@@ -1092,9 +1107,9 @@ function itemCommands (ctx, actions, tasks) {
           }
           if (lacks.length) { // logs: of its own kind for an oak door, else the nearest
             const [name] = lacks[0]; const dig = digs(lacks[0])
-            if (dig) { await tasks.mine({ block: dig.block, count: dig.count, looked: true, near: args.near }, token); continue }
+            if (dig) { await nested(args, token, dig.block, () => ({ block: dig.block, count: dig.count, looked: true, near: args.near }), job => tasks.mine(job, token)); continue }
             const own = item.startsWith(name.replace(/_log$/, '_'))
-            await tasks.mine({ block: own ? name : 'wood', count: lacks.filter(([k]) => isLog(k)).reduce((n, [, c]) => n + c, 0), looked: true, near: args.near }, token)
+            await nested(args, token, 'wood', () => ({ block: own ? name : 'wood', count: lacks.filter(([k]) => isLog(k)).reduce((n, [, c]) => n + c, 0), looked: true, near: args.near }), job => tasks.mine(job, token))
             continue
           }
           for (const step of plan.byHand) await craftStep(step, null, token)

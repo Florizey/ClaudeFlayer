@@ -267,6 +267,25 @@ function createReflexes (ctx) {
     }
   }
 
+  // Sand or gravel fell on it: its head is in a block and it suffocates. Digs until it can breathe
+  const headIn = () => { const b = B().blockAt(B().entity.position.offset(0, 1.62, 0)); return b && b.boundingBox === 'block' && b.transparent !== true && !/_leaves$|glass|_slab$|_stairs$/.test(b.name) ? b : null }
+  let buriedAt = 0
+  function buried () {
+    const b = !B().entity.isInWater && headIn(); if (!b) { buriedAt = 0; return false } // in the water: under a ledge, see above
+    buriedAt = buriedAt || Date.now()
+    if (Date.now() - buriedAt < ctx.opt('movement').dangers.buriedMs || ctx.isProtected(b.position)) return false
+    buriedAt = 0; bg(digOut()); return true
+  }
+  async function digOut () {
+    const bot = B(); const id = ctx.beginReflex('dig out', `its head is in ${headIn().name}, digging it free`)
+    bot.clearControlStates()
+    for (let i = 0; i < 20 && active(id); i++) { // what lies above falls down after it
+      const b = headIn(); if (!b || ctx.isProtected(b.position)) break
+      await ctx.digSure(b, { cancelled: false }).catch(() => {}); await sleep(150)
+    }
+    if (active(id)) ctx.endReflex(headIn() ? 'could not get free' : 'free')
+  }
+
   // ---- water and holes during a task: mark the spot as a danger zone, get out, go on (paths then avoid it)
   const M = () => ctx.opt('movement')
   let lastDry = null // where it last stood on dry ground
@@ -528,6 +547,8 @@ function createReflexes (ctx) {
     if (bot.vehicle) return maybeEat() // in a boat: water below is fine
     const r = ctx.reflex()
     if (inHazard()) { if (!r || r.name !== 'escape') bg(escapeHazard()); return }
+    if ((!r || r.name !== 'dig out') && !bot.isSleeping && buried()) return
+    if (r && r.name === 'dig out') return
     treadWater()
     const air = bot.oxygenLevel
     if (air !== undefined && air < M().dangers.airBelow && (!r || ['surface', 'get out'].includes(r.name)) && !(r && r.byHand) && Date.now() - noAirAt > 2000 && underCeiling()) {

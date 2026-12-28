@@ -636,6 +636,11 @@ CASES['the pickaxe breaks on the way down to an ore: a new one at once, never on
   t.world({ at: [0.5, 64, 0.5], blocks: rock, inv: { stone_pickaxe: 1, oak_log: 3, cobblestone: 6 }, set: { breakAfter: 8 } }); t.order('get 1 iron')
   t.has(await t.cmd('bring', { player: 'P', block: 'iron_ore', count: 1, last: true }), 'gave 1 raw_iron'); t.is((await t.info()).trace.filter(x => x === 'bare hand').length, 0)
 }
+CASES['stairs are never dug under sand with a lake on it: all of it would come down'] = async t => {
+  const lake = []; for (let x = 2; x <= 14; x++) for (let z = -8; z <= 8; z++) lake.push([x, 63, z, 'water'], [x, 62, z, 'sand'], [x, 61, z, 'sand'], [x, 60, z, 'stone'], [x, 59, z, 'stone'])
+  t.world({ at: [-3.5, 64, 0.5], blocks: lake, inv: { stone_pickaxe: 1, dirt: 10 } }); t.order('get 4 stone'); await t.cmd('bring', { player: 'P', block: 'stone', count: 4, last: true })
+  for (const x of [3, 5, 7]) t.is((await t.info([x, 62, 0])).block, 'sand'); for (const x of [2, 3, 4, 5, 6, 7, 8]) t.is((await t.info([x, 60, 0])).block, 'stone')
+}
 CASES['no way is planned along the bottom of a lake: it floats'] = async t => {
   t.world({ blocks: [[6, 63, 3, 'water'], [6, 62, 3, 'water'], [6, 61, 3, 'water'], [6, 60, 3, 'water']] }); t.order('come here'); await t.cmd('come', { player: 'P' })
   t.is((await t.info(null, [6, 61, 3])).cost >= 100, true); t.is((await t.info(null, [6, 62, 3])).cost < 100, true); t.is((await t.info(null, [6, 63, 3])).cost < 100, true)
@@ -1079,6 +1084,10 @@ CASES['food: an animal in a hollow of the ground stands in no pen, one on a hill
   t.is(t.said.includes(MSG.theirs), false); t.has(log, 'gave 2 cooked_beef'); t.has(log, 'gave 1 bread')
 }
 CASES['food: an animal in a hollow of the ground stands in no pen, one on a hill is not too high'].tuning = FAST
+CASES['sand falls on its head: digs itself free at once, then goes on'] = async t => {
+  t.world({ at: [0.5, 64, 0.5] }); await sleep(300); t.world({ change: [[0, 65, 0, 'sand'], [0, 66, 0, 'sand']] }); await sleep(2500)
+  t.has(await t.cmd('events', { n: 12 }), 'dig out ended: free'); t.is((await t.info([0, 65, 0])).block, 'air')
+}
 CASES['food in a pen or on a field: asks first; no: leaves it'] = async t => {
   const pen = []; for (let i = -3; i <= 3; i++) pen.push([12 + i, 64, -3, 'oak_fence'], [12 + i, 64, 3, 'oak_fence'], [9, 64, i, 'oak_fence'], [15, 64, i, 'oak_fence'])
   t.world({ blocks: pen, mobs: [['cow', 12, 'beef']], inv: { coal: 1, furnace: 1 } }); t.ask('bring me some food'); await t.asked('theirs'); t.chat('P', 'no'); await t.idle()

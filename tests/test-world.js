@@ -25,7 +25,7 @@ function createBot () {
   const add = (n, c) => { inv[n] = (inv[n] || 0) + c; if (inv[n] <= 0) delete inv[n] }
   const player = (id, username, x) => ({ id, type: 'player', name: 'player', username, position: new Vec3(x, 64, 0), height: 1.8, isValid: true })
   const P = player(2, 'P', 5); const Q = player(3, 'Q', 8)
-  let refuse = 0; let abort = 0; const later = f => setTimeout(f, TIME.answer)
+  let refuse = 0; let abort = 0; let silent = 0; const later = f => setTimeout(f, TIME.answer)
   let pool = false; const float = () => { if (pool) { bot.entity.isInWater = name(bot.entity.position) === 'water'; bot.entity.onGround = !bot.entity.isInWater } } // real water: the pathfinder finds no way out of it
   const name = p => (blocks.get(K(p)) || '').split(':')[0] || (p.y < 63 ? 'dirt' : p.y < 64 ? 'grass_block' : 'air')
   let grabs = 0; let fell = 0; let slots = 36; let slips = 0; let slipped = false // this many walks end in the water
@@ -46,7 +46,7 @@ function createBot () {
   let serverHeld = null; let digging = null
   // what the server still has where the bot sees air: walking into it, the bot is put back, and nothing it clicks is answered meanwhile
   const kept = new Set(); let pulls = 0; let pulledAt = 0
-  const there = p => kept.has(K(p)) || kept.has(K(p.offset(0, 1, 0)))
+  const there = p => [p, p.offset(0, 1, 0)].some(q => kept.has(K(q)) && !full(q)) // one it sees again it steps over
   const stand = p => { if (there(p)) { pulls++; pulledAt = Date.now(); bot.emit('forcedMove'); return false } bot.entity.position = p; return true }
   let walks = 0; let reached = null; const down = new Set()
   // the way of the pathfinder: straight there, in steps. → false: another goal came
@@ -78,7 +78,7 @@ function createBot () {
     loadPlugin: p => plugins.push(p), getControlState: k => down.has(k), quit () {}, clearControlStates () { down.clear() }, stopDigging () { if (digging) digging(new Error('Digging aborted')) }, setControlState: (k, on) => { if (on) down.add(k); else down.delete(k); (world.keys = world.keys || []).push([k, on]); if (world.keys.length > 400) world.keys.shift(); if (k === 'forward' && on && slipped) bot.entity.isInWater = false; }, lookAt: async p => { looked = { p, t: Date.now() } }, look: async () => {}, unequip: async () => { world.held = null; bot.heldItem = null; serverHeld = null },
     chat: text => process.send({ said: text }),
     consume: async () => { const f = Object.keys(inv).find(n => registry.foodsByName[n]); add(f, -1); bot.food = 20 },
-    blockAt: p => { const b = registry.blocksByName[name(p)]; return { ...b, type: b.id, position: new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)), getProperties: () => { const how = (blocks.get(K(p)) || '').split(':')[1]; return /_log$/.test(b.name) ? { axis: how || 'y' } : /_bed$/.test(b.name) ? { facing: 'south', part: /head/.test(how) ? 'head' : 'foot', occupied: /taken/.test(how) }: /_leaves$/.test(b.name) ? { persistent: how === 'placed' } : {} } } },
+    blockAt: p => { const b = registry.blocksByName[name(p)]; return { ...b, type: b.id, stateId: b.defaultState, position: new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)), getProperties: () => { const how = (blocks.get(K(p)) || '').split(':')[1]; return /_log$/.test(b.name) ? { axis: how || 'y' } : /_bed$/.test(b.name) ? { facing: 'south', part: /head/.test(how) ? 'head' : 'foot', occupied: /taken/.test(how) }: /_leaves$/.test(b.name) ? { persistent: how === 'placed' } : {} } } },
     findBlocks: ({ matching, maxDistance, count }) => {
       const idsWanted = [].concat(matching)
       return typeof matching === 'function' ? (slipped ? [...blocks.keys()].map(k => new Vec3(...k.split(',').map(Number))).filter(p => matching(bot.blockAt(p))).slice(0, count) : []) : [...blocks].filter(([, n]) => idsWanted.includes(registry.blocksByName[n.split(':')[0]].id)).map(([k]) => new Vec3(...k.split(',').map(Number)))
@@ -89,7 +89,7 @@ function createBot () {
     dig: async b => { bot.stopDigging(); const took = digMs || digTime(b, bot.heldItem && bot.heldItem.name); const needed = digMs || digTime(b, serverHeld) // the server knows at once when a tool broke
       if (bot.entity.isInWater) trace.push('dug in the water'); await new Promise((resolve, reject) => { const t = setTimeout(() => { digging = null; resolve() }, Math.max(1, took)); digging = e => { clearTimeout(t); digging = null; reject(e) } }); if (abort > 0) { abort--; throw new Error('Digging aborted') }
       const was = blocks.get(K(b.position)) || b.name; const back = refuse > 0 && refuse--; blocks.set(K(b.position), 'air')
-      if (took < needed * TIME.early) { kept.add(K(b.position)); trace.push('too early'); return } // it says nothing about it
+      if (took < needed * TIME.early || (silent > 0 && silent--)) { kept.add(K(b.position)); trace.push('too early'); return } // it says nothing about it
       kept.delete(K(b.position))
       later(() => { const old = bot.blockAt(b.position); if (back) blocks.set(K(b.position), was); const now = bot.blockAt(b.position); bot.emit('blockUpdate', old, now); bot.emit(`blockUpdate:${b.position}`, old, now) }) // the server's answer
       if (back) { trace.push('refused'); return }
@@ -98,6 +98,7 @@ function createBot () {
       if (serverHeld && wearOf(serverHeld) && registry.blocksByName[b.name].hardness) { const n = serverHeld; uses[n] = left(n) - 1; if (uses[n] <= 0) serverHeld = null; later(() => { if (uses[n] <= 0) { delete uses[n]; add(n, -1); if (world.held === n) { world.held = null; bot.heldItem = null } } else if (bot.heldItem && bot.heldItem.name === n) bot.heldItem = bot.inventory.items().find(i => i.name === n) || null }) }
       { const f = bot.entity.position.floored(); if (f.x === b.position.x && f.z === b.position.z && b.position.y < f.y) { under++; let air = 0; while (air < 9 && !full(b.position.offset(0, -1 - air, 0))) air++; if (b.position.y === f.y - 1) { if (air > 3) fell++; bot.entity.position = bot.entity.position.offset(0, -1 - air, 0) } } } if (loseDrops > 0) { loseDrops--; return } const n = registry.itemsByName[drops[b.name]] ? drops[b.name] : b.name; if (grabs > 0) { grabs--; const e = spawnItem(n, 1, P.position); collect(P, e); remove(e); return } if (realDrops) later(() => spawnItem(n, 1, new Vec3(b.position.x, Math.min(64, b.position.y), b.position.z))); else later(() => add(n, 1)) }, // realDrops: they fall to the ground and have to be collected
     placeBlock: async (ref, d) => { await new Promise(later); const h = world.held; const p = ref.position.plus(d); const old = bot.blockAt(p); blocks.set(K(p), h); add(h, -1); bot.emit('blockPlaced', old, bot.blockAt(p)) },
+    _updateBlockState: (p, id) => { blocks.set(K(p), registry.blocksByStateId[id].name) }, // only what the bot sees
     supportFeature: () => true, mount: e => { bot.vehicle = e; e.passengers = [...(e.passengers || []), bot.entity]; bot.emit('mount') },
     attack: e => { (world.hits = world.hits || []).push(world.held || 'hand'); if (--e.hp <= 0) { bot.emit('entityDead', e); remove(e); if (e.drop) spawnItem(e.drop, 2, e.position) } },
     recipesAll: (id, m, table) => Recipe.find(id, null).filter(r => !r.requiresTable || table),
@@ -139,7 +140,7 @@ function createBot () {
     if (failWalks > 0) { failWalks--; throw new Error('No path to the goal!') } if (hangAt !== null && g.x === hangAt && hangs-- > 0) { await new Promise(resolve => { unhang = resolve }); throw new Error('goal changed') } if (!await moveTo(g)) throw new Error('The goal was changed before it could be completed!') } // hangAt: a walk to this x never ends
   }
   process.on('message', m => {
-    if (m.reset) { pool = false; grabs = 0; fell = 0; slots = 36; chests = {}; fullChests = new Set(); world.hits = []; world.held = null; bot.heldItem = null; blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 0; loseDrops = 0; realDrops = false; detour = 0; hangAt = null; hangs = Infinity; climbCost = 0; path = []; kept.clear(); walks++; serverHeld = null; for (const k of Object.keys(uses)) delete uses[k]; under = 0; trace = []; throws = []; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
+    if (m.reset) { silent = 0; pool = false; grabs = 0; fell = 0; slots = 36; chests = {}; fullChests = new Set(); world.hits = []; world.held = null; bot.heldItem = null; blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 0; loseDrops = 0; realDrops = false; detour = 0; hangAt = null; hangs = Infinity; climbCost = 0; path = []; kept.clear(); walks++; serverHeld = null; for (const k of Object.keys(uses)) delete uses[k]; under = 0; trace = []; throws = []; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
     if (m.chat) bot.emit('chat', m.chat[0], m.chat[1])
     if (m.inv) inv = { ...m.inv }
     if (m.blocks) for (const [x, y, z, n] of m.blocks) blocks.set(`${x},${y},${z}`, n)
@@ -156,7 +157,7 @@ function createBot () {
     if (m.at) bot.entity.position = new Vec3(...m.at)
     if (m.pat) P.position = new Vec3(...m.pat) // where player P stands
     if (m.set) { if ('deafCraft' in m.set) deafCraft = m.set.deafCraft; if ('slots' in m.set) slots = m.set.slots; if ('grabs' in m.set) grabs = m.set.grabs; if ('blind' in m.set) blind = m.set.blind; if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('pool' in m.set) pool = m.set.pool; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('detour' in m.set) detour = m.set.detour; if ('hangAt' in m.set) hangAt = m.set.hangAt; if ('climbCost' in m.set) climbCost = m.set.climbCost; if ('hangs' in m.set) hangs = m.set.hangs; if ('realDrops' in m.set) realDrops = m.set.realDrops; if ('digMs' in m.set) digMs = m.set.digMs; if ('unloadedDig' in m.set) unloadedDig = m.set.unloadedDig; if ('stuckCraft' in m.set) stuckCraft = m.set.stuckCraft; if (m.set.fullChests) fullChests = new Set(m.set.fullChests.map(p => p.join(','))); if ('inWater' in m.set) bot.entity.isInWater = m.set.inWater; if ('oxygen' in m.set) bot.oxygenLevel = m.set.oxygen; if ('onGround' in m.set) bot.entity.onGround = m.set.onGround; if (m.set.pos) bot.entity.position = new Vec3(...m.set.pos); if ('breakAfter' in m.set) for (const n of Object.keys(inv)) if (/_pickaxe$/.test(n)) uses[n] = m.set.breakAfter }
-    if (m.set) { if ('slips' in m.set) slips = m.set.slips; if ('refuse' in m.set) refuse = m.set.refuse; if ('abort' in m.set) abort = m.set.abort }
+    if (m.set) { if ('slips' in m.set) slips = m.set.slips; if ('refuse' in m.set) refuse = m.set.refuse; if ('silent' in m.set) silent = m.set.silent; if ('abort' in m.set) abort = m.set.abort }
     if (m.boat) { // [x, who sits in it]
       const e = { id: ++ids, type: 'other', name: 'oak_boat', position: new Vec3(m.boat[0], 64, 0), isValid: true, passengers: [] }; bot.entities[e.id] = e
       if (m.boat[1]) { e.passengers.push(P); P.vehicle = e }

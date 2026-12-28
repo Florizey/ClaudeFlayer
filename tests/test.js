@@ -1025,6 +1025,23 @@ CASES['a tunnel: gravel that hangs over a cave is no floor, it would fall with t
   const { path, at } = await t.info(); t.is(Number(at.split(',')[0]) >= 12, true)
   t.is(path.filter(k => { const [x, y, z] = k.split(',').map(Number); return y === 64 && x >= 7 && x <= 9 && Math.abs(z) <= 3 }), [])
 }
+CASES['the server puts it back again and again: digs the blocks there once more instead of pushing against them'] = Object.assign(async t => {
+  const wall = []; for (let z = -30; z <= 30; z++) for (let y = 64; y <= 74; y++) for (let x = 6; x <= 11; x++) wall.push([x, y, z, 'dirt'])
+  t.world({ blocks: wall, set: { failWalks: 9, silent: 3 } }); t.order('go over there'); await t.cmd('goto', { x: 14, y: 64, z: 0 })
+  const { at, pulls } = await t.info(); t.is([Number(at.split(',')[0]) >= 12, pulls > 0, pulls < 40], [true, true, true]); t.has(await t.cmd('events', { n: 30 }), 'the server puts it back')
+}, { pulled: true })
+CASES['on top of its own pillar with no way down: takes it down under its feet, never a tower a player built'] = async t => {
+  const tower = Array.from({ length: 9 }, (_, i) => [0, 64 + i, 0, 'cobblestone']); const set = { failWalks: 2 } // one may be used up by following the player
+  const block = async y => (await t.info([0, y, 0])).block
+  t.order('go over there'); t.world({ put: tower, at: [0.5, 73, 0.5], set }); await t.cmd('goto', { x: 12, y: 64, z: 0 })
+  t.has(await t.cmd('events', { n: 30 }), 'on top of a pillar'); const { at, fell } = await t.info(); t.is([at.split(',')[1], fell, await block(68)], ['64', 0, 'air'])
+  t.order('go over there'); t.world({ reset: true, blocks: tower.map(([x, y, z, n]) => [x + 40, y, z, n]), at: [40.5, 73, 0.5], set }); await t.cmd('goto', { x: 52, y: 64, z: 0 })
+  for (const [, y] of tower) t.is((await t.info([40, y, 0])).block, 'cobblestone')
+}
+CASES['a dug way keeps away from lava: it flows'] = async t => {
+  t.world({ blocks: [[6, 64, 1, 'lava'], [6, 64, -1, 'lava']], set: { failWalks: 9 } }); t.order('go over there'); await t.cmd('goto', { x: 12, y: 64, z: 0 })
+  const { path, at } = await t.info(); t.is([Number(at.split(',')[0]) >= 10, path.filter(k => { const [x, , z] = k.split(',').map(Number); return [[6, 1], [6, -1]].some(([a, b]) => Math.abs(x - a) + Math.abs(z - b) <= 1) })], [true, []])
+}
 CASES['in the corner of a wide pit it knows that it is shut in'] = async t => {
   const b = []; for (let x = -12; x <= 14; x++) for (let z = -12; z <= 14; z++) for (let y = 64; y <= 68; y++) if (x < 0 || x > 4 || z < 0 || z > 4) b.push([x, y, z, 'obsidian'])
   t.world({ blocks: b, set: { pos: [0.5, 64, 0.5] } }); await t.cmd('climb'); t.has(await t.cmd('events', { n: 20 }), 'no way out at 0,64,0')

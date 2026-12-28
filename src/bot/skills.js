@@ -123,11 +123,12 @@ function carefulDigging (ctx) {
       check(token)
       ctx.digging(block)
       const held = bot.heldItem; const spent = !!held && held.maxDurability > 0 && held.maxDurability - (held.durabilityUsed || 0) <= s.lastUses
+      const steady = !bot.entity.isInWater && bot.entity.onGround !== false // swimming or in a hop the server may need far longer for it than the bot reckons
       let why = 'the server put it back'
       try {
         await bot.dig(now || block, true)
         if (FALLS.test(block.name)) return // the next one falls into its place
-        if (quick && !spent) return
+        if (quick && !spent && steady && !bot.entity.isInWater) return
         const left = await answer(pos, s.answerMs)
         if (spent) await sleep(s.brokenMs)
         if (!left || left.type !== block.type) return // gone, or something else fell into its place

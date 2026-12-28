@@ -552,7 +552,7 @@ function foodCommands (ctx, actions, tasks) {
     for (const e of Object.values(bot.entities)) {
       if (!e.position || e === bot.entity || args.skip.has(e.id) || !close(e.position)) continue
       const item = e.name === 'item' && e.getDroppedItem && e.getDroppedItem()
-      if (item && edible(item.name) && wanted(item.name) && !ctx.isWater(bot.blockAt(e.position))) out.push({ kind: 'item', pos: e.position, e, free: true })
+      if (item && edible(item.name) && wanted(item.name) && (args.again || !ctx.isWater(bot.blockAt(e.position)))) out.push({ kind: 'item', pos: e.position, e, free: true })
       else if (c.meat[e.name] && !c.aquatic.test(e.name) && !ctx.isBaby(e) && wanted(c.meat[e.name])) out.push({ kind: 'animal', pos: e.position, e, free: !owned(e) })
     }
     const plants = Object.entries(f.plants).filter(([n, p]) => bot.registry.blocksByName[n] && wanted(p.gives))
@@ -574,7 +574,7 @@ function foodCommands (ctx, actions, tasks) {
     if (s.kind === 'item') { if (!await actions.fetchDrop(s.e, token, 300, 700)) args.skip.add(s.e.id); return }
     if (s.kind === 'animal') {
       args.skip.add(s.e.id) // once is enough: dead, or out of reach
-      try { if (!s.free) await smartGoto(new goals.GoalNear(s.pos.x, s.pos.y, s.pos.z, 2), token) } catch (e) { check(token) } // in through the gate
+      try { if (!s.free) { const p = s.e.position.floored(); await smartGoto(new goals.GoalBlock(p.x, p.y, p.z), token) } } catch (e) { check(token) } // to where it stands: in through the gate, not only up to the fence
       try { await tasks.attack({ target: s.e.name, count: 1, only: s.e.id }, token) } catch (e) { check(token); log('food', `${s.e.name}: ${e.message}`); return }
       await sleep(S('combat').dropDelayMs)
       await tasks.collect({ item: (S('combat').drops[s.e.name] || ['*']).join('|') }, token)
@@ -601,10 +601,15 @@ function foodCommands (ctx, actions, tasks) {
       check(token)
       const all = sources(args); const [next] = all.filter(s => s.free || args.theirs)
       if (next) { await ctx.makeRoom('*', args, token); await take(next, args, token); continue }
-      if (args.some()) break
+      if (!args.again && Object.values(B().entities).some(e => e.name === 'item' && e.getDroppedItem && edible((e.getDroppedItem() || {}).name) && ctx.isWater(B().blockAt(e.position)))) {
+        args.again = true; await sleep(S('food').floatMs); continue // what fell into the water comes up and drifts to the edge
+      }
+      if (args.some() && !args.count) break // asked for a number: looks further for the rest
       if (all.length && args.theirs === undefined) { args.theirs = ctx.hasOrder() ? await ctx.ask('theirs', token) : false; continue }
       if (!await explore(args, 'food', token)) break
     }
+    const f = S('food').gather; const left = Object.values(B().entities).filter(e => e.position && S('combat').meat[e.name] && !ctx.isBaby(e) && ctx.dist(e) <= f.radius)
+    if (left.length) log('food', `left alone: ${left.slice(0, 5).map(e => `${e.name} at ${key(e.position.floored())} (${args.skip.has(e.id) ? 'tried' : owned(e) ? 'somebody\'s' : 'too far or too deep'})`).join(', ')}`)
     return args.some()
   }
 
@@ -643,6 +648,7 @@ function foodCommands (ctx, actions, tasks) {
     const ids = ['smoker', 'furnace'].map(n => bot.registry.blocksByName[n]).filter(Boolean).map(b => b.id)
     const mine = args.placed.map(key)
     for (const p of bot.findBlocks({ matching: ids, maxDistance: f.search, count: 8 })) {
+      if (Math.abs(p.y - bot.entity.position.y) > S('items').craftingTableHigh) continue
       if (mine.includes(key(p)) || Object.values(args.lit || {}).some(l => key(l.at) === key(p)) || args.busy.has(key(p))) continue
       try { if (await opened(p, token, w => !w.inputItem() && !w.fuelItem() && !w.outputItem())) return p } catch (e) { check(token); log('food', `furnace at ${key(p)}: ${e.message}`) }
       args.busy.add(key(p))
@@ -703,6 +709,9 @@ function foodCommands (ctx, actions, tasks) {
 
   const parts = (had, ok) => ctx.gained(had, '*').filter(p => ok(p.item))
   const sum = list => list.reduce((n, p) => n + p.count, 0)
+  // what it gathers or cooks for somebody it does not eat itself, unless it starves
+  ctx.spares = name => { const t = ctx.task(); return !!t && /^(food|cook)$/.test(t.name) && B().food > S('food').askFoodBelow && (isRaw(name) || Object.values(S('food').cooked).includes(name) || t.name === 'food') }
+
   return {
     tasks: {
       // in: { player, count, meat } → out: everything to eat around the player (or count pieces of it) is cooked and with the player
@@ -714,11 +723,10 @@ function foodCommands (ctx, actions, tasks) {
           if (!await gather(args, () => sum(got()) >= limit, token)) throw ctx.fail('nothing to eat found', { reply: { msg: 'notFound', item: args.meat ? 'meat' : 'food' } })
           args.gathered = true
         }
-        if (!args.parts) args.parts = parts(args.had, isRaw)
-        for (let tries = 0; tries < 2; tries++) {
-          try { await cookAll(args, token); break } catch (e) { // in the end it hands it over raw, and check# says so
-            check(token); log('food', `cannot cook: ${e.message}`); args.jobs = null; args.lit = null; args.parts = parts(args.had, isRaw)
-          }
+        for (args.cooks = args.cooks || 0; args.cooks < 3; args.cooks++) { // more than once: it failed, or it came by more meat meanwhile
+          args.parts = args.parts || parts(args.had, isRaw); if (!args.parts.length) break
+          try { await cookAll(args, token) } catch (e) { check(token); log('food', `cannot cook: ${e.message}`) } // in the end it hands it over raw, and check# says so
+          args.jobs = null; args.lit = null; args.parts = null
         }
         args.hand = args.hand || got()
         return tasks.give({ player: args.player, parts: args.hand }, token)
@@ -728,18 +736,23 @@ function foodCommands (ctx, actions, tasks) {
         const all = !args.item || args.item === 'all'; const raw = all ? null : rawOf(args.item)
         if (!all && !isRaw(raw)) throw ctx.fail(`${args.item} cannot be cooked`, { reply: { msg: 'cant' } })
         const done = all ? null : S('food').cooked[raw]
+        const cookedNow = () => done && args.before ? Math.max(0, ctx.countItem(done) - args.before[done]) : 0
         if (!args.parts) {
           const carried = ctx.carried(); args.raw = raw; args.meat = all
-          args.ready = args.ready || (args.count && !all ? Math.min(args.count, carried[done] || 0) : 0) // it has some already
+          args.ready = args.ready ?? (args.count && !all ? Math.min(args.count, carried[done] || 0) : 0) // it has some already
           const have = () => all ? Object.entries(ctx.carried()).filter(([n]) => isRaw(n)).reduce((s, [, c]) => s + c, 0) : ctx.countItem(raw)
-          const want = args.count ? args.count - args.ready : 1
-          args.some = () => have() > 0
-          if (have() < want && !await gather(args, () => have() >= want, token)) throw ctx.fail('no meat found', { reply: { msg: 'notFound', item: raw || 'meat' } })
-          let left = args.count ? want : Infinity
           args.before = args.before || Object.fromEntries(Object.values(S('food').cooked).map(n => [n, ctx.countItem(n)]))
+          const want = args.count ? args.count - args.ready - cookedNow() : 1
+          args.some = () => have() > 0
+          if (have() < want && !await gather(args, () => have() >= want, token) && !cookedNow()) throw ctx.fail('no meat found', { reply: { msg: 'notFound', item: raw || 'meat' } })
+          let left = args.count ? want : Infinity
           args.parts = Object.entries(ctx.carried()).filter(([n]) => all ? isRaw(n) : n === raw).map(([item, c]) => { const k = Math.min(c, left); left -= k; return { item, count: k } }).filter(p => p.count)
         }
         await cookAll(args, token)
+        // fewer than asked (fell into the water, eaten): hunts for the rest
+        if (!args.hand && args.count && !all && args.ready + cookedNow() < args.count && (args.rounds = (args.rounds || 0) + 1) <= S('food').cook.rounds) {
+          log('food', `${args.ready + cookedNow()} of ${args.count} ${done}, getting the rest`); args.parts = null; args.jobs = null; args.lit = null; return tasks.cook(args, token)
+        }
         if (!args.hand) {
           args.hand = Object.entries(ctx.carried()).map(([item, n]) => ({ item, count: n - (args.before[item] ?? Infinity) + (item === done ? args.ready : 0) })).filter(p => p.count > 0)
           args.result = args.count ? { got: sum(args.hand), total: args.count } : undefined
@@ -852,7 +865,13 @@ function itemCommands (ctx, actions, tasks) {
     }
     return best
   }
-  const tableNear = () => B().findBlock({ matching: ctx.blockId('crafting_table'), maxDistance: S('items').craftingTableSearch })
+  // one it can get to: seen through the rock, a table may stand in a mine deep below
+  const badTables = new Map() // position → when there was no way to it
+  const tableNear = () => {
+    const s = S('items'); const bot = B(); const y = bot.entity.position.y
+    const p = bot.findBlocks({ matching: ctx.blockId('crafting_table'), maxDistance: s.craftingTableSearch, count: 20 }).find(q => Math.abs(q.y - y) <= s.craftingTableHigh && !(Date.now() - badTables.get(key(q)) < s.badTableMin * 60000))
+    return p ? bot.blockAt(p) : null
+  }
   // the whole job, with a crafting table when one is needed and none is near: it carries one or makes one
   function planAll (item, count) {
     const plan = planCraft(item, count, ctx.carried())
@@ -1082,7 +1101,10 @@ function itemCommands (ctx, actions, tasks) {
           if (!plan.atTable.length) continue
           let table = tableNear()
           if (!table) { args.table = await placeTable(token); table = B().blockAt(args.table) }
-          await smartGoto(new goals.GoalNear(table.position.x, table.position.y, table.position.z, 2), token)
+          try { await smartGoto(new goals.GoalNear(table.position.x, table.position.y, table.position.z, 2), token) } catch (e) {
+            check(token); if (args.table || badTables.size > 200) throw e
+            ctx.log('items', `no way to the crafting table at ${key(table.position)}, not that one`); badTables.set(key(table.position), Date.now()); round--; continue // the next one, or its own
+          }
           for (const step of plan.atTable) await craftStep(step, table, token)
         }
         if (args.table) await takeTable(args.table, token)

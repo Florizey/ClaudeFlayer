@@ -97,10 +97,11 @@ module.exports = {
         melon: { gives: 'melon_slice' }, carrots: { gives: 'carrot', age: 7, seed: 'carrot' }, potatoes: { gives: 'potato', age: 7, seed: 'potato' }, beetroots: { gives: 'beetroot', age: 3, seed: 'beetroot_seeds' }
       }
     },
+    floatMs: 2500, // waits so long for meat in the water to come up, once
     penCells: 700, // an animal that can reach fewer blocks than this, with something built around it, stands in a pen
     cooked: { beef: 'cooked_beef', porkchop: 'cooked_porkchop', mutton: 'cooked_mutton', chicken: 'cooked_chicken', rabbit: 'cooked_rabbit', cod: 'cooked_cod', salmon: 'cooked_salmon', potato: 'baked_potato' },
-    // furnaces: at most this many at once, with at least perFurnace pieces each; search: a free one this close; lateMs: waits so much longer
-    cook: { furnaces: 3, perFurnace: 6, search: 24, lateMs: 15000, secMs: 1000 },
+    // rounds: hunts again so often when something is missing. furnaces: at most this many at once, with at least perFurnace pieces each; search: a free one this close; lateMs: waits so much longer
+    cook: { rounds: 2, furnaces: 3, perFurnace: 6, search: 24, lateMs: 15000, secMs: 1000 },
     neverEat: ['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'suspicious_stew', 'chorus_fruit']
   },
 
@@ -140,7 +141,8 @@ module.exports = {
     fullForgetMin: 30, // a chest found full is tried last for this long
     keepOnDeposit: /_sword$|_pickaxe$|_axe$|_shovel$/, // deposit item=all never stores these
     keepFoodOnDeposit: true,
-    craftingTableSearch: 32,
+    craftingTableSearch: 32, craftingTableHigh: 8, // tables and furnaces further up or down are not used
+    badTableMin: 10, // no way to it: not tried again for so long
     craft: {
       confirm: /^(diamond|netherite)_|^(enchanting_table|beacon|jukebox)$/, // valuable: needs the player's yes first (policies.js asks already when the order names it)
       parts: /_planks$|^stick$/, // made on the way when missing

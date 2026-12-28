@@ -194,8 +194,8 @@ async function runOrder (con, pair, order, slot) {
         if (k.tool) for (const m of text.matchAll(/\[said\] I need a (better )?(\w+) for this/g)) setTimeout(() => s.give(s.W, `${m[1] ? 'iron' : 'stone'}_${m[2]}`), 900)
         if (k.blocks && /\[said\] I need \d+ dirt/.test(text)) await s.give(s.W, 'dirt', 16)
         if (text.includes(`[said] ${M.askFood}`)) await s.give(s.W, 'bread', 3)
-        // a person walks over to what was dropped for them
-        if (!k.open && !k.check.stays && Date.now() - seen.gave > 2500 && await s.passed(`execute at ${s.P} if entity @a[name=${s.W},distance=..6] if entity @e[type=item,distance=1..4.5]`)) { seen.gave = Date.now(); player.cmd('collect', { radius: 5 }, 8) }
+        // a person walks over to what was thrown to them; not to what comes out of a block the bot digs
+        if (!k.open && !k.check.stays && Date.now() - seen.gave > 2500 && await s.passed(`execute at ${s.P} if entity @a[name=${s.W},distance=..6] as @e[type=item,distance=1..4.5] if data entity @s Thrower`)) { seen.gave = Date.now(); player.cmd('collect', { radius: 5 }, 8) }
         for (const m of text.matchAll(/\[(instruction|problem|answer)\] #(\d+)/g)) {
           rec.agent++
           const plan = m[1] === 'instruction' && k.plan

@@ -485,8 +485,8 @@ function createReflexes (ctx) {
     if (!(bot.food <= f.eatWhenFoodBelow || (bot.health < f.eatWhenHealthBelow && bot.food < 20))) return
     const foods = bot.registry.foodsByName
     const never = new Set(f.neverEat)
-    const food = bot.inventory.items().filter(i => foods[i.name] && !never.has(i.name)).sort((a, b) => foods[b.name].foodPoints - foods[a.name].foodPoints)[0]
-    if (!food) {
+    const food = bot.inventory.items().filter(i => foods[i.name] && !never.has(i.name) && !ctx.spares(i.name)).sort((a, b) => foods[b.name].foodPoints - foods[a.name].foodPoints)[0]
+    if (!food) { // only what is for somebody else: not yet
       if (bot.food < f.askFoodBelow && !r) { // food a player dropped for it; never what it is handing to a player itself
         const mine = new Set(ctx.memory.dropped.map(d => d.item))
         const drop = bot.nearestEntity(e => {

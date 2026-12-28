@@ -150,7 +150,7 @@ Module._load = function (request, ...rest) {
   const near = class { constructor (x, y, z, r) { this.x = x; this.y = y; this.z = z; this.r = r || 0; this.p = () => new Vec3(x, y, z) } isEnd (p) { return Math.hypot(p.x - this.x, p.z - this.z) <= this.r + 1 } }
   const at = class { constructor (v) { this.pos = v; this.p = () => new Vec3(v.x + 1, 64, v.z) } isEnd (p) { return Math.hypot(p.x - this.pos.x, p.z - this.pos.z) < 4 } }
   lib = {
-    pathfinder: {}, Movements: class { safeToBreak () { return true } },
+    pathfinder: {}, Movements: class { blocksToAvoid = new Set(); safeToBreak () { return true } },
     goals: {
       GoalNear: near, GoalBlock: near, GoalLookAtBlock: at, GoalPlaceBlock: at,
       GoalNearXZ: class { constructor (x, z) { this.x = x; this.z = z; this.p = () => new Vec3(x, 64, z) } isEnd () { return true } },

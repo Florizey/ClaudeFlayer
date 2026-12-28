@@ -636,6 +636,10 @@ CASES['the pickaxe breaks on the way down to an ore: a new one at once, never on
   t.world({ at: [0.5, 64, 0.5], blocks: rock, inv: { stone_pickaxe: 1, oak_log: 3, cobblestone: 6 }, set: { breakAfter: 8 } }); t.order('get 1 iron')
   t.has(await t.cmd('bring', { player: 'P', block: 'iron_ore', count: 1, last: true }), 'gave 1 raw_iron'); t.is((await t.info()).trace.filter(x => x === 'bare hand').length, 0)
 }
+CASES['no way is planned along the bottom of a lake: it floats'] = async t => {
+  t.world({ blocks: [[6, 63, 3, 'water'], [6, 62, 3, 'water'], [6, 61, 3, 'water'], [6, 60, 3, 'water']] }); t.order('come here'); await t.cmd('come', { player: 'P' })
+  t.is((await t.info(null, [6, 61, 3])).cost >= 100, true); t.is((await t.info(null, [6, 62, 3])).cost < 100, true); t.is((await t.info(null, [6, 63, 3])).cost < 100, true)
+}
 CASES['the pickaxe breaks underground: comes back up and asks for one'] = async t => {
   t.world({ at: [0.5, 64, 0.5], blocks: Array.from({ length: 24 }, (_, i) => [4 + i % 8, 59 + Math.floor(i / 8), 2, 'stone']), inv: { stone_pickaxe: 1 }, set: { breakAfter: 14 } }); t.order('get 20 stone')
   t.has(await t.cmd('mine', { block: 'stone', count: 20 }), 'stone needs a pickaxe'); t.is([(await t.info()).at, t.said.at(-1)], ['0,64,0', 'I need a pickaxe for this.'])
@@ -1055,6 +1059,19 @@ CASES['food that stays raw is not done; what lies deep below is left alone'] = a
   t.has(log, 'of it is not cooked'); t.is(/bread/.test(log), false)
 }
 CASES['food that stays raw is not done; what lies deep below is left alone'].tuning = FAST
+CASES['cook: does not eat what it cooks for somebody, only when it starves'] = async t => {
+  t.world({ inv: { beef: 3, coal: 1, furnace: 1, stone_pickaxe: 1 }, set: { food: 12 } }); t.ask('cook the meat'); await t.idle(); const log = await t.cmd('events', { n: 30 })
+  t.has(log, 'gave 3 cooked_beef'); t.is(/ate /.test(log), false)
+}
+CASES['cook: does not eat what it cooks for somebody, only when it starves'].tuning = FAST
+CASES['a crafting table deep below is left alone: makes its own'] = async t => {
+  t.world({ inv: { oak_log: 3, cobblestone: 8 }, blocks: [[3, 50, 3, 'crafting_table']] }); t.has(await t.cmd('craft', { item: 'furnace', count: 1 }), 'crafted furnace'); t.is((await t.info([3, 50, 3])).block, 'crafting_table')
+}
+CASES['4 cooked beef, only 2 around: looks further before it brings what it has'] = async t => {
+  t.world({ inv: { coal: 2, furnace: 1, stone_pickaxe: 1 }, mobs: [['cow', 9, 'beef']] }); t.ask('bring me 4 cooked beef'); await t.idle(); const log = await t.cmd('events', { n: 60 })
+  t.has(log, 'no food here, looking further (5/5)'); t.has(log, 'gave 2 cooked_beef'); t.has(t.said.join(' '), 'I could only get 2 of 4')
+}
+CASES['4 cooked beef, only 2 around: looks further before it brings what it has'].tuning = FAST
 CASES['food in a pen or on a field: asks first; no: leaves it'] = async t => {
   const pen = []; for (let i = -3; i <= 3; i++) pen.push([12 + i, 64, -3, 'oak_fence'], [12 + i, 64, 3, 'oak_fence'], [9, 64, i, 'oak_fence'], [15, 64, i, 'oak_fence'])
   t.world({ blocks: pen, mobs: [['cow', 12, 'beef']], inv: { coal: 1, furnace: 1 } }); t.ask('bring me some food'); await t.asked('theirs'); t.chat('P', 'no'); await t.idle()

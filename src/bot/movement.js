@@ -147,6 +147,7 @@ function profiles (ctx) {
     m.allowParkour = s.parkour
     m.canOpenDoors = false // the pathfinder's own door logic is unreliable: passDoor does it
     m.canDig = dig || leaves
+    const bush = B().registry.blocksByName.sweet_berry_bush; if (bush) m.blocksToAvoid.add(bush.id) // it hurts
     if (leaves && !dig) { // a way blocked by leaves that grew there: only those may be broken
       const safe = m.safeToBreak.bind(m)
       m.safeToBreak = b => /_leaves$/.test(b.name) && String((b.getProperties && b.getProperties().persistent) ?? false) !== 'true' && !ctx.protectedCached(b.position) && safe(b)
@@ -162,7 +163,7 @@ function profiles (ctx) {
     m.maxDropDown = s.maxDropDown
     m.infiniteLiquidDropdownDistance = false
     // b.position is missing for a block in a chunk that is not loaded (the pathfinder's stand-in): no extra cost then
-    m.exclusionAreasStep = [b => b && b.position ? ctx.memory.dangerCost(b.position, nearWater) + edgeCost(b.position, s) + mobCost(b.position) : 0] // where it fell in before, lava and hole edges, creepers
+    m.exclusionAreasStep = [b => b && b.position ? ctx.memory.dangerCost(b.position, nearWater) + edgeCost(b.position, s) + mobCost(b.position) + (swim || ctx.swimAllowed() ? 0 : deepCost(b)) : 0] // where it fell in before, lava and hole edges, creepers, the bottom of a lake
     m.exclusionAreasBreak = [b => b && b.position && ctx.protectedCached(b.position) ? 1000 : 0]
     m.exclusionAreasPlace = [b => b && b.position && ctx.placeBlockedCached(b.position) ? 1000 : 0]
     return m
@@ -186,6 +187,8 @@ function profiles (ctx) {
     if (w(p) || w(p.offset(0, -1, 0))) return true
     return SIDES.some(([dx, dz]) => w(p.offset(dx, 0, dz)) || w(p.offset(dx, -1, dz)))
   }
+  // two or more blocks of water above it: it floats, no way leads along down there
+  const deepCost = b => [0, 1, 2].every(y => ctx.isWater(B().blockAt(b.position.offset(0, y, 0)))) ? 100 : 0
   function edgeCost (p, s) {
     let c = 0
     for (const [dx, dz] of SIDES) {

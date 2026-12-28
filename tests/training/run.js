@@ -93,10 +93,11 @@ class Scene {
     await this.both()
   }
   async trees (n, around = this.o) {
-    let ok = 0
+    let ok = 0; const people = [await this.pos(this.P), await this.pos(this.W)]
     for (let i = 0; i < n; i++) for (let k = 0; k < 6; k++) {
       const [dx, dz] = [this.r.int(7, 13) * (this.r() < 0.5 ? 1 : -1), this.r.int(-12, 12)]
       const p = this.yard ? this.at(dx, 0, dz) : await this.surface(around[0] + dx, around[2] + dz)
+      if (people.some(q => Math.hypot(q[0] - p[0] - 0.5, q[2] - p[2] - 0.5) < 2.5)) continue // never around somebody: they suffocate in it
       await this.sure(`setblock ${p[0]} ${p[1] - 1} ${p[2]} dirt`)
       if (/^Placed/.test(await this.rc(`place feature minecraft:${this.r.pick(['oak', 'birch', 'spruce'])} ${p.join(' ')}`))) { ok++; break }
     }

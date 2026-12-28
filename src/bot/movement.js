@@ -62,7 +62,7 @@ const settings = {
     cost: 60, // extra path cost of every step inside a zone (avoided when possible, not forbidden)
     fallBlocks: 4, // a fall this deep during a task marks the edge it fell from
     landRadius: 16, // how far it looks for dry land after falling into water
-    getOutMs: 20000, // gives up swimming out after this long
+    getOutMs: 20000, digOutMs: 60000, // gives up swimming out after this long; while it digs steps out of the water, after this long
     stuckMs: 2000, byHandMs: 3000, // swimming out: no closer to land after stuckMs → swim there by hand for byHandMs
     pondMax: 24, pondCells: 1200, // fell into water: the whole connected water (this far, this many columns) is avoided, not one spot
     airBelow: 17, airCells: 6000, // under water with a ceiling above and less air than this: swims the way to the nearest air, looking through this many cells
@@ -224,7 +224,8 @@ function staircases (ctx) {
   const isOpen = b => !!b && b.boundingBox === 'empty' && !wet(b) && !BAD.test(b.name)
   const isFloor = b => !!b && b.boundingBox === 'block' && !BAD.test(b.name) && !/fence|_wall$|_leaves$|door|chest|shulker/.test(b.name)
   // digging it would let water or lava in
-  const floods = p => SIDES.some(([x, y, z]) => { const b = at(p.offset(x, y, z)); return !b || wet(b) || /lava/.test(b.name) })
+  let afloat = false // digging its way out of the water: what is only below a block does not come up through it
+  const floods = p => SIDES.some(([x, y, z]) => { if (afloat && y < 0 && !/lava/.test((at(p.offset(0, y, 0)) || { name: 'lava' }).name)) return false; const b = at(p.offset(x, y, z)); return !b || wet(b) || /lava/.test(b.name) })
   function digCost (b) {
     if (!b || b.boundingBox === 'empty') return Infinity // liquids and the like
     if (b.diggable === false || b.hardness === null || b.hardness < 0 || b.hardness > 20) return Infinity
@@ -353,11 +354,12 @@ function staircases (ctx) {
       while (ctx.isEating()) await sleep(200)
       const tool = bot.pathfinder.bestHarvestTool(b)
       if (tool) await bot.equip(tool, 'hand')
-      // digging in the air takes five times longer: stand first
-      for (let t = 0; t < 1000 && bot.entity.onGround === false; t += 50) await sleep(50)
+      // digging in the air takes five times longer: stand first. In the water it stays up meanwhile
+      if (bot.entity.isInWater) bot.setControlState('jump', true)
+      else for (let t = 0; t < 1000 && bot.entity.onGround === false; t += 50) await sleep(50)
       check(token)
       const above = at(p.offset(0, 1, 0))
-      await ctx.digSure(b, token)
+      try { await ctx.digSure(b, token) } finally { if (bot.entity.isInWater) bot.setControlState('jump', false) }
       if (onDug) onDug(b)
       if (above && FALLS.test(above.name)) await sleep(500)
     }
@@ -418,6 +420,21 @@ function staircases (ctx) {
     log('stairs', `no way on foot from ${key(feet())} to ${key(target.floored())}, digging and swimming where needed`)
     ctx.crossingWater(true)
     try { return await go(p => goal.isEnd(p), p => 1.5 * Math.max(Math.abs(p.y - target.y), Math.abs(p.x - target.x) + Math.abs(p.z - target.z)), token, { swim: true }) } finally { ctx.crossingWater(false) }
+  }
+
+  // Out of water whose edge is too high to climb (a pit, a steep bank): swims to the side where it is easiest and digs steps up to
+  // open ground there, or at least to a dry place. The rest of the way is then like any other. → whether it is out
+  async function digAshore (token) {
+    const bot = B()
+    try { // from the surface: a way out starts there
+      for (const end = Date.now() + 3000; bot.entity.isInWater && !surface(feet()) && Date.now() < end; await sleep(100)) { check(token); bot.setControlState('jump', true) }
+    } finally { bot.setControlState('jump', false) }
+    const start = feet(); const near = p => p.distanceTo(start) <= S('movement').dangers.landRadius
+    const dry = p => isOpen(at(p)) && isFloor(at(p.offset(0, -1, 0))) && near(p)
+    log('stairs', `the edge of the water is too high at ${key(start)}, digging steps out of it`)
+    afloat = true
+    try { for (const good of [p => dry(p) && skyAbove(p), dry]) if (await go(good, () => 0, token, { swim: true })) return true } finally { afloat = false }
+    return false
   }
 
   // Digging to a goal instead of a long way round. Open ground is walked as usual, only what is in the way is dug.
@@ -530,7 +547,7 @@ function staircases (ctx) {
   }
 
   return {
-    feet, key, isOpen, isFloor, floods, digCost, digBlock, skyAbove, atSurface, dryPlace, go, towards, begin, route, forget, keepSet, underground, trapped, climbOut, digTo, shortcut, digThrough, freeHead, gatherSteps, stepBlocks,
+    feet, key, isOpen, isFloor, floods, digCost, digBlock, skyAbove, atSurface, dryPlace, go, towards, begin, route, forget, keepSet, underground, trapped, climbOut, digTo, digAshore, shortcut, digThrough, freeHead, gatherSteps, stepBlocks,
     // fn runs with every block the routes dig reported to `report`
     watching: async (report, fn) => { const old = onDug; onDug = report; try { return await fn() } finally { onDug = old } }
   }

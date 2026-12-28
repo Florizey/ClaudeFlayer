@@ -989,7 +989,7 @@ function memoryCommands (ctx, actions) {
 function miningCommands (ctx, actions, tasks) {
   const { goals, sleep, memory, check, log } = ctx
   const { B, v, key, S, smartGoto, explore, reachPlayer, walkOrGiveUp, dryFirst, fetchDrop, stairs } = actions
-  ctx.trapped = stairs.trapped // for idle in reflexes.js
+  ctx.trapped = stairs.trapped; ctx.digAshore = stairs.digAshore // for idle and the water in reflexes.js
 
   // ---------------------------------------------------------------- digging (protected)
   // `wood` and `log` mean any kind: see tuning.js mining.groups

@@ -386,31 +386,42 @@ function createReflexes (ctx) {
     // the pathfinder cannot plan climbing out of water at the edge (a pit full of water, a steep bank): when it gets no
     // closer, swim toward the spot by hand (look at it, forward + jump), then let it try again
     let check = { t: Date.now(), d: spot ? bot.entity.position.distanceTo(spot) : 0 }; let byHand = 0
+    // before that, once: the staircases know how to swim to the edge and dig steps out
+    let steps = null; const mine = { get cancelled () { return !active(id) || !!surfacing } }
+    const digOut = () => {
+      try { bot.pathfinder.setGoal(null) } catch {}
+      bot.clearControlStates(); steps = { on: true }; const r = ctx.reflex(); r.byHand = true // its air is looked after here
+      ctx.digAshore(mine).catch(() => {}).then(() => { r.byHand = false; steps.on = false; check = { t: 0, d: 0 } })
+    }
     while (active(id)) {
       const t = Date.now() - started
       if (!bot.entity.isInWater && bot.entity.onGround && t > 300) break
-      if (t > d.getOutMs && !surfacing) break
+      if (t > d.getOutMs && !surfacing && !(steps && steps.on && t < d.digOutMs)) break
       const air = bot.oxygenLevel
       if (!surfacing && bot.entity.isInWater && air !== undefined && air < 8) {
         surfacing = { t: Date.now(), y: bot.entity.position.y, toward: null }; log('reflex', `low air (${air}) while swimming out: surfacing first`)
         try { bot.pathfinder.setGoal(null) } catch {}
         bot.clearControlStates(); bot.setControlState('jump', true)
-      } else if (surfacing && (air >= 18 || !bot.entity.isInWater)) {
+      } else if (surfacing && (air >= 18 || (!bot.entity.isInWater && bot.entity.onGround))) { // a hop above the water is no breath
         surfacing = false; log('reflex', 'breathing again, swimming on')
         bot.clearControlStates()
         if (spot) bot.pathfinder.setGoal(new goals.GoalBlock(spot.x, spot.y + 1, spot.z))
       }
+      if (surfacing) bot.setControlState('jump', true) // whatever was broken off for it may have let go of the key
       // no higher after a while: something above the head (leaves, an overhang). Swim to water open to the sky
       if (surfacing && !surfacing.toward && Date.now() - surfacing.t > d.surfaceStuckMs && bot.entity.position.y < surfacing.y + 1) {
         const open = openWater(bot)
         surfacing.toward = open || 'none'
         if (open) { log('reflex', `cannot rise here: swimming to open water at ${open.x} ${open.y} ${open.z}`); bot.lookAt(open.offset(0.5, 1, 0.5), true).catch(() => {}); bot.setControlState('forward', true) }
       }
+      if (steps && steps.on) { await sleep(150); continue }
+      if (!spot && !surfacing && !steps && t > d.stuckMs) { digOut(); continue }
       if (!spot && !surfacing) { bot.setControlState('jump', true); bot.setControlState('forward', true) }
       if (spot && !surfacing) {
         const now = Date.now(); const dNow = bot.entity.position.distanceTo(spot)
         if (byHand && now > byHand) { byHand = 0; bot.clearControlStates(); bot.pathfinder.setGoal(new goals.GoalBlock(spot.x, spot.y + 1, spot.z)); check = { t: now, d: dNow } }
         else if (!byHand && now - check.t > d.stuckMs) {
+          if (dNow > check.d - 0.5 && !steps) { digOut(); continue }
           if (dNow > check.d - 0.5) {
             byHand = now + d.byHandMs; log('reflex', 'no closer to dry land: swimming there by hand')
             try { bot.pathfinder.setGoal(null) } catch {}
@@ -502,6 +513,14 @@ function createReflexes (ctx) {
     }
   }
 
+  // Nothing moves it (it thinks, digs or waits): it treads water like a player, it does not sink
+  let treading = false
+  function treadWater () {
+    const bot = B(); const moving = bot.pathfinder.isMoving()
+    if (treading && (moving || !bot.entity.isInWater)) { treading = false; if (!moving) bot.setControlState('jump', false) }
+    if (!bot.entity.isInWater || bot.entity.onGround || moving || ['forward', 'jump', 'sneak'].some(k => bot.getControlState(k))) return
+    treading = true; bot.setControlState('jump', true)
+  }
   // every 250 ms: lava/fire first, then air, then food
   async function dangerTick () {
     const bot = B()
@@ -509,6 +528,7 @@ function createReflexes (ctx) {
     if (bot.vehicle) return maybeEat() // in a boat: water below is fine
     const r = ctx.reflex()
     if (inHazard()) { if (!r || r.name !== 'escape') bg(escapeHazard()); return }
+    treadWater()
     const air = bot.oxygenLevel
     if (air !== undefined && air < M().dangers.airBelow && (!r || ['surface', 'get out'].includes(r.name)) && !(r && r.byHand) && Date.now() - noAirAt > 2000 && underCeiling()) {
       const way = wayToAir()

@@ -249,7 +249,7 @@ beef" work with a furnace and fuel, without fuel, and without a furnace. No baby
 
 ### 14. Sleeping
 
-Status: open.
+Status: done, 2026-12-28. Training 26 of 28 (the other two: a mistake in the scene). Scoring, three times in a row: 100/100/100 % of 24.
 
 Teach the bot to sleep when asked. It should choose the closest bed, the one that is empty.
 

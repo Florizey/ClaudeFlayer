@@ -1597,7 +1597,7 @@ function miningCommands (ctx, actions, tasks) {
       for (const t of list) for (const [x, y, z] of BESIDE) { const q = t.p.offset(x, y, z); if (q.y <= t.limit) cells.add(key(q)) }
       const some = list.slice(0, 30)
       const guess = q => { let d = Infinity; for (const { p, limit } of some) d = Math.min(d, Math.max(Math.abs(q.y - p.y) - 1, Math.abs(q.x - p.x) + Math.abs(q.z - p.z) - 1, q.y - limit)); return d > 6 ? 8 * d - 36 : 2 * Math.max(0, d) } // far away: straight there; close by: the cheapest one
-      if (await stairs.go(q => cells.has(key(q)), guess, token, { enough })) return true
+      if (await stairs.go(q => cells.has(key(q)), guess, token, { enough: () => enough() || lacksTool(args.block) })) return true
     }
     // the ground is too shallow or wet for the full depth: one less, but still a staircase
     if (deep.y < deep.entry - 1) { deep.y++; return mineUnder(look, args, token, enough) }

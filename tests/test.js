@@ -631,6 +631,11 @@ CASES['a staircase never stands on pointed dripstone'] = async t => {
   t.world({ at: [0.5, 64, 0.5], blocks: [...tips, ...Array.from({ length: 4 }, (_, i) => [6 + i, 58, 2, 'stone'])], inv: { stone_pickaxe: 1 } }); t.order('get 2 stone')
   t.is(await t.cmd('mine', { block: 'stone', count: 2 }), 'mined 2/2 stone'); const { path } = await t.info(); t.is(path.filter(k => { const [, y, z] = k.split(',').map(Number); return y === 62 && z !== 2 }), [])
 }
+CASES['the pickaxe breaks on the way down to an ore: a new one at once, never on with the bare hand'] = async t => {
+  const rock = []; for (let x = -2; x <= 14; x++) for (let z = -2; z <= 4; z++) for (let y = 50; y <= 63; y++) rock.push([x, y, z, x === 12 && y === 52 && z === 1 ? 'iron_ore' : 'stone'])
+  t.world({ at: [0.5, 64, 0.5], blocks: rock, inv: { stone_pickaxe: 1, oak_log: 3, cobblestone: 6 }, set: { breakAfter: 8 } }); t.order('get 1 iron')
+  t.has(await t.cmd('bring', { player: 'P', block: 'iron_ore', count: 1, last: true }), 'gave 1 raw_iron'); t.is((await t.info()).trace.filter(x => x === 'bare hand').length, 0)
+}
 CASES['the pickaxe breaks underground: comes back up and asks for one'] = async t => {
   t.world({ at: [0.5, 64, 0.5], blocks: Array.from({ length: 24 }, (_, i) => [4 + i % 8, 59 + Math.floor(i / 8), 2, 'stone']), inv: { stone_pickaxe: 1 }, set: { breakAfter: 14 } }); t.order('get 20 stone')
   t.has(await t.cmd('mine', { block: 'stone', count: 20 }), 'stone needs a pickaxe'); t.is([(await t.info()).at, t.said.at(-1)], ['0,64,0', 'I need a pickaxe for this.'])

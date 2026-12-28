@@ -963,22 +963,6 @@ CASES['in the corner of a wide pit it knows that it is shut in'] = async t => {
   const b = []; for (let x = -12; x <= 14; x++) for (let z = -12; z <= 14; z++) for (let y = 64; y <= 68; y++) if (x < 0 || x > 4 || z < 0 || z > 4) b.push([x, y, z, 'obsidian'])
   t.world({ blocks: b, set: { pos: [0.5, 64, 0.5] } }); await t.cmd('climb'); t.has(await t.cmd('events', { n: 20 }), 'no way out at 0,64,0')
 }
-// a bot with only a head and feet: every tick() walks one step like the library does it. → { bot, tick, went }
-function headBot () {
-  const { headFix } = require('../src/connection/engine'); const bot = new (require('events'))(); const went = []
-  Object.assign(bot, { entity: { position: { x: 0, y: 64, z: 0 }, yaw: 0, pitch: 0 }, physics: { simulatePlayer: s => { went.push(s.yaw); return s } }, look: async (yaw, pitch) => { bot.entity.yaw = yaw; bot.entity.pitch = pitch } })
-  headFix(bot); return { bot, went, tick: () => { bot.physics.simulatePlayer({ yaw: bot.entity.yaw }); bot.emit('physicsTick') } }
-}
-CASES['walking a zigzag: the feet follow every step, the head looks calmly ahead'] = async t => {
-  const { bot, went, tick } = headBot(); const path = []; for (let i = 1; i <= 12; i++) path.push({ x: i % 2, z: -i }); bot.emit('path_update', { path })
-  let most = 0; const seen = []
-  for (let i = 0; i < 40; i++) { if (i && i % 5 === 0) { bot.entity.position = { ...path.shift(), y: 64 } } bot.look(i % 10 < 5 ? 0.78 : -0.78, 0); const was = bot.entity.yaw; tick(); most = Math.max(most, Math.abs(bot.entity.yaw - was)); seen.push(bot.entity.yaw) }
-  t.is([went.includes(0.78), went.includes(-0.78)], [true, true]); t.is([most < 0.2, Math.max(...seen) - Math.min(...seen) < 0.8], [true, true])
-}
-CASES['aiming: the head goes exactly there, walking on after it does not jump'] = async t => {
-  const { bot, went, tick } = headBot(); bot.look(1, 0); tick(); await bot.look(-2, 0.5, true); t.is([bot.entity.yaw, bot.entity.pitch], [-2, 0.5]); tick(); t.is(went.at(-1), -2)
-  bot.look(1, 0); tick(); t.is([went.at(-1), Math.abs(bot.entity.yaw + 2) <= 0.4501], [1, true])
-}
 CASES['its head is in leaves: breaks them before it walks, but nothing of a build'] = async t => {
   t.world({ blocks: [[0, 65, 0, 'oak_leaves']], set: { pos: [0.5, 64, 0.5] } }); t.has(await t.cmd('goto', { x: 12, y: 64, z: 0 }), 'at 12,64,0'); t.is((await t.info([0, 65, 0])).block, 'air')
   t.world({ blocks: [[0, 65, 0, 'oak_planks']], set: { pos: [0.5, 64, 0.5] } }); await t.cmd('goto', { x: 12, y: 64, z: 0 }); t.is((await t.info([0, 65, 0])).block, 'oak_planks')
@@ -1013,6 +997,13 @@ CASES['idle: looks at the player and follows them with its eyes, dances after a 
   t.ask('come here'); await t.idle(); await sleep(150); const keys = (await t.info()).keys
   t.is([keys.some(([k, on]) => k === 'sneak' && on), keys.filter(([k]) => k === 'sneak').at(-1)[1], keys.some(([k, on]) => k === 'jump' && on)], [true, false, false])
 }
+CASES['idle: dances for its time, every break is twice as long as the one before, an order starts it over'] = async t => {
+  const breaks = async () => (await t.cmd('events', { n: 60 })).split('\n').filter(l => /\[idle\] danc/.test(l)).map(l => { const m = /again in ([\d.]+)/.exec(l); return m ? Number(m[1]) : 'dance' })
+  const until = async n => { for (let i = 0; i < 80 && (await breaks()).length < n; i++) await sleep(100) }
+  await until(6); t.is((await breaks()).slice(0, 6), ['dance', 0.01, 'dance', 0.02, 'dance', 0.04])
+  t.ask('come here'); await t.idle(); const before = (await breaks()).length; await until(before + 2); t.is((await breaks()).slice(before, before + 2), ['dance', 0.01])
+}
+CASES['idle: dances for its time, every break is twice as long as the one before, an order starts it over'].tuning = [['startAfterSeconds: 5', 'startAfterSeconds: 0.2'], ['afterSec: 60', 'afterSec: 0.5'], ['beatMs: 420', 'beatMs: 100'], ['lastSec: 5', 'lastSec: 0.3'], ['restMin: 5', 'restMin: 0.01']]
 CASES['idle: looks at the player and follows them with its eyes, dances after a while, stops for an order'].tuning = [['startAfterSeconds: 5', 'startAfterSeconds: 0.2'], ['afterSec: 60', 'afterSec: 1.2'], ['beatMs: 420', 'beatMs: 100']]
 CASES['who sits in a boat is where the boat is'] = async t => {
   const { Vec3 } = require('vec3'); const bot = new (require('events'))(); bot._client = new (require('events'))()

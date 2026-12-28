@@ -99,8 +99,9 @@ module.exports = {
       { type: 'followNearestPlayer', distance: 7 }
     ],
     face: { range: 16 }, // standing by: looks at the face of the nearest player this close, and follows it
-    // in the same place for afterSec without an order: a little dance of so many beats, then a break of restSec. Never a jump
-    dance: { afterSec: 60, beatMs: 420, beats: [12, 24], restSec: [20, 60] }
+    // in the same place for afterSec without an order: a dance of lastSec, then a break of restMin minutes.
+    // Still idle: again, and every break is twice as long as the one before. An order starts it all over. Never a jump
+    dance: { afterSec: 60, beatMs: 420, lastSec: 5, restMin: 5 }
   },
 
   // Giving, collecting drops, chests, crafting.

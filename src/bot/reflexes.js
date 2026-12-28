@@ -630,10 +630,12 @@ function createIdle (ctx) {
 
   // ---- standing by: eyes on the nearest player, and after a minute in the same place a little dance
   let stood = null // in the same place since: { pos, t }
-  let dancing = false; let restUntil = 0
+  let dancing = false; let restUntil = 0; let dances = 0 // since the last order
+  const rested = () => { dances = 0; restUntil = 0 }
   const between = ([a, b]) => a + Math.random() * (b - a)
   const free = () => ctx.spawned() && enabled && !paused && active && !ctx.task() && !ctx.reflex() && !ctx.isEating() && !B().vehicle
   function watch () {
+    if (ctx.task()) rested()
     if (!free()) { stood = null; return }
     const bot = B(); const cfg = ctx.opt('idle'); const now = Date.now()
     if (!stood || stood.pos.distanceTo(bot.entity.position) > 1) stood = { pos: bot.entity.position.clone(), t: now }
@@ -643,14 +645,14 @@ function createIdle (ctx) {
     if (p) bot.lookAt(p.position.offset(0, p.eyeHeight || p.height * 0.9, 0)).catch(() => {})
   }
   // Shift in a rhythm, swaying, now and then once around. Ends at once for an order, a danger, or when it has to walk
-  async function dance ({ beatMs, beats, restSec }) {
+  async function dance ({ beatMs, lastSec, restMin }) {
     const bot = B(); const here = bot.entity.position.clone(); let base = bot.entity.yaw; let yaw = base; let last = ''
     dancing = true; log('idle', 'dancing')
-    const on = () => free() && !bot.pathfinder.isMoving() && bot.entity.position.distanceTo(here) < 1
+    const end = Date.now() + lastSec * 1000; const on = () => Date.now() < end && free() && !bot.pathfinder.isMoving() && bot.entity.position.distanceTo(here) < 1
     const shift = down => bot.setControlState('sneak', down)
-    const turn = async (to, ms) => { // softly, like with a mouse. The pitch is never exactly 0: that means walking (engine.js)
+    const turn = async (to, ms) => { // softly
       const from = yaw; const t0 = Date.now()
-      for (let part = 0; part < 1 && on();) { part = Math.min(1, (Date.now() - t0) / ms); yaw = from + (to - from) * (1 - Math.cos(Math.PI * part)) / 2; bot.look(yaw, 0.05).catch(() => {}); await sleep(50) }
+      for (let part = 0; part < 1 && on();) { part = Math.min(1, (Date.now() - t0) / ms); yaw = from + (to - from) * (1 - Math.cos(Math.PI * part)) / 2; bot.look(yaw, 0).catch(() => {}); await sleep(50) }
     }
     const moves = {
       sway: async () => { for (let i = 0; i < 4 && on(); i++) { shift(i % 2 === 0); await turn(base + (i % 2 ? -1 : 1) * between([0.3, 0.6]), beatMs) } },
@@ -658,12 +660,14 @@ function createIdle (ctx) {
       spin: async () => { const way = Math.random() < 0.5 ? 1 : -1; shift(false); await turn(base + way * 2 * Math.PI, 4 * beatMs); base += way * 2 * Math.PI; shift(true); await sleep(beatMs / 2); shift(false) }
     }
     try {
-      for (let beat = 0, end = between(beats); beat < end && on(); beat += 4) {
+      while (on()) {
         const names = Object.keys(moves).filter(n => n !== last); last = names[Math.floor(Math.random() * names.length)]
         await moves[last]()
       }
-      shift(false); if (on()) await turn(base, beatMs)
-    } finally { shift(false); dancing = false; restUntil = Date.now() + between(restSec) * 1000 }
+    } finally {
+      shift(false); dancing = false
+      if (!ctx.task()) { const min = restMin * 2 ** dances++; restUntil = Date.now() + min * 60000; log('idle', `danced, again in ${min} min`) }
+    }
   }
   setInterval(watch, 100).unref()
 
@@ -717,7 +721,7 @@ function createIdle (ctx) {
     tick,
     isPaused: () => paused || !enabled,
     pause: () => { paused = true }, // a player said stop: stay put until the next order
-    onOrder: () => { active = false; paused = false; lost = null }, // a new order ends the pause
+    onOrder: () => { active = false; paused = false; lost = null; rested() }, // a new order ends the pause
     setEnabled: on => { enabled = on; paused = false; return enabled },
     reset: () => { patrolIndex = 0; following = null }, // idle settings changed
     status: () => active ? 'running' : !enabled ? 'off' : paused ? 'paused (stopped by player)' : 'waiting'

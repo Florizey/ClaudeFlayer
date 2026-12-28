@@ -83,8 +83,12 @@ class Scene {
   async arena () {
     for (const [x, z] of [[-20, -42], [20, -42], [-20, 42], [20, 42]]) await this.surface(this.o[0] + x, this.o[2] + z)
     this.yard = 16
+    // what appears right beside a player counts as built by them and is protected: they float high above meanwhile
+    for (const who of [this.P, this.W]) { await this.rc(`effect give ${who} slow_falling 6 0 true`); await this.put(who, this.at(0, 25, 0)) }
+    await sleep(400)
     for (const y of [0, 14]) await this.fill(this.at(-16, y, -16), this.at(16, y + 13, 16), 'air')
     await this.fill(this.at(-16, -12, -16), this.at(16, -2, 16), 'stone'); await this.fill(this.at(-16, -1, -16), this.at(16, -1, 16), 'grass_block')
+    await sleep(300)
     await this.both()
   }
   async trees (n, around = this.o) {

@@ -231,6 +231,31 @@ const inHouse = what => ({ level: 3, group: 'houses', sec: 90, make: (r, seed) =
 } })
 const sameFloor = async s => { const [a, b] = [await s.pos(s.W), await s.pos(s.P)]; return Math.abs(a[1] - b[1]) > 1.5 ? `on another floor: ${a[1].toFixed(0)}, the player ${b[1].toFixed(0)}` : null }
 
+// ---- giant trees, 2 x 2 logs thick. The player gets the wood, nothing of the trunk hangs in the air, no dangerous fall.
+// mega_pine is only for scoring
+const giant = n0 => ({ level: 4, group: 'giants', sec: 240, make: (r, seed) => {
+  const n = n0 || r.int(10, 40); const kind = r.pick(seed >= OFFSET.score ? ['mega_spruce', 'mega_jungle_tree', 'mega_pine'] : ['mega_spruce', 'mega_jungle_tree']); const log = /jungle/.test(kind) ? 'jungle_log' : 'spruce_log'; const x = r.int(4, 7); const z0 = r.int(-6, -2); const zs = n > 40 ? [z0, z0 + 10] : [z0 + 3] // two of them for a stack: some are low
+  const high = (s, block, more) => s.fill(s.at(-16, 28, -16), s.at(16, 55, 16), block, more)
+  return {
+    say: [`bring me ${n} wood`],
+    setup: async s => {
+      await s.arena(); await high(s, 'air')
+      for (const who of [s.P, s.W]) await s.put(who, s.at(-14, 0, 14)); await new Promise(resolve => setTimeout(resolve, 700)) // what appears right beside them would count as built by a player
+      for (const z of zs) {
+        await s.fill(s.at(x - 1, -1, z - 1), s.at(x + 2, -1, z + 2), 'dirt')
+        for (let i = 0; !/^Placed/.test(await s.rc(`place feature minecraft:${kind} ${s.at(x, 0, z).join(' ')}`)); i++) if (i > 60) throw new Error(`${kind} did not grow`)
+      }
+      await s.fill(s.at(-9, 0, -1), s.at(-7, 9, 1), 'air'); await new Promise(resolve => setTimeout(resolve, 1500)); await s.put(s.P, s.at(-8, 0, 0)); await s.put(s.W, s.at(0, 0, 0)); await s.give(s.W, 'stone_axe', 1)
+    },
+    check: async s => {
+      const bad = await got(n, LOG)(s); let gap; let hangs = 0
+      for (const z of zs) for (let y = gap = -1; y < 45; y++) { const m = /filled (\d+)/i.exec(await s.fill(s.at(x, y, z), s.at(x + 1, y, z + 1), 'air', `replace ${log}`)); if (y < 0) continue; if (!m) gap = gap < 0 ? y : gap; else if (gap >= 0) hangs += Number(m[1]) }
+      await high(s, 'air')
+      return bad ? `${bad} (${kind})` : hangs ? `${hangs} logs of the trunk hang above ${gap} (${kind})` : null
+    }
+  }
+} })
+
 // Creepers that come while it works, the player is in creative mode: they go for the bot. Not hurt, and the order gets done
 const creeps = (n, where) => ({ level: 3, group: 'creepers', hostile: true, sec: 150, make: r => {
   const [say, item, many] = where === 'tunnel' ? ['stone', ['cobblestone', 'stone'], r.int(3, 6)] : r.pick([['dirt', ['dirt'], r.int(4, 10)], ['wood', LOG, 3]]); let hurt = 0; let died = 0
@@ -284,6 +309,7 @@ const KINDS = {
   ...MANY,
   creeperLand: creeps(1), creeperMany: creeps(3), creeperWater: creeps(1, 'water'), creeperTunnel: creeps(1, 'tunnel'),
   houseCome: inHouse('come'), houseStore: inHouse('store'), houseFetch: inHouse('fetch'),
+  giant64: giant(64), giantFew: giant(),
   babies: young(), onlyBabies: young(true), toolRight: tools(true), toolNone: tools(false),
   closeIdle: closeBy('come here'), closeFollow: closeBy('follow me'),
   ...IDLE,

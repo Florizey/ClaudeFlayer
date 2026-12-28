@@ -149,6 +149,9 @@ module.exports = {
     dropMaxAgeSec: 180, // long jobs: collect in between once a drop is this old (the game removes it after 300)
     nextNearLast: false, // true: take the block closest to the last one dug (finish one tree/vein first)
     treeThinkMs: 1000, // plan the way to a log of the tree it stands at no longer than this
+    // Giant trees, 2 x 2 logs thick and at least this high: up a spiral staircase inside the trunk, one log in four is the stair. It goes
+    // only as high as the order needs and leaves the stairs, or, when no more than `spare` logs would be left, takes all of it
+    giant: { from: 10, highest: 40, spare: 24 },
     treeTries: 4, // this many logs of one tree in a row out of reach: on to the next tree
 
     // Every dig is checked: the server has to confirm that the block is gone, otherwise it is hit again.

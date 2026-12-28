@@ -97,7 +97,8 @@ stops, picks all of them up (those that are not in its inventory already), and o
 
 ### 4. Finding its way in buildings
 
-Status: open
+Status: done, 2026-12-28 (`buildings` in `src/bot/movement.js`). Two houses only for scoring, before → after: 60 → 100/100/96.7 % of 30,
+buildings changed (doors left open) 5 of 30 → 0 of 90.
 
 The bot gets stuck in buildings of players. It should remember them, move through them and not get stuck: open doors (and close
 them), find chests, go up and down stairs, and so on. Build some reference houses on the test server and start with those.

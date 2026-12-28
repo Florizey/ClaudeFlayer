@@ -984,7 +984,7 @@ function walking (ctx, stairs) {
     }
   }
 
-  return { B, v, key, S, smartGoto, resolveTarget, explore, reachPlayer, walkOrGiveUp, dryFirst, swimTo, isBase, baseOf, goToBase, scanBase, stairs }
+  return { B, v, key, S, smartGoto, resolveTarget, explore, reachPlayer, step: house.step, walkOrGiveUp, dryFirst, swimTo, isBase, baseOf, goToBase, scanBase, stairs }
 }
 
 // ================================================================ boats: with the player into the boat, and out again
@@ -1235,7 +1235,7 @@ function buildings (ctx, { B, S, walkUnlessStalled }) {
     }
     return false
   }
-  return { plan, go }
+  return { plan, go, step }
 }
 
 // ================================================================ commands

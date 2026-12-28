@@ -1081,6 +1081,63 @@ function miningCommands (ctx, actions, tasks) {
     const [low] = restOfTree(args, ids).sort((x, y) => x.y - y.y)
     return low ? B().blockAt(low) : b
   }
+  // ---- giant trees. Step k: it stands at height k in column k % 4 (they go around), on the log left there four steps before, and has
+  // three free: k, k + 1 and k + 2. → the trunk this log belongs to, or null: { low, high, cols (in a circle), name, logs }
+  const RING = [[0, 0], [1, 0], [1, 1], [0, 1]]
+  function giantAt (p, name) {
+    const g = S('mining').giant; const is = (x, y, z) => (B().blockAt(v(x, y, z)) || {}).name === name
+    for (const [dx, dz] of RING) {
+      const cols = RING.map(([x, z]) => [p.x - dx + x, p.z - dz + z]); const any = y => cols.some(([x, z]) => is(x, y, z))
+      let low = p.y; let high = p.y
+      while (p.y - low < g.highest && any(low - 1)) low--
+      while (high - low < g.highest && any(high + 1)) high++
+      if (high - low + 1 < g.from) continue
+      const logs = []; const per = cols.map(() => 0)
+      for (let y = low; y <= high; y++) cols.forEach(([x, z], i) => { if (is(x, y, z)) { logs.push(v(x, y, z)); per[i]++ } })
+      if (Math.min(...per) >= (high - low + 1) / 5) return { low, high, cols, name, logs } // all four columns, also when the stairs are cut already
+    }
+    return null
+  }
+  // up inside the trunk and down again → true: something was cut; false: not a giant tree, or this one does not work that way
+  async function giantTree (args, b, dugOne, token) {
+    const bot = B(); const total = args.count || 1; args.giants = args.giants || new Set()
+    const t = giantAt(b.position, b.name); if (!t) return false
+    const id = `${t.cols[0]}`; if (args.giants.has(id) || t.logs.some(p => ctx.isProtected(p))) return false
+    const solid = p => { const q = bot.blockAt(p); return !!q && q.boundingBox === 'block' }
+    const wood = p => solid(p) && !/_leaves$/.test(bot.blockAt(p).name) // leaves can be cut
+    const me = stairs.feet(); const before = args.done
+    // where to start and which way around: from the ground beside it, and every stair has something to stand on
+    let best = null
+    for (const turn of [1, 3]) for (let first = 0; first < 4; first++) for (let low = t.low; low <= t.low + 2; low++) {
+      const at = k => { const [x, z] = t.cols[(first + k * turn) % 4]; return v(x, low + k, z) }
+      const top = t.high - low; if (!solid(at(0).offset(0, -1, 0))) continue
+      let whole = true; for (let k = 1; k <= top - 1 && whole; k++) whole = solid(at(k).offset(0, -1, 0))
+      if (!whole) continue
+      const c = at(0); const inside = me.equals(c) || [...Array(top).keys()].find(k => at(k).equals(me))
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const from = c.offset(dx, 0, dz); if (args.giants.has(key(from)) || t.cols.some(([x, z]) => x === from.x && z === from.z)) continue
+        if (inside === undefined || inside === false) { if (!solid(from.offset(0, -1, 0)) || wood(from) || wood(from.offset(0, 1, 0))) continue }
+        const far = inside === true || inside >= 0 ? 0 : from.distanceTo(me); if (!best || far < best.far) best = { far, at, from, top, k: inside === true ? 0 : inside }
+      }
+    }
+    if (!best) { args.giants.add(id); log('mine', `giant tree at ${key(t.logs[0])}: no place to start the stairs`); return false }
+    const { at, from, top } = best; const all = t.logs.length - (total - args.done) <= S('mining').giant.spare
+    const cut = async p => { const q = bot.blockAt(p); if (!q || q.boundingBox === 'empty') return; await stairs.digBlock(p, token); if (q.name === t.name) dugOne(q) }
+    let k = best.k
+    try {
+      if (!(k >= 0)) { await smartGoto(new goals.GoalBlock(from.x, from.y, from.z), token); k = -1; log('mine', `giant tree at ${key(t.logs[0])}, ${t.high - t.low + 1} high: up inside the trunk${all ? ', all of it' : ''}`) }
+      const move = async (a, c) => { if (!await actions.step(a, c, token)) throw new Error(`did not get from ${key(a)} to ${key(c)}`) }
+      while (k < top - 1 && (all || args.done < total)) {
+        for (const up of [1, 2, 0]) await cut(at(k + 1).offset(0, up, 0)) // the face it sees first
+        await move(k < 0 ? from : at(k), at(k + 1)); k++
+      }
+      if (all) for (const [x, z] of t.cols) for (let y = at(k).y + 3; y >= at(k).y; y--) await cut(v(x, y, z)) // the top
+      for (; k > 0; k--) { await move(at(k), at(k - 1)); if (all) await cut(at(k).offset(0, -1, 0)) } // down, and the stair it stood on
+      if (all && k === 0) for (const y of [1, 0]) for (const [x, z] of t.cols) await cut(v(x, t.low + y, z)) // the stump
+      if (k === 0) await move(at(0), from)
+    } catch (e) { check(token); args.giants.add(k < 0 ? key(from) : id); log('mine', `giant tree: ${e.message}`); return k < 0 || args.done > before } // not to this side: from another one
+    return args.done > before
+  }
   function missedLog (args, b, why) {
     const t = args.tree
     log('mine', `cannot get ${b.name} at ${key(b.position)}: ${why}`)
@@ -1252,6 +1309,7 @@ function miningCommands (ctx, actions, tasks) {
             args.last = b.position
             args.spots.set(key(b.position), { pos: b.position, at: Date.now() })
           }
+          const oneKind = b => { if (S('mining').oneKind.includes(args.block)) { args.group = args.block; args.block = b.name; id = blockIds(b.name) } } // stay with the first kind it got
           // back to the surface; it stays down only when a player stops it
           const goUp = async () => { if (stairs.underground()) await stairs.climbOut(token) }
           try {
@@ -1339,6 +1397,7 @@ function miningCommands (ctx, actions, tasks) {
                 if (full() || (first && Date.now() - first.at > s.dropMaxAgeSec * 1000)) await collect()
                 continue
               }
+              if (s.nextNearLast && await giantTree(args, b, dugOne, token)) { if (args.done) oneKind(b); await collect(); continue }
               if (s.nextNearLast) b = startTree(args, b, [].concat(id))
               const near = s.nextNearLast && bot.entity.position.distanceTo(b.position) < 10 // at the tree: no way within a second means out of reach
               try { await digAt(b, token, answers.get(args) === true, near ? S('mining').treeThinkMs : 0) } catch (e) {
@@ -1351,7 +1410,7 @@ function miningCommands (ctx, actions, tasks) {
               }
               args.fails = 0; if (args.tree) args.tree.fails = 0
               dugOne(b)
-              if (S('mining').oneKind.includes(args.block)) { args.group = args.block; args.block = b.name; id = blockIds(b.name) } // stay with the first kind it got
+              oneKind(b)
               forgetCollected(args.spots, s.pickupRadius, args.item)
               const [oldest] = args.spots.values() // drops vanish after 5 minutes
               if (full() || (oldest && Date.now() - oldest.at > s.dropMaxAgeSec * 1000)) await collect()

@@ -537,6 +537,14 @@ CASES['reach from the ground is that of the game'] = async t => {
   set(6, 65, 6, 'stone'); for (const [x, y, z] of [[5, 65, 6], [7, 65, 6], [6, 65, 5], [6, 65, 7], [6, 64, 6], [6, 66, 6]]) set(x, y, z, 'dirt') // walled in: not in view
   const g = digGoal(goals, new Vec3(6, 65, 6), world); t.is([[3, 6], [6, 3], [8, 8]].some(([x, z]) => g.isEnd(new Vec3(x, 64, z))), false)
 }
+CASES['a giant tree: up inside the trunk, only as high as needed, or all of it'] = async t => {
+  const trunk = high => Array.from({ length: high * 4 }, (_, i) => [10 + (i % 2), 64 + Math.floor(i / 4), 3 + (Math.floor(i / 2) % 2), 'spruce_log'])
+  const left = async high => { const per = []; for (let y = 64; y < 64 + high; y++) { let n = 0; for (const [x, z] of [[10, 3], [11, 3], [10, 4], [11, 4]]) if ((await t.info([x, y, z])).block === 'spruce_log') n++; per.push(n) } return per }
+  t.world({ blocks: trunk(20) }); t.order('get 12 wood'); t.is(await t.cmd('mine', { block: 'wood', count: 12 }), 'mined 12/12 spruce_log')
+  const some = await left(20); t.is([some.reduce((a, b) => a + b), some.every(n => n > 0), (await t.info()).at.split(',')[1]], [68, true, '64']) // the stairs carry the rest, and it is down again
+  t.world({ reset: true, blocks: trunk(14) }); t.order('get 50 wood'); t.has(await t.cmd('mine', { block: 'wood', count: 50 }), 'mined 5')
+  t.is([(await left(14)).reduce((a, b) => a + b), (await t.info()).at.split(',')[1]], [0, '64'])
+}
 CASES['any wood: an unreachable tree does not decide the kind'] = async t => {
   t.world({ blocks: [[3, 64, 3, 'jungle_log'], ...trees('birch', 3)], set: { failWalks: 1 } }); t.order('bring me 2 logs of any type')
   t.is(await t.cmd('bring', { player: 'P', block: 'wood', count: 2, last: true }), 'gave 2 birch_log of 2 asked')

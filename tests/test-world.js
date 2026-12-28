@@ -24,12 +24,12 @@ function createBot () {
   const P = player(2, 'P', 5); const Q = player(3, 'Q', 8)
   let refuse = 0; let abort = 0
   const name = p => (blocks.get(K(p)) || '').split(':')[0] || (p.y < 63 ? 'dirt' : p.y < 64 ? 'grass_block' : 'air')
-  let grabs = 0; let slips = 0; let slipped = false // this many walks end in the water
+  let grabs = 0; let slots = 36; let slips = 0; let slipped = false // this many walks end in the water
   const spawnItem = (n, c, position) => { const e = { id: ++ids, type: 'other', name: 'item', position, isValid: true, n: c, getDroppedItem: () => ({ name: n, count: e.n }) }; bot.entities[e.id] = e; return e }
   const remove = e => { e.isValid = false; delete bot.entities[e.id] }
   bot._client = new EventEmitter()
   const collect = (who, e) => bot._client.emit('collect', { collectorEntityId: who.id, collectedEntityId: e.id, pickupItemCount: e.n }) // the server says who took how many
-  const pick = () => { for (const e of Object.values(bot.entities)) if (e.name === 'item' && e.position.distanceTo(bot.entity.position) < 1.6) { trace.push('pick'); collect(bot.entity, e); bot.emit('playerCollect', bot.entity, e); add(e.getDroppedItem().name, e.n); remove(e) } }
+  const pick = () => { for (const e of Object.values(bot.entities)) if (e.name === 'item' && e.position.distanceTo(bot.entity.position) < 1.6 && (slots > bot.inventory.items().length || inv[e.getDroppedItem().name] % 64)) { trace.push('pick'); collect(bot.entity, e); bot.emit('playerCollect', bot.entity, e); add(e.getDroppedItem().name, e.n); remove(e) } }
   // a goal without a place (away from something): the nearest spot on the ground that fits
   const nearestFor = g => { const me = bot.entity.position; let best = null; for (let x = -40; x <= 40; x++) for (let z = -40; z <= 40; z++) { const q = me.offset(x, 0, z); if (g.isEnd(q) && (!best || q.distanceTo(me) < best.distanceTo(me))) best = q } return best }
   // walking by hand: up a step that is in the way, down one or two where nothing is below
@@ -39,7 +39,7 @@ function createBot () {
   Object.assign(bot, {
     username: 'Bot', version: 'test', registry, health: 20, food: 20, oxygenLevel: 20, game: { dimension: 'overworld', serverViewDistance: 5 }, time: { timeOfDay: 0 },
     entity: { id: 1, position: new Vec3(0, 64, 0), velocity: new Vec3(0, 0, 0), yaw: 0, eyeHeight: 1.62, onGround: true, isInWater: false }, players: { Bot: {}, P: { username: 'P', entity: P }, Q: { username: 'Q', entity: Q } }, world: { raycast: eye => blind ? { position: eye.offset(-0.5, -0.5, -0.5) } : null },
-    inventory: { slots: [], emptySlotCount: () => 20, items: () => Object.entries(inv).flatMap(([n, c]) => { const out = []; for (; c > 0; c -= 64) out.push({ name: n, type: registry.itemsByName[n].id, count: Math.min(64, c) }); return out }) },
+    inventory: { slots: [], emptySlotCount: () => slots - bot.inventory.items().length, items: () => Object.entries(inv).flatMap(([n, c]) => { const out = []; for (; c > 0; c -= 64) out.push({ name: n, type: registry.itemsByName[n].id, count: Math.min(64, c) }); return out }) },
     loadPlugin: p => plugins.push(p), quit () {}, clearControlStates () {}, stopDigging () {}, setControlState: (k, on) => { (world.keys = world.keys || []).push([k, on]); if (world.keys.length > 400) world.keys.shift(); if (k === 'forward' && on && slipped) bot.entity.isInWater = false; if (k === 'forward' && on && looked) { bot.entity.position = onFeet(new Vec3(looked.p.x, Math.round(looked.p.y - 1.6), looked.p.z)); path.push(K(bot.entity.position)); pick() } }, lookAt: async p => { looked = { p, t: Date.now() } }, look: async () => {}, unequip: async () => { world.held = null; bot.heldItem = null },
     chat: text => process.send({ said: text }),
     consume: async () => { const f = Object.keys(inv).find(n => registry.foodsByName[n]); add(f, -1); bot.food = 20 },
@@ -86,7 +86,7 @@ function createBot () {
     if (failWalks > 0) { failWalks--; throw new Error('No path to the goal!') } if (hangAt !== null && g.x === hangAt && hangs-- > 0) { await new Promise(resolve => { unhang = resolve }); throw new Error('goal changed') } moveTo(g) } // hangAt: a walk to this x never ends
   }
   process.on('message', m => {
-    if (m.reset) { grabs = 0; chests = {}; fullChests = new Set(); world.hits = []; world.held = null; bot.heldItem = null; blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 1; loseDrops = 0; realDrops = false; detour = 0; hangAt = null; hangs = Infinity; climbCost = 0; path = []; under = 0; breakAfter = 0; trace = []; throws = []; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
+    if (m.reset) { grabs = 0; slots = 36; chests = {}; fullChests = new Set(); world.hits = []; world.held = null; bot.heldItem = null; blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 1; loseDrops = 0; realDrops = false; detour = 0; hangAt = null; hangs = Infinity; climbCost = 0; path = []; under = 0; breakAfter = 0; trace = []; throws = []; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
     if (m.chat) bot.emit('chat', m.chat[0], m.chat[1])
     if (m.inv) inv = { ...m.inv }
     if (m.blocks) for (const [x, y, z, n] of m.blocks) blocks.set(`${x},${y},${z}`, n)
@@ -99,7 +99,7 @@ function createBot () {
     if (m.item) spawnItem(m.item[0], m.item[1], bot.entity.position.offset(...(m.item[2] || [4, 0, 0]))) // [name, count, how far away]
     if (m.at) bot.entity.position = new Vec3(...m.at)
     if (m.pat) P.position = new Vec3(...m.pat) // where player P stands
-    if (m.set) { if ('grabs' in m.set) grabs = m.set.grabs; if ('blind' in m.set) blind = m.set.blind; if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('detour' in m.set) detour = m.set.detour; if ('hangAt' in m.set) hangAt = m.set.hangAt; if ('climbCost' in m.set) climbCost = m.set.climbCost; if ('hangs' in m.set) hangs = m.set.hangs; if ('realDrops' in m.set) realDrops = m.set.realDrops; if ('digMs' in m.set) digMs = m.set.digMs; if ('unloadedDig' in m.set) unloadedDig = m.set.unloadedDig; if ('stuckCraft' in m.set) stuckCraft = m.set.stuckCraft; if (m.set.fullChests) fullChests = new Set(m.set.fullChests.map(p => p.join(','))); if ('inWater' in m.set) bot.entity.isInWater = m.set.inWater; if ('oxygen' in m.set) bot.oxygenLevel = m.set.oxygen; if ('onGround' in m.set) bot.entity.onGround = m.set.onGround; if (m.set.pos) bot.entity.position = new Vec3(...m.set.pos); if ('breakAfter' in m.set) breakAfter = m.set.breakAfter }
+    if (m.set) { if ('slots' in m.set) slots = m.set.slots; if ('grabs' in m.set) grabs = m.set.grabs; if ('blind' in m.set) blind = m.set.blind; if ('takes' in m.set) takes = m.set.takes; if ('food' in m.set) bot.food = m.set.food; if ('failWalks' in m.set) failWalks = m.set.failWalks; if ('loseDrops' in m.set) loseDrops = m.set.loseDrops; if ('detour' in m.set) detour = m.set.detour; if ('hangAt' in m.set) hangAt = m.set.hangAt; if ('climbCost' in m.set) climbCost = m.set.climbCost; if ('hangs' in m.set) hangs = m.set.hangs; if ('realDrops' in m.set) realDrops = m.set.realDrops; if ('digMs' in m.set) digMs = m.set.digMs; if ('unloadedDig' in m.set) unloadedDig = m.set.unloadedDig; if ('stuckCraft' in m.set) stuckCraft = m.set.stuckCraft; if (m.set.fullChests) fullChests = new Set(m.set.fullChests.map(p => p.join(','))); if ('inWater' in m.set) bot.entity.isInWater = m.set.inWater; if ('oxygen' in m.set) bot.oxygenLevel = m.set.oxygen; if ('onGround' in m.set) bot.entity.onGround = m.set.onGround; if (m.set.pos) bot.entity.position = new Vec3(...m.set.pos); if ('breakAfter' in m.set) breakAfter = m.set.breakAfter }
     if (m.set) { if ('slips' in m.set) slips = m.set.slips; if ('refuse' in m.set) refuse = m.set.refuse; if ('abort' in m.set) abort = m.set.abort }
     if (m.boat) { // [x, who sits in it]
       const e = { id: ++ids, type: 'other', name: 'oak_boat', position: new Vec3(m.boat[0], 64, 0), isValid: true, passengers: [] }; bot.entities[e.id] = e

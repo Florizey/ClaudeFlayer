@@ -105,6 +105,8 @@ module.exports = {
 
   // Giving, collecting drops, chests, crafting.
   items: {
+    // no free slot for what an order gets: asks the player whether it may drop one stack of these, never by itself
+    junk: /^(dirt|coarse_dirt|cobblestone|cobbled_deepslate|stone|deepslate|andesite|diorite|granite|tuff|calcite|gravel|sand|red_sand|netherrack|basalt|blackstone|rotten_flesh|poisonous_potato|\w+_seeds)$/,
     // give: how long the player has to pick the items up after each drop. Too late → the bot takes them back and drops
     // them again (throwDistance: an item thrown at the face lands that many blocks away); after the last one it says `notReceived` with the coordinates. One number per drop.
     handover: { waitsMs: [3000, 5000, 5000, 5000], throwDistance: 3, trackRadius: 6, aimMs: 200, floatMs: 14000 }, // floatMs: what fell into the water comes up half a block a second
@@ -125,6 +127,7 @@ module.exports = {
       confirm: /^(diamond|netherite)_|^(enchanting_table|beacon|jukebox)$/, // valuable: needs the player's yes first (policies.js asks already when the order names it)
       parts: /_planks$|^stick$/, // made on the way when missing
       gather: /^(?!stripped_)\w+_log$/, // cut by itself when missing
+      common: /^cobblestone$/, // of parts that do the same: this one, found everywhere, not the one from deep down
       gatherRounds: 3
     },
     craftRetries: 3, craftSettleMs: 150, // a run that made nothing (ingredients left in the grid) is done again, this many times

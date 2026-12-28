@@ -292,6 +292,19 @@ const tools = has => ({ level: 2, group: 'tools', sec: 150, make: r => { const w
   check: all(got(n, ...[].concat(items)), async s => { if (!has) return null; const used = /damage": (\d+)/.exec(await s.rc(`data get entity ${s.W} Inventory[{id:"minecraft:${tool}"}].components`)); return used && Number(used[1]) >= n - 1 ? null : `used the ${tool} ${used ? used[1] : 0} times for ${n} blocks` })
 } } })
 
+// Everyday situations nobody thinks of: the player walks off, the bag is full, a tool is almost broken, it is hungry, the player is up on a hill or down in a tunnel
+const JUNK = ['andesite', 'diorite', 'granite', 'tuff', 'calcite', 'mud', 'clay_ball', 'flint', 'feather', 'string', 'bone', 'gunpowder', 'wheat_seeds', 'rotten_flesh', 'spider_eye', 'leather', 'paper', 'brick', 'snowball', 'sugar', 'kelp', 'cactus', 'bamboo', 'sugar_cane', 'pumpkin', 'melon_slice', 'cobbled_deepslate', 'netherrack', 'soul_sand', 'basalt', 'blackstone', 'moss_block', 'pointed_dripstone', 'ink_sac', 'red_sand', 'gravel', 'sand', 'glow_ink_sac']
+const life = (level, make) => ({ level, group: 'life', sec: 200, make })
+const LIFE = {
+  walksOff: life(2, r => { const n = r.int(3, 7); const [say, item] = r.pick([['dirt', ['dirt']], ['wood', LOG]]); return { say: [`bring me ${n} ${say}`], setup: async s => { await s.wild(); await s.trees(3) }, during: async s => { await s.sleep(2500); await s.player('walk', { blocks: r.int(25, 40), dir: r.pick(['north', 'south', 'east', 'west']) }) }, check: got(n, ...[].concat(item)) } }),
+  fullBag: life(2, r => { const n = r.int(2, 6); const [say, item] = r.pick([['dirt', ['dirt']], ['wood', LOG]]); return { say: [`bring me ${n} ${say}`], setup: async s => { await s.arena(); await s.put(s.P, s.at(-8, 0, 0)); await s.trees(3); for (const i of JUNK.slice(0, 36)) await s.give(s.W, i, 64) }, check: got(n, ...[].concat(item)) } }),
+  wornTool: life(2, r => { const n = r.int(5, 9); return { say: [`bring me ${n} stone`], setup: async s => { await s.arena(); await s.put(s.P, s.at(-8, 0, 0)); await s.trees(3); await s.fill(s.at(5, 0, -4), s.at(8, 2, 4), 'stone'); await s.rc(`give ${s.W} stone_pickaxe[damage=${131 - r.int(1, 4)}]`) }, check: got(n, 'cobblestone', 'stone') } }),
+  hungry: life(2, r => { const n = r.int(6, 12); return { say: [`bring me ${n} dirt`], setup: async s => { await s.wild(); await s.give(s.W, 'bread', 5); await s.rc(`effect give ${s.W} hunger 6 200 true`); await s.sleep(6500) }, check: all(got(n, 'dirt'), async s => await s.count(s.W, 'bread') < 5 ? null : 'it never ate') } }),
+  onHill: life(3, r => { const h = r.int(4, 8); return { say: ['come here'], setup: async s => { await s.arena(); await s.put(s.W, s.at(12, 0, r.int(-6, 6))); await s.put(s.P, s.at(-14, 0, 14)); await s.sleep(400); for (let y = 0; y < h; y++) await s.fill(s.at(-10, y, -5), s.at(0, y, 5), 'dirt'); await s.sleep(300); await s.put(s.P, s.at(-5, h, 0)) }, check: near(6) } }),
+  inTunnel: life(3, r => { const d = r.int(5, 9); return { say: ['come here'], setup: async s => { await s.arena(); await s.put(s.P, s.at(-14, 0, 14)); await s.put(s.W, s.at(14, 0, 14)); await s.sleep(400); await s.fill(s.at(-6, -d - 1, -1), s.at(12, -d + 1, 1), 'stone'); await s.fill(s.at(-5, -d, 0), s.at(11 - d, -d + 1, 0), 'air'); for (let i = 0; i <= d; i++) await s.fill(s.at(11 - i, -i, 0), s.at(11 - i, 2 - i, 0), 'air'); await s.sleep(300); await s.put(s.P, s.at(-4, -d, 0)) }, check: near(6) } }),
+  stages: life(4, r => { const i = r.pick(['stone_pickaxe', 'stone_axe', 'furnace', 'stone_sword']); return { say: [`make me a ${i.replace('_', ' ')}`], setup: async s => { await s.wild(); await s.trees(4) }, check: got(1, i) } })
+}
+
 // Many blocks of one kind: digs six, picks them up, goes on. The player stands away from it, else they pick the drops up themselves. How many lay around uncollected at most is in the bot's log
 const many = (block, item, kit, setup) => ({ level: 2, group: 'many', sec: 170, make: r => { const n = r.int(13, 20); return { say: [`bring me ${n} ${block}`], setup: async s => { await s.arena(); if (setup) await setup(s, r, n); await s.fill(s.at(-9, 0, -1), s.at(-7, 9, 1), 'air'); await s.put(s.P, s.at(-8, 0, 0)); // not inside a tree
  for (const i of kit) await s.give(s.W, i) }, check: got(n, ...[].concat(item)) } } })
@@ -316,6 +329,7 @@ const KINDS = {
   closeIdle: closeBy('come here'), closeFollow: closeBy('follow me'),
   ...IDLE,
   ...CHOICES,
+  ...LIFE,
   // ================================================================ level 1: the most common orders
   come: { level: 1, make: r => { const d = r.int(12, 28); return { say: [r.pick(['come here', 'come to me please', 'can you come here?'])], setup: async s => { await s.wild(); await s.put(s.W, await s.ground(d * (r() < 0.5 ? -1 : 1), r.int(-8, 8))) }, check: near(5) } } },
   give: { level: 1, make: r => { const n = r.int(1, 12); const i = r.pick(['bread', 'torch', 'arrow', 'cobblestone']); return { say: [`give me ${n} ${i}`], setup: async s => { await s.wild(); await s.give(s.W, i, n + r.int(0, 9)) }, check: got(n, i) } } },

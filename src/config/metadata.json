@@ -23,6 +23,8 @@
     "need": "I need {item}.",
     "needTool": "I need a {item} for this.",
     "askFood": "sorry ma boyz, you got something to eat?",
+    "bagFull": "My bag is full. May I drop some dirt or stone?",
+    "bagFullNo": "My bag is full, I can't carry more.",
     "cant": ["Can't do that. Blocky hands.", "Can't do that. Physics won.", "Can't do that, even with diamonds."],
     "notFound": "Can't find {item}.",
     "partial": "I could only get {got} of {total}.",

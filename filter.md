@@ -41,6 +41,8 @@ Only obvious cases are decided by code. The agent applies the same rules to the 
 - `yes` or `no`, with or without the prefix, only from the player who was asked. No answer in 20 seconds: cancelled.
 - It also asks before it digs into something a player built ("That would break a player build. Continue?").
 - One yes to swimming counts for the rest of that order.
+- The bag is full: "My bag is full. May I drop some dirt or stone?". After a yes it drops one stack of earth, stone or seeds, never
+  anything else. No: it stops there. It never throws anything away without asking.
 
 ## Tone
 

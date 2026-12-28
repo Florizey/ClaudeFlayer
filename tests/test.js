@@ -848,6 +848,15 @@ CASES['a player beside it: goes some steps away before it digs down'] = async t 
   let near = 0; for (let x = -3; x <= 7; x++) for (let z = -5; z <= 5; z++) if ((await t.info([x, 60, z])).block !== 'stone' || (await t.info([x, 63, z])).block !== 'grass_block') near++
   t.is(near, 0)
 }
+CASES['the bag is full: asks whether earth or stone may go, drops one stack after a yes, nothing without'] = async t => {
+  const full = { iron_ingot: 64, cobblestone: 64, tuff: 20 }; const world = { blocks: row('dirt', 6), inv: full, set: { slots: 3, realDrops: true } }
+  t.world({ ...world, inv: { iron_ingot: 64, bread: 9, coal: 9 } }); t.ask('bring me 3 dirt'); await t.idle(); t.is([t.got, t.said.at(-1)], [{}, MSG.bagFullNo]) // nothing it could drop
+  t.world({ reset: true, ...world }); t.ask('bring me 3 dirt'); await t.asked('bagFull'); t.chat('P', 'no'); await t.idle(); t.is([t.got, t.said.at(-1), (await t.info()).inv], [{}, MSG.bagFullNo, full])
+  t.world({ reset: true, ...world }); t.ask('bring me 3 dirt'); await t.asked('bagFull', 2); t.chat('P', 'yes'); await t.idle(); const { inv } = await t.info(); t.is([t.got.dirt, t.said.at(-1), inv.iron_ingot, inv.cobblestone], [3, 'Done', 64, 64])
+}
+CASES['stone tools from nothing: cobblestone, not the stone from deep down'] = async t => {
+  t.world({ blocks: [...row('stone', 6), ...Array.from({ length: 6 }, (_, i) => [3 + i, 63, 8, 'deepslate'])], inv: { stick: 4, crafting_table: 1, wooden_pickaxe: 1 } }); t.ask('make me a stone sword'); await t.idle(20000); t.is([t.got, t.said.at(-1)], [{ stone_sword: 1 }, 'Done'])
+}
 CASES['leaves: any kind, only with shears'] = async t => {
   const leaves = Array.from({ length: 4 }, (_, i) => [6, 64, i, 'birch_leaves'])
   t.world({ blocks: leaves, inv: { shears: 1 } }); t.ask('bring me 3 leaves'); await t.idle(); t.is([t.got, t.said.at(-1)], [{ birch_leaves: 3 }, 'Done'])

@@ -196,7 +196,23 @@ function hands (ctx, { goals, key, walkOrGiveUp, swimTo, v, B }) {
   }
   // what it has more of than `before`, of items that fit the pattern → [{ item, count }]
   const gained = (before, pattern) => { const f = ctx.fits(pattern); return Object.entries(ctx.carried()).map(([item, n]) => ({ item, count: n - (before[item] || 0) })).filter(p => p.count > 0 && f(p.item)) }
+  // Room for what an order gets (name or pattern)? A full bag picks nothing up: the player says whether some earth or stone may go.
+  // Once per order (args.room), then one stack each time it is full again.
+  async function makeRoom (item, args, token) {
+    const bot = B(); const fits = ctx.fits(item); const stacks = () => bot.inventory.items()
+    const room = () => bot.inventory.emptySlotCount() > 0 || stacks().some(i => fits(i.name) && i.count < (i.stackSize || 64))
+    if (room()) return
+    const [junk] = stacks().filter(i => ctx.opt('items').junk.test(i.name) && !fits(i.name)).sort((a, b) => a.count - b.count)
+    const no = () => ctx.fail('the bag is full', { reply: { msg: 'bagFullNo' } })
+    if (!junk || !ctx.hasOrder()) throw no()
+    if (!args.room && !(args.room = await ctx.ask('bagFull', token))) throw no()
+    if (room()) return // meanwhile somebody took something
+    log('items', `the bag is full: drops ${junk.count} ${junk.name}`)
+    ctx.markOwn(new Set(Object.values(bot.entities).map(e => e.id))).catch(() => {})
+    await bot.tossStack(junk); await sleep(300)
+  }
   return {
+    makeRoom,
     fetchDrop,
     gained,
     takeCloseBy,
@@ -468,6 +484,7 @@ function combatCommands (ctx, actions, tasks) {
         if (s.aquatic.test(target)) await ctx.requireSwim(token)
         const count = args.items ? Infinity : args.count || 1
         if (args.before === undefined) { args.before = ctx.countItem(wanted); args.had = ctx.carried(); args.done = 0 }
+        await ctx.makeRoom(wanted, args, token)
         const got = () => ctx.countItem(wanted) - args.before
         const enough = () => args.items ? got() >= args.items : args.done >= count
         let note = ''
@@ -589,7 +606,7 @@ function itemCommands (ctx, actions, tasks) {
       const n = runs(recipe, count)
       steps.push({ name, recipe, runs: n })
       left[name] = (left[name] || 0) + n * (recipe.result.count || 1)
-      const cost = Object.entries(lacks).reduce((sum, [k, c]) => sum + c * (isLog(k) ? 1 : 100), 0) + steps.length / 1000
+      const cost = Object.entries(lacks).reduce((sum, [k, c]) => sum + c * (isLog(k) ? 1 : S('items').craft.common.test(k) ? 90 : 100), 0) + steps.length / 1000
       if (!best || cost < best.cost) best = { steps, lacks, left, cost }
     }
     return best
@@ -1397,6 +1414,7 @@ function miningCommands (ctx, actions, tasks) {
                 ctx.setMoves({ dig: true, scaffold: true }, token); args.maxFeet = null; continue
               }
               if (args.before === undefined) { args.item = args.item || (/^(wood|leaves)$/.test(args.block) ? ctx.itemOf(args.block) : ctx.itemOf(b.name)); args.before = ctx.countItem(args.item) }
+              await ctx.makeRoom(args.item, args, token)
               if (answers.get(args) !== true && needsStairs(b)) {
                 const beside = Object.values(bot.players).map(p => p.entity).find(e => e && e !== bot.entity && e.position.distanceTo(bot.entity.position) < s.besidePlayer)
                 if (beside && !args.aside && !stairs.underground() && look(s.candidatesMax).some(p => flat(p, beside.position) > s.besidePlayer + 3)) { // once: they may come along
@@ -1466,7 +1484,7 @@ function miningCommands (ctx, actions, tasks) {
         if (!args.giveArgs && args.mineArgs.count > 0) {
           try { await tasks.mine(args.mineArgs, token) } catch (e) {
             if (token.cancelled || (e.reply && e.reply.msg === 'needTool')) throw e
-            if (e.ends) refused = e
+            if (e.ends || (e.reply && e.reply.msg === 'bagFullNo')) refused = e
             note = `; mining stopped early: ${e.message}`
           }
         }
@@ -1549,7 +1567,7 @@ const BLOCKS = [buildingCommands, combatCommands, itemCommands, smallCommands, m
 function loadSkills (ctx, movement) {
   const all = { tasks: {}, instant: {} }
   const hand = hands(ctx, { ...movement, goals: ctx.goals })
-  Object.assign(ctx, { gained: hand.gained, takeCloseBy: hand.takeCloseBy, markOwn: hand.markOwn })
+  Object.assign(ctx, { gained: hand.gained, takeCloseBy: hand.takeCloseBy, markOwn: hand.markOwn, makeRoom: hand.makeRoom })
   const actions = { ...movement, fetchDrop: hand.fetchDrop }
   ctx.trapped = movement.stairs.trapped
   for (const c of [movement.commands, hand, ...BLOCKS.map(block => block(ctx, actions, all.tasks))]) {

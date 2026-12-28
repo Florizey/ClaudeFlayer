@@ -785,7 +785,10 @@ function itemCommands (ctx, actions, tasks) {
       async collect (args, token) {
         const { item, player, radius = S('items').collectRadius } = args
         const bot = B(); const wanted = ctx.fits(item || '*')
-        args.had = args.had || ctx.carried()
+        if (!args.had) { // what it picked up by itself right before the order belongs to what lay around
+          args.had = ctx.carried(); const since = Date.now() - S('items').justNowSec * 1000
+          if (player) for (const i of Object.keys(args.had)) args.had[i] = Math.max(0, args.had[i] - ctx.tally.handed(bot.username, n => n === i, since))
+        }
         const from = args.from = args.from || bot.entity.position.clone() // around where it started, it does not wander off
         let n = 0
         const skipped = new Set()

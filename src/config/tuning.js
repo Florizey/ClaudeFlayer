@@ -114,6 +114,7 @@ module.exports = {
     // standing by or following: what falls this close to it is picked up. waitsMs: a thrown item can be taken after two seconds
     closeBy: { range: 3, waitsMs: [500, 2500] },
     dropGiveUpSec: 5, // any drop, also after mining: skip it after this long without getting closer to it
+    justNowSec: 5, // "collect the items": what it picked up by itself this long before is handed over too. Short: a tool it was given stays
     collectMax: 200, // drops picked up per collect: all that lies around; only a stop for a farm that never ends
     containers: /^(chest|trapped_chest|barrel)$/,
     containerSearch: 3, // a chest within this distance of the given spot counts

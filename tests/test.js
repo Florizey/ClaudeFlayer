@@ -948,6 +948,10 @@ CASES['its head is in leaves: breaks them before it walks, but nothing of a buil
   t.world({ blocks: [[0, 65, 0, 'oak_leaves']], set: { pos: [0.5, 64, 0.5] } }); t.has(await t.cmd('goto', { x: 12, y: 64, z: 0 }), 'at 12,64,0'); t.is((await t.info([0, 65, 0])).block, 'air')
   t.world({ blocks: [[0, 65, 0, 'oak_planks']], set: { pos: [0.5, 64, 0.5] } }); await t.cmd('goto', { x: 12, y: 64, z: 0 }); t.is((await t.info([0, 65, 0])).block, 'oak_planks')
 }
+CASES['collect hands over what it picked up by itself right before, not what it had'] = async t => {
+  t.world({ inv: { carrot: 3 } }); t.world({ item: ['carrot', 2, [1.5, 0, 0]] }); await t.cmd('goto', { x: 1, y: 64, z: 0 }) // on its way over them
+  t.world({ item: ['carrot', 1, [4, 0, 0]] }); t.ask('collect the items lying around'); await t.idle(); t.is([t.got, t.said.at(-1)], [{ carrot: 3 }, 'Done'])
+}
 CASES['collect takes everything that lies around, also when it is a lot'] = async t => {
   for (let i = 0; i < 45; i++) t.world({ item: ['dirt', 1, [(i % 9) * 3 - 12, 0, Math.floor(i / 9) * 3 - 6]] })
   t.has(await t.cmd('collect'), 'collected 45 drops')

@@ -109,6 +109,17 @@ is(refused([{ cmd: 'bring', args: { block: 'wood', count: 3 } }]), null, 'a good
 // ================================================================ dependencies: exact versions only
 for (const [n, v] of Object.entries({ ...require('../dependencies/package.json').dependencies, ...require('../dependencies/package.json').devDependencies })) ok(/^(\d+\.\d+\.\d+|file:.*)$/.test(v), `${n}: ${v} is not an exact version`)
 
+// ================================================================ training: fixed orders stay the same when kinds are added, both sets differ
+{
+  const { KINDS, makeSet } = require('./training/scenes'); const { levelOrders, balanced } = require('./training/loop'); const { compare } = require('./training/report')
+  const before = makeSet('train', { each: 2 }); KINDS.someNewKind = { level: 1, make: () => ({}) }; const after = new Map(makeSet('train', { each: 2 }).map(o => [o.id, JSON.stringify(o)])); delete KINDS.someNewKind
+  ok(before.every(o => after.get(o.id) === JSON.stringify(o)), 'a new kind of order changes the old fixed orders')
+  const score = new Set(makeSet('score').map(o => o.seed)); is([score.size, before.some(o => score.has(o.seed))], [Object.keys(KINDS).length, false], 'scoring orders: every kind, none of the training orders')
+  const lvl = Object.keys(KINDS).filter(k => KINDS[k].level === 1); ok(lvl.every(k => levelOrders(1, 5).some(o => o.kind === k)), 'a run of a level leaves a kind out')
+  is(balanced([{ kind: 'a', ok: true }, { kind: 'b', ok: false }, { kind: 'b', ok: false }, { kind: 'b', broke: true }]), 0.5, 'every kind counts the same')
+  const c = compare([{ id: 'x', run: 1, ok: true }, { id: 'y', run: 1, ok: false }], [{ id: 'x', run: 1, ok: true }, { id: 'y', run: 1, ok: true }, { id: 'z', run: 1, ok: false }]); is([c.n, c.up.length, c.down.length], [2, 1, 0], 'comparing two runs')
+}
+
 for (const p of problems) console.log(`FAIL ${p}`)
 console.log(`${count - problems.length}/${count} checks passed`)
 process.exit(problems.length ? 1 : 0)

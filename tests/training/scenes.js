@@ -413,8 +413,16 @@ function fromTask (line) {
 
 // Sets. train: to work on. score: only to measure, its seeds and results are never used to choose a change
 const OFFSET = { train: 0, score: 500000, random: 0 }
-function makeSet (name, { kinds, levels, size, seed = 1 } = {}) {
+const hash = text => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h }
+// Without a seed an order is fixed: words, scene and place of "wood-3" come from its name alone, so that new kinds change no old order
+// and two runs can be compared one by one. each: how many of every kind. 37 and the 105 places share no divisor: no place twice in a kind
+function fixedSet (name, { size, each = 1 }, names) {
+  return Array.from({ length: size || each * names.length }, (_, i) => { const kind = names[i % names.length]; const n = Math.floor(i / names.length) + 1; const id = `${name === 'score' ? 'score-' : ''}${kind}-${n}`; return { id, kind, seed: hash(id), slot: hash(`${name}:${kind}`) % 1e6 + n * 37, fixed: true } })
+}
+function makeSet (name, { kinds, levels, size, each, seed } = {}) {
   const names = Object.keys(KINDS).filter(k => (!kinds || kinds.includes(k) || kinds.includes(KINDS[k].group)) && (!levels || levels.includes(KINDS[k].level)))
+  if (!names.length) throw new Error('no such kind of order')
+  if (seed === undefined) return fixedSet(name, { size, each }, names)
   return Array.from({ length: size || names.length }, (_, i) => ({ id: `${name}-${seed}-${i + 1}`, kind: names[i % names.length], seed: OFFSET[name] + seed * 1000 + i }))
 }
-module.exports = { KINDS, makeSet, rng, fromTask }
+module.exports = { KINDS, makeSet, OFFSET, rng, fromTask }

@@ -99,7 +99,8 @@ positions, results of checks.
 
 - A case that fails only sometimes usually answers a question before the bot asked it: use `await t.asked('<message>')`
   instead of a fixed `sleep`.
-- **Never run the behaviour tests and the training at the same time:** both measure time.
+- **Never run the behaviour tests and the training at the same time:** both measure time. While the loop runs:
+  `node tests/training/turn.js npm test` waits for a gap and runs them there.
 
 ## Training
 
@@ -108,7 +109,8 @@ its own, until the user says stop. Tools: `tests/training/README.md`. First time
 and `node tests/training/server.js prepare`.
 
 - **Only on the local server** that `tests/training/server.js` starts (127.0.0.1), never on a real one.
-- `loop.js` does the lines under "Tasks" in `tests/test.md` first, then random orders from easy to hard.
+- `loop.js` does the lines under "Tasks" in `tests/test.md` first, then every kind of order in bulk (`results/ranking.md`: the weakest
+  first), then random orders from easy to hard. It trains on the last commit and goes on where it stopped.
 - One change at a time against the same orders without it; kept only if clearly better. Never tune on the scoring orders.
 - The loop writes nothing outside `tests/`. It leaves `results/winners.md` (settings that won: put them into `src/`, then
   `npm test`) and `results/todo.md` (failures that need code: fix, add a case to `tests/test.js`, run that kind again).

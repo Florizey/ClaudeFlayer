@@ -1,14 +1,16 @@
 'use strict'
 // Runs orders on the training server with pairs of real bots: one works, the other is the player and gives the orders in the
 // chat; after each order they swap. The result is read from the world by console. One line per order in results/<label>.jsonl.
-//   node tests/training/run.js <label> [--set=train|score] [--kinds=wood,come] [--levels=1,2] [--size=20] [--runs=1] [--pairs=auto] [--root=<copy of the project>]
+//   node tests/training/run.js <label> [--set=train|score] [--kinds=wood,come] [--levels=1,2] [--size=20 | --each=5] [--seed=] [--runs=1] [--pairs=auto] [--root=<copy of the project>]
+// The orders are fixed (see makeSet); --seed=7 makes up others. The bots run a copy of the code made at the start: src/ can be changed meanwhile.
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
 const http = require('http')
-const { spawn } = require('child_process')
+const { spawn, execFileSync } = require('child_process')
 const server = require('./server')
 const { KINDS, makeSet, rng, fromTask } = require('./scenes')
+const turn = require('./turn')
 
 const ROOT = path.join(__dirname, '..', '..')
 const RESULTS = path.join(__dirname, 'results')
@@ -19,14 +21,26 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 let cpuWas = null
 function busyCpu () { const t = os.cpus().reduce((a, c) => { const all = Object.values(c.times).reduce((x, y) => x + y, 0); return { all: a.all + all, idle: a.idle + c.times.idle } }, { all: 0, idle: 0 }); const w = cpuWas; cpuWas = t; return w && t.all > w.all ? 1 - (t.idle - w.idle) / (t.all - w.all) : 0 }
 const freeMB = () => { try { return Number(/MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'))[1]) / 1024 } catch { return os.freemem() / 1048576 } }
-const messages = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'config', 'metadata.json'), 'utf8')).messages
+const messages = root => JSON.parse(fs.readFileSync(path.join(root, 'src', 'config', 'metadata.json'), 'utf8')).messages
+
+// the code of this folder (from: another one) as it is now, in a folder of its own; returns it
+const COPIES = path.join(__dirname, 'candidate')
+function copyCode (name, from = ROOT) {
+  const dir = path.join(COPIES, name); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true })
+  fs.cpSync(path.join(from, 'src'), path.join(dir, 'src'), { recursive: true, filter: f => path.relative(from, f) !== path.join('src', 'cache') })
+  fs.symlinkSync(fs.realpathSync(path.join(ROOT, 'node_modules')), path.join(dir, 'node_modules'), 'junction')
+  return dir
+}
+
+// which code that is: the last commit, with + when something was changed since
+const version = () => { try { const git = (...a) => execFileSync('git', a, { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); return git('rev-parse', '--short', 'HEAD') + (git('status', '--porcelain', 'src') ? '+' : '') } catch { return '' } }
 
 // ================================================================ a bot process
 class Bot {
   constructor (name, port, owner, root, dir) { Object.assign(this, { name, port, owner, root, dir, file: path.join(dir, `${name}.log`) }) }
   async start () {
     const out = fs.openSync(this.file, 'w')
-    const env = { ...process.env, CLAUDEFLAYER_PORT: String(this.port), CLAUDEFLAYER_CACHE: path.join(this.dir, 'cache'), CLAUDEFLAYER_OWNERS: this.owner }
+    const env = { ...process.env, CLAUDEFLAYER_PORT: String(this.port), CLAUDEFLAYER_CACHE: path.join(this.dir, 'cache'), CLAUDEFLAYER_OWNERS: this.owner, TRAIN_TRACE: this.dir, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${JSON.stringify(path.join(__dirname, 'record.js'))}`.trim() }
     this.proc = spawn(process.execPath, [path.join(this.root, 'src', 'main.js'), '127.0.0.1', String(server.PORT), this.name], { cwd: this.root, env, stdio: ['ignore', out, out] })
     for (let i = 0; i < 150; i++) { await sleep(200); if (/\[spawn\] joined/.test(this.log())) return }
     throw new Error(`${this.name} did not join`)
@@ -162,14 +176,14 @@ async function runOrder (con, pair, order, slot) {
   const kind = order.task ? fromTask(order.task) : KINDS[order.kind]
   const r = rng(order.seed); const k = kind.make(r, order.seed); const [player, worker] = pair
   const s = new Scene(con, player, worker, order, r); s.text = k.say[0] || ''; s.ids = []
-  const rec = { id: order.id, kind: order.kind, seed: order.seed, slot, level: kind.level, order: k.say.join(' + '), ok: false, why: '', sec: 0, deaths: 0, hurt: 0, broken: 0, stuck: 0, repairs: 0, agent: 0, left: 0 }
+  const rec = { id: order.id, kind: order.kind, seed: order.seed, slot, level: kind.level, order: k.say.join(' + '), ok: false, why: '', sec: 0, deaths: 0, hurt: 0, broken: 0, stuck: 0, repairs: 0, agent: 0, left: 0, by: worker.name, player: player.name, from: Date.now(), logFrom: worker.size() }
   const limit = (kind.sec || LIMITS.sec) * 1000
   try {
     await player.cmd('stop'); await worker.cmd('stop'); await player.cmd('idle', { on: false }); await worker.cmd('idle', { on: true }); await s.clean(); await s.choose(slot); await s.rc(`spawnpoint ${s.W} ${s.o.join(' ')}`); await k.setup(s)
     await sleep(2500) // the chunks reach the bots
     const before = { deaths: await s.score(s.W, 'tdeath'), hurt: await s.score(s.P, 'thurt') + await s.score(s.P, 'tres'), had: await s.carries(s.W) }
     let from = worker.size(); const start = Date.now(); let busy = true
-    const M = messages(); const seen = { log: '', answered: 0, planned: 0, gave: 0 }
+    const M = messages(worker.root); const seen = { log: '', answered: 0, planned: 0, gave: 0 }
     const during = k.during ? (async () => { while (k.say.length && !seen.log.includes('[order]')) await sleep(200); await k.during(s) })() : Promise.resolve()
     // the player: answers what it is asked, hands over the tool it is asked for; the agent: sends the plan the scene names
     const person = (async () => {
@@ -212,17 +226,22 @@ async function runOrder (con, pair, order, slot) {
     rec.stuck = (seen.log.match(/stood still|no way from|could not pass|not in view|\) failed:/g) || []).length; rec.repairs = (seen.log.match(/repair \d+:/g) || []).length
     if (!rec.ok) rec.log = seen.log.trim().split('\n').filter(l => !/\[(chat|danger)\]/.test(l)).slice(-12)
   } catch (e) { rec.why = `training: ${e.message}`; rec.broke = true } // not the bot's fault: not counted
+  rec.to = Date.now(); rec.logTo = worker.size() // where to read it again: report.js show
   await worker.cmd('stop'); await s.clean().catch(() => {})
   return rec
 }
 
 // ================================================================ all orders, spread over as many pairs as the PC carries
-async function run (label, orders, { runs = 1, pairs = 'auto', root = ROOT, quiet = false, fresh = true } = {}) {
+async function run (label, orders, { polite = false, giveUp, ...more } = {}) { // one at a time, see turn.js
+  const release = await turn.take({ polite, giveUp }); if (!release) return { out: [], sec: 0, pairs: 0, worst: {} }
+  try { return await runAll(label, orders, more) } finally { release() }
+}
+async function runAll (label, orders, { runs = 1, pairs = 'auto', root = ROOT, quiet = false, fresh = true, code = '' } = {}) {
   if (fresh) await server.reset()
   await server.start()
   const dir = path.join(RESULTS, 'work', label); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true })
   const file = path.join(RESULTS, `${label}.jsonl`); const out = []; const list = []; const places = new Set(); const placeOf = o => o.slot % server.spots().length
-  for (let n = 1; n <= runs; n++) orders.forEach((o, i) => list.push({ ...o, run: n, slot: o.slot ?? (orders[0].seed * 17 + (n - 1) * orders.length + i) }))
+  for (let n = 1; n <= runs; n++) orders.forEach((o, i) => list.push({ ...o, run: n, slot: o.slot !== undefined ? o.slot + (o.fixed ? (n - 1) * 13 : 0) : (orders[0].seed * 17 + (n - 1) * orders.length + i) }))
   const long = o => (KINDS[o.kind] || {}).sec || { tall: 150, iron: 100, coal: 90, both: 60, stone: 60 }[o.kind] || 0; list.sort((a, b) => long(b) - long(a)) // the long ones first: nobody waits for one at the end
   const admin = await server.connect(); const bots = []
   for (const [n, what] of [['tdeath', 'deathCount'], ['thurt', 'minecraft.custom:minecraft.damage_taken'], ['tres', 'minecraft.custom:minecraft.damage_resisted']]) await admin.cmd(`scoreboard objectives add ${n} ${what}`)
@@ -239,7 +258,7 @@ async function run (label, orders, { runs = 1, pairs = 'auto', root = ROOT, quie
       // the next order whose place is free: at one place only one at a time
       const i = list.findIndex((o, i) => i >= next && !places.has(placeOf(o))); if (i < 0) { await sleep(1000); continue }
       const [o] = list.splice(i, 1); list.splice(next++, 0, o); places.add(placeOf(o)); pair.reverse()
-      const rec = { ...await Promise.race([runOrder(con, pair, o, o.slot), dead]), run: o.run, label }
+      const rec = { ...await Promise.race([runOrder(con, pair, o, o.slot), dead]), run: o.run, label, code }
       places.delete(placeOf(o)); out.push(rec); fs.appendFileSync(file, JSON.stringify(rec) + '\n')
       if (!quiet) console.log(`${rec.ok ? 'ok  ' : rec.broke ? 'skip' : 'FAIL'} ${rec.kind.padEnd(8)} ${String(rec.sec).padStart(6)} s  ${rec.order.slice(0, 60)}${rec.why ? `  → ${rec.why}` : ''}${rec.left ? `  (${rec.left} left over)` : ''}`)
       if (rec.broke && !pair.every(b => b.proc.exitCode === null)) break
@@ -274,13 +293,14 @@ function summary (all) {
 const line = s => `${(s.success * 100).toFixed(1)}% of ${s.n} orders | deaths/100: ${s.deathsPer100.toFixed(1)} | players hurt: ${s.hurt} | builds broken: ${s.broken} | stuck/order: ${s.stuckPerOrder.toFixed(2)} | median ${s.medianSec} s, slowest ${s.slowestSec} s | agent calls/order: ${s.agentPerOrder.toFixed(2)} | leftovers: ${s.leftOver}${s.skipped ? ` | skipped: ${s.skipped}` : ''}`
 const read = label => fs.readFileSync(path.join(RESULTS, `${label}.jsonl`), 'utf8').trim().split('\n').map(l => JSON.parse(l))
 
-module.exports = { run, summary, line, read, RESULTS, ROOT, freeMB, median }
+module.exports = { run, summary, line, read, copyCode, RESULTS, COPIES, ROOT, freeMB, median }
 if (require.main === module) {
   const [label, ...rest] = process.argv.slice(2); const opt = Object.fromEntries(rest.map(a => a.replace(/^--/, '').split('=')))
-  if (!label) { console.log('usage: run.js <label> [--set=train|score] [--kinds=] [--levels=] [--size=] [--seed=] [--runs=] [--pairs=] [--root=] [--fresh=no] [--again=<label>]'); process.exit(1) }
+  if (!label) { console.log('usage: run.js <label> [--set=train|score] [--kinds=] [--levels=] [--size= | --each=] [--seed=] [--runs=] [--pairs=] [--root=] [--fresh=no] [--again=<label>]'); process.exit(1) }
+  if (fs.existsSync(path.join(RESULTS, `${label}.jsonl`))) { console.log(`there are results called ${label} already: take another name`); process.exit(1) }
   // --again=<label>: the orders that failed there, at the same places
-  const orders = opt.again ? read(opt.again).filter(r => !r.ok && !r.broke && (!opt.kinds || opt.kinds.split(',').includes(r.kind))).map(({ id, kind, seed, slot }) => ({ id, kind, seed, slot })) : makeSet(opt.set || 'train', { kinds: opt.kinds && opt.kinds.split(','), levels: opt.levels && opt.levels.split(',').map(Number), size: Number(opt.size) || undefined, seed: Number(opt.seed) || 1 })
-  run(label, orders, { runs: Number(opt.runs) || 1, pairs: Number(opt.pairs) || 'auto', root: opt.root ? path.resolve(opt.root) : ROOT, fresh: opt.fresh !== 'no' })
+  const orders = opt.again ? read(opt.again).filter(r => !r.ok && !r.broke && (!opt.kinds || opt.kinds.split(',').includes(r.kind))).map(({ id, kind, seed, slot }) => ({ id, kind, seed, slot })) : makeSet(opt.set || 'train', { kinds: opt.kinds && opt.kinds.split(','), levels: opt.levels && opt.levels.split(',').map(Number), size: Number(opt.size) || undefined, each: Number(opt.each) || undefined, seed: Number(opt.seed) || undefined })
+  run(label, orders, { runs: Number(opt.runs) || 1, pairs: Number(opt.pairs) || 'auto', root: path.resolve(opt.root || copyCode('run')), fresh: opt.fresh !== 'no', code: version() })
     .then(({ out, sec, pairs, worst }) => { console.log(`\n${line(summary(out))}\n${sec} s with ${pairs * 2} bots; slowest tick ${worst.mspt} ms (50 = 20 TPS), least free memory ${worst.freeMB} MB`); process.exit(0) })
     .catch(e => { console.error(e); process.exit(1) })
 }

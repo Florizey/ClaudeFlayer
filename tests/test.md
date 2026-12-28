@@ -202,3 +202,13 @@ and asks only if it cannot.
 **Success:** with the tool in its inventory it always uses it: axe for wood, shovel for dirt, sand and gravel, pickaxe for stone and
 ores, shears or hoe for leaves, sword for mobs. Without it, wood, dirt, sand and the like are gathered by hand without a question,
 in 95 % of the runs.
+
+### 11. Everyday situations
+
+Status: done, 2026-12-28 (own scenes, `--kinds=life`). Training, before → after: full bag 1 of 6 → 9 of 10, stone tools and a furnace
+from nothing 0 of 6 → 10 of 10, falls from tall trees 13 → 3 in 16 orders. Scoring together with `tall`, only after: 97/100/100 % of 32.
+
+The player walks off while the bot works, the bag is full, a tool is almost broken, the bot is hungry, the player stands on a hill or in
+a tunnel, a tool needs several stages. It asks before it drops anything from a full bag.
+
+**Success:** 95 % of the scoring orders, three times in a row, nobody hurt, no deaths.

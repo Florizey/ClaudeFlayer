@@ -232,7 +232,9 @@ is the fastest of those tried, in ore per minute.
 
 ### 13. Food, cooked
 
-Status: open.
+Status: done, 2026-12-28. Training 25 of 30 at first, 90.8 % of 98 new orders later (before the last fixes). Scoring, three times in a row:
+95.8/95.8/95.8 % of 24 (before: 100/87.5/95.8), no deaths, nobody hurt. Still weak: the hunt beside rivers (meat drifts off), animals on top
+of trees.
 
 Train the bot to collect and cook meat when asked. The order "bring me some food" should collect all of the food in the radius of 64
 blocks from the player. If there is no food, the bot should use the "10 blocks, five times" behaviour to find food (`explore` in

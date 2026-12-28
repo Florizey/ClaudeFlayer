@@ -1075,7 +1075,7 @@ CASES['shut in with earth below: digs its step blocks itself, asks only when the
 CASES['idle: looks at the player and follows them with its eyes, dances after a while, stops for an order'] = async t => {
   const face = async () => { const l = (await t.info()).looked; return l && [Math.round(l[0]), l[1] > 65 && l[1] < 66, Math.round(l[2])] }
   t.ask('come here'); await t.idle(); await sleep(700); const [x, , z] = (await t.info()).at.split(',').map(Number)
-  for (const [dx, dz] of [[1, 1], [0, -1]]) { t.world({ pat: [x + dx, 64, z + dz] }); await sleep(300); t.is(await face(), [x + dx, true, z + dz]) }
+  for (const [dx, dz] of [[1, 1], [0, -1]]) { t.world({ pat: [x + dx, 64, z + dz] }); await sleep(300); t.is(await face(), [x + dx, true, z + dz]); t.is((await t.info()).atOnce, true) } // turned slowly, half a turn takes a second
   await sleep(1500); t.has(await t.cmd('events', { n: 20 }), '[idle] dancing')
   t.ask('come here'); await t.idle(); await sleep(150); const keys = (await t.info()).keys
   t.is([keys.some(([k, on]) => k === 'sneak' && on), keys.filter(([k]) => k === 'sneak').at(-1)[1], keys.some(([k, on]) => k === 'jump' && on)], [true, false, false])

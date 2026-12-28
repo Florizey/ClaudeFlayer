@@ -664,7 +664,7 @@ function createIdle (ctx) {
     if (dancing || bot.pathfinder.isMoving()) return
     if (cfg.dance && now - stood.t > cfg.dance.afterSec * 1000 && now > restUntil && bot.entity.onGround && !bot.entity.isInWater) return dance(cfg.dance)
     const p = cfg.face && ctx.nearestPlayer(cfg.face.range)
-    if (p) bot.lookAt(p.position.offset(0, p.eyeHeight || p.height * 0.9, 0)).catch(() => {})
+    if (p) bot.lookAt(p.position.offset(0, p.eyeHeight || p.height * 0.9, 0), true).catch(() => {}) // at once: half a turn would take a second
   }
   // Shift in a rhythm, swaying, now and then once around. Ends at once for an order, a danger, or when it has to walk
   async function dance ({ beatMs, lastSec, restMin }) {
@@ -721,7 +721,7 @@ function createIdle (ctx) {
           if (following !== p.id) { setOff = Date.now(); following = p.id; bot.pathfinder.setGoal(new goals.GoalFollow(p, a.distance || 3), true) }
         } else if (a.type === 'lookAtNearestPlayer' && !bot.pathfinder.isMoving()) {
           const p = ctx.nearestPlayer(a.range || 16)
-          if (p) await bot.lookAt(p.position.offset(0, p.height, 0))
+          if (p) await bot.lookAt(p.position.offset(0, p.height, 0), true)
         } else if (a.type === 'stayNear' && !moved) {
           moved = true
           const p = bot.players[a.player] && bot.players[a.player].entity

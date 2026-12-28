@@ -246,6 +246,7 @@ module.exports = {
     blocks: /_log$|_wood$|_stem$|_hyphae$/, // the blocks these values are for
     searchRadius: 48, // forests are often a bit away from the base
     nextNearLast: true, // finish the tree it is on before walking to the next one
+    buried: 6, // logs more than this far below it and under rock are no trees: left alone
     maxUnreachable: 15, // tall tree tops it cannot reach count here
     pickupRadius: 6 // logs from high up fall further
   }

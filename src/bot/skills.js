@@ -1367,7 +1367,10 @@ function miningCommands (ctx, actions, tasks) {
             }
             while (args.done < total || await digMore()) {
               check(token)
-              const look = count => bot.findBlocks({ matching: id, maxDistance: radius, count }).filter(p => !args.skip.has(key(p)) && !ctx.underPlayer(p))
+              // wood deep below it with rock above: the supports of a mine, no tree
+              const buried = p => s.buried && p.y < bot.entity.position.y - s.buried && !stairs.skyAbove(p.offset(0, 1, 0))
+              const see = count => bot.findBlocks({ matching: id, maxDistance: radius, count }).filter(p => !args.skip.has(key(p)) && !ctx.underPlayer(p))
+              const look = count => { const all = see(count); const good = all.filter(p => !buried(p)); return good.length || !all.length || count >= s.candidatesMax ? good : see(s.candidatesMax).filter(p => !buried(p)) }
               // wetOk: also blocks under or next to water (only after the player said yes to swimming)
               const free = (list, wetOk = ctx.swimAllowed()) => list.map(p => bot.blockAt(p)).find(bl => bl && !ctx.isProtected(bl.position) && (wetOk || !wet(bl.position)))
               let found = look(s.candidates + args.skip.size)

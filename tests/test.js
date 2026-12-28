@@ -716,6 +716,14 @@ CASES['in a pool with a high edge: digs a step out of it, does not swim at the w
   const sides = []; for (const [x, z] of [[21, 20], [19, 20], [20, 21], [20, 19]]) sides.push((await t.info([x, 63, z])).block)
   t.is(sides.filter(b => b === 'air').length, 1); t.has(await r, 'gave 4 dirt')
 }
+CASES['in a hole with water behind every wall: digs out all the same'] = async t => {
+  const behind = [[22, 20], [18, 20], [20, 22], [20, 18]].map(([x, z]) => [x, 63, z, 'water'])
+  t.world({ reset: true, blocks: [...row('dirt', 6), [20, 62, 20, 'water'], [20, 63, 20, 'air'], ...behind], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
+  const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+  t.world({ set: { pool: true, digMs: 5, pos: [20.5, 62, 20.5], inWater: true, onGround: false } })
+  for (let i = 0; i < 80 && !(await t.cmd('events', { n: 60 })).includes('get out ended'); i++) await sleep(100)
+  t.has(await t.cmd('events', { n: 60 }), 'get out ended: on dry land'); t.has(await r, 'gave 4 dirt')
+}
 CASES['in the water while it thinks: treads water, and a hop is no breath'] = async t => {
   t.world({ reset: true, blocks: [...row('dirt', 6), [20, 62, 20, 'water'], [20, 63, 20, 'air']], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
   const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
@@ -725,6 +733,10 @@ CASES['in the water while it thinks: treads water, and a hop is no breath'] = as
   await sleep(1900); t.world({ set: { oxygen: 5 } }); await sleep(900); t.has(await t.cmd('events', { n: 40 }), 'surfacing first'); t.is(await jump(), true) // the digging it broke off let go of the key
   t.world({ set: { inWater: false } }); await sleep(400); t.is((await t.cmd('events', { n: 40 })).includes('breathing again'), false)
   t.world({ set: { inWater: true, oxygen: 20 } }); t.has(await r, 'gave 4 dirt')
+}
+CASES['wood: the supports of a mine far below are no trees'] = async t => {
+  t.world({ reset: true, blocks: [[3, 45, 3, 'oak_log'], [3, 46, 3, 'oak_log'], ...trees('birch', 3, 24)] }); t.ask('bring me 5 wood'); await sleep(1500)
+  t.is((await t.cmd('events', { n: 60 })).includes('cannot get oak_log'), false); t.is((await t.info([3, 45, 3])).block, 'oak_log'); t.is((await t.info([24, 64, 3])).block, 'air')
 }
 CASES['a large oak with sideways branches is a tree: all of it is cut, then the next one'] = async t => {
   t.world({ blocks: [...largeOak(8, 6), ...largeOak(8, 12)] }); t.has(await t.cmd('check', { x: 8, y: 66, z: 6 }), 'free'); t.order('bring me 12 wood')

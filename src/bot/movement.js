@@ -222,10 +222,12 @@ function staircases (ctx) {
 
   // ---------------------------------------------------------------- what the blocks around are
   const isOpen = b => !!b && b.boundingBox === 'empty' && !wet(b) && !BAD.test(b.name)
+  const surfaceWater = b => b.boundingBox === 'empty' && wet(b) && !/lava/.test(b.name)
   const isFloor = b => !!b && b.boundingBox === 'block' && !BAD.test(b.name) && !/fence|_wall$|_leaves$|door|chest|shulker/.test(b.name)
   // digging it would let water or lava in
-  let afloat = false // digging its way out of the water: what is only below a block does not come up through it
-  const floods = p => SIDES.some(([x, y, z]) => { if (afloat && y < 0 && !/lava/.test((at(p.offset(0, y, 0)) || { name: 'lava' }).name)) return false; const b = at(p.offset(x, y, z)); return !b || wet(b) || /lava/.test(b.name) })
+  // digging its way out of the water. 1: what is only below a block does not come up through it; 2: water may flow in, it swims anyway
+  let afloat = 0
+  const floods = p => SIDES.some(([x, y, z]) => { if ((afloat === 2 || (afloat && y < 0)) && !/lava/.test((at(p.offset(x, y, z)) || { name: 'lava' }).name)) return false; const b = at(p.offset(x, y, z)); return !b || wet(b) || /lava/.test(b.name) })
   function digCost (b) {
     if (!b || b.boundingBox === 'empty') return Infinity // liquids and the like
     if (b.diggable === false || b.hardness === null || b.hardness < 0 || b.hardness > 20) return Infinity
@@ -349,7 +351,7 @@ function staircases (ctx) {
     const bot = B()
     for (let i = 0; i < 16; i++) { // sand and gravel fall down again
       const b = at(p)
-      if (!b || isOpen(b)) return
+      if (!b || isOpen(b) || (afloat && surfaceWater(b))) return
       if (digCost(b) === Infinity || ctx.isProtected(p)) throw new Error(`cannot dig ${b.name} at ${key(p)} (${ctx.underPlayer(p) ? 'a player stands there' : ctx.isProtected(p) || (floods(p) ? 'water or lava beside it' : 'too hard')})`)
       while (ctx.isEating()) await sleep(200)
       const tool = bot.pathfinder.bestHarvestTool(b)
@@ -432,8 +434,9 @@ function staircases (ctx) {
     const start = feet(); const near = p => p.distanceTo(start) <= S('movement').dangers.landRadius
     const dry = p => isOpen(at(p)) && isFloor(at(p.offset(0, -1, 0))) && near(p)
     log('stairs', `the edge of the water is too high at ${key(start)}, digging steps out of it`)
-    afloat = true
-    try { for (const good of [p => dry(p) && skyAbove(p), dry]) if (await go(good, () => 0, token, { swim: true })) return true } finally { afloat = false }
+    try {
+      for (afloat = 1; afloat < 3; afloat++) for (const good of [p => dry(p) && skyAbove(p), dry]) if (await go(good, () => 0, token, { swim: true })) return true
+    } finally { afloat = 0 }
     return false
   }
 

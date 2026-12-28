@@ -76,6 +76,7 @@ const settings = {
   // Everything dug with a pickaxe or shovel that does not lie open on the surface: down a staircase, mine there to the
   // side, back up the same way (the stairs block below). Never straight down.
   stairs: {
+    quick: true, // digs on without waiting for the server's answer to every block, and while it walks
     depth: 3, // always at least this many blocks down, whatever it digs
     places: 8, // no safe staircase here (water): go to dry ground nearby and try again, this many times (2 each)
     maxNodes: 40000, // how long to think about one route
@@ -228,7 +229,9 @@ function staircases (ctx) {
   // ---------------------------------------------------------------- what the blocks around are
   const isOpen = b => !!b && b.boundingBox === 'empty' && !wet(b) && !BAD.test(b.name)
   const surfaceWater = b => b.boundingBox === 'empty' && wet(b) && !/lava/.test(b.name)
-  const isFloor = b => !!b && b.boundingBox === 'block' && !BAD.test(b.name) && !/fence|_wall$|_leaves$|door|chest|shulker|pointed_dripstone/.test(b.name) // a dripstone breaks off under its feet
+  // sand and gravel with nothing below them hang there only until something beside them changes, like the block that is dug
+  const hangs = b => { if (!FALLS.test(b.name) || !b.position) return false; for (let i = 1; i < 40; i++) { const u = at(b.position.offset(0, -i, 0)); if (!u || u.boundingBox !== 'block') return true; if (!FALLS.test(u.name)) return false } return true }
+  const isFloor = b => !!b && b.boundingBox === 'block' && !hangs(b) && !BAD.test(b.name) && !/fence|_wall$|_leaves$|door|chest|shulker|pointed_dripstone/.test(b.name) // a dripstone breaks off under its feet
   // digging it would let water or lava in
   // digging its way out of the water. 1: what is only below a block does not come up through it; 2: water may flow in, it swims anyway
   let afloat = 0
@@ -353,7 +356,8 @@ function staircases (ctx) {
   const towards = (t, w = 1) => p => w * STEP * Math.max(Math.abs(p.y - t.y), Math.abs(p.x - t.x) + Math.abs(p.z - t.z)) * 0.6
 
   // ---------------------------------------------------------------- digging and walking
-  async function digBlock (p, token) {
+  // quick: does not wait for the server to say that it is gone; the step into it would fail then, and it plans again
+  async function digBlock (p, token, quick = false) {
     const bot = B()
     for (let i = 0; i < 16; i++) { // sand and gravel fall down again
       const b = at(p)
@@ -367,7 +371,7 @@ function staircases (ctx) {
       else for (let t = 0; t < 1000 && bot.entity.onGround === false; t += 50) await sleep(50)
       check(token)
       const above = at(p.offset(0, 1, 0))
-      try { await ctx.digSure(b, token) } finally { if (bot.entity.isInWater) bot.setControlState('jump', false) }
+      try { await ctx.digSure(b, token, quick && !FALLS.test(b.name) && !(above && FALLS.test(above.name))) } finally { if (bot.entity.isInWater) bot.setControlState('jump', false) }
       if (onDug) onDug(b)
       if (above && FALLS.test(above.name)) await sleep(500)
     }
@@ -375,7 +379,7 @@ function staircases (ctx) {
   let onDug = null // told about every block a route digs
   const arrived = q => { const p = B().entity.position; if (surface(q)) return Math.abs(p.x - q.x - 0.5) < 0.45 && Math.abs(p.z - q.z - 0.5) < 0.45 && Math.abs(p.y - q.y) < 1.1; return Math.abs(p.x - q.x - 0.5) < 0.3 && Math.abs(p.z - q.z - 0.5) < 0.3 && Math.abs(p.y - q.y) < 0.6 && B().entity.onGround !== false }
   // walk to a cell next to it (by hand: the pathfinder is slow and sometimes stops for good)
-  async function walkTo (q, token) {
+  async function walkTo (q, token, clear = []) {
     const bot = B()
     for (let tries = 0; tries < 2; tries++) {
       bot.pathfinder.setGoal(null)
@@ -384,6 +388,7 @@ function staircases (ctx) {
         while (Date.now() - t0 < C().stepTimeoutMs) {
           check(token)
           if (arrived(q)) return
+          const shut = clear.find(c => (at(c) || {}).boundingBox === 'block'); if (shut) throw new Error(`${at(shut).name} is back at ${key(shut)}`) // the server did not agree, or something fell there
           await bot.lookAt(new Vec3(q.x + 0.5, q.y + 1.6, q.z + 0.5), true)
           bot.setControlState('forward', true)
           bot.setControlState('jump', bot.entity.isInWater || q.y > bot.entity.position.y + 0.4)
@@ -398,11 +403,16 @@ function staircases (ctx) {
     throw new Error(`could not step to ${key(q)}`)
   }
   async function run (path, token, enough) {
-    for (const m of path) {
+    const quick = C().quick
+    // straight on over level ground: the first block of the next step is dug while it walks. Not on stairs, in the air it takes five times as long
+    const level = (m, n) => !!n && !m.swim && !n.swim && !!m.floor && !!n.floor && m.to.y === n.to.y && m.to.y === feet().y && n.to.x - m.to.x === m.to.x - feet().x && n.to.z - m.to.z === m.to.z - feet().z && isFloor(at(n.floor))
+    for (const [i, m] of path.entries()) {
       check(token)
-      for (const q of m.clear) { if (enough && enough()) return; await digBlock(q, token) }
+      for (const q of m.clear) { if (enough && enough()) return; await digBlock(q, token, quick) }
       if (!m.swim && !isFloor(at(m.floor))) throw new Error(`no floor at ${key(m.floor)}`)
-      await walkTo(m.to, token)
+      const next = path[i + 1]; const ahead = quick && level(m, next) && !(enough && enough()) && next.clear.find(q => { const b = at(q); return b && !isOpen(b) && !FALLS.test(b.name) })
+      const digging = ahead ? digBlock(ahead, token, true).catch(e => { if (e instanceof TypeError || e instanceof ReferenceError) throw e }) : null // what goes wrong there shows again in its own turn
+      try { await walkTo(m.to, token, m.clear) } finally { await digging }
       remember(m.to)
     }
   }

@@ -1002,6 +1002,25 @@ CASES['no way on foot: digs and swims there, never without trying to walk first'
   t.world({ blocks: wall, set: { failWalks: 9 } }); t.order('go over there'); await t.cmd('goto', { x: 12, y: 64, z: 0 })
   const log = await t.cmd('events', { n: 30 }); t.has(log, 'digging and swimming where needed'); t.is([(await t.info([6, 64, 0])).block, (await t.info([6, 65, 0])).block, (await t.info([6, 66, 0])).block], ['air', 'air', 'dirt'])
 }
+CASES['a tunnel: digs on without waiting for the server; what the server puts back is dug again at once'] = async t => {
+  const wall = []; for (let z = -30; z <= 30; z++) for (let y = 64; y <= 74; y++) for (let x = 6; x <= 11; x++) wall.push([x, y, z, 'dirt'])
+  t.world({ blocks: wall, set: { failWalks: 9, refuse: 2 } }); t.order('go over there'); const t0 = Date.now(); await t.cmd('goto', { x: 14, y: 64, z: 0 })
+  t.is((await t.info()).at.split(',')[0] >= 12, true); t.has(await t.cmd('events', { n: 30 }), 'dirt is back at'); t.is(Date.now() - t0 < 20000, true)
+  const inside = [...new Set((await t.info()).path)].filter(k => { const x = Number(k.split(',')[0]); return x >= 6 && x <= 11 }); t.is(inside.length >= 6, true) // through it, not over it
+  for (const k of inside) { const [x, y, z] = k.split(',').map(Number); t.is([y, (await t.info([x, y, z])).block, (await t.info([x, y + 1, z])).block], [64, 'air', 'air']) }
+}
+CASES['a tunnel: with a pickaxe about to break it waits for the server after every block'] = async t => {
+  const wall = []; for (let z = -30; z <= 30; z++) for (let y = 64; y <= 74; y++) for (let x = 6; x <= 14; x++) wall.push([x, y, z, 'dirt'])
+  t.world({ blocks: wall, set: { failWalks: 9, wear: 9 } }); t.order('go over there'); await t.cmd('goto', { x: 17, y: 64, z: 0 })
+  const { trace, at } = await t.info(); t.is([Number(at.split(',')[0]) >= 15, trace.filter(x => x === 'dig').length >= 18, trace.includes('hasty')], [true, true, false])
+}
+CASES['a tunnel: gravel that hangs over a cave is no floor, it would fall with the bot on it'] = async t => {
+  const b = []; for (let z = -30; z <= 30; z++) for (let y = 64; y <= 74; y++) for (let x = 6; x <= 11; x++) b.push([x, y, z, 'dirt'])
+  for (let x = 7; x <= 9; x++) for (let z = -3; z <= 3; z++) { b.push([x, 63, z, 'gravel']); for (let y = 40; y <= 62; y++) b.push([x, y, z, 'air']) }
+  t.world({ blocks: b, set: { failWalks: 9 } }); t.order('go over there'); await t.cmd('goto', { x: 14, y: 64, z: 0 })
+  const { path, at } = await t.info(); t.is(Number(at.split(',')[0]) >= 12, true)
+  t.is(path.filter(k => { const [x, y, z] = k.split(',').map(Number); return y === 64 && x >= 7 && x <= 9 && Math.abs(z) <= 3 }), [])
+}
 CASES['in the corner of a wide pit it knows that it is shut in'] = async t => {
   const b = []; for (let x = -12; x <= 14; x++) for (let z = -12; z <= 14; z++) for (let y = 64; y <= 68; y++) if (x < 0 || x > 4 || z < 0 || z > 4) b.push([x, y, z, 'obsidian'])
   t.world({ blocks: b, set: { pos: [0.5, 64, 0.5] } }); await t.cmd('climb'); t.has(await t.cmd('events', { n: 20 }), 'no way out at 0,64,0')

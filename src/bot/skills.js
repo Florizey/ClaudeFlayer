@@ -110,7 +110,8 @@ function carefulDigging (ctx) {
     })
   }
 
-  return async function digSure (block, token) {
+  // quick: trusts that it is gone. Who needs to be sure looks later
+  return async function digSure (block, token, quick = false) {
     const bot = ctx.bot; const s = S('mining').dig; const pos = block.position
     for (let i = 1; ; i++) {
       for (let t = 0; t < s.standStillMs && bot.entity.onGround === false && !bot.entity.isInWater; t += 50) await sleep(50) // in the air digging takes five times as long
@@ -121,10 +122,12 @@ function carefulDigging (ctx) {
       if (tool) await bot.equip(tool, 'hand')
       check(token)
       ctx.digging(block)
+      const held = bot.heldItem; const spent = !!held && held.maxDurability > 0 && held.maxDurability - (held.durabilityUsed || 0) <= s.lastUses
       let why = 'the server put it back'
       try {
         await bot.dig(now || block, true)
         if (FALLS.test(block.name)) return // the next one falls into its place
+        if (quick && !spent) return
         const left = await answer(pos, s.answerMs)
         if (!left || left.type !== block.type) return // gone, or something else fell into its place
       } catch (e) {

@@ -31,6 +31,7 @@ const settings = {
   swimAcross: 40, // looks this far for the other side of water that is in the way
   stages: 6, stageFrom: 24, // no way found to a goal at least this far: walk there in up to this many parts
   retries: 4, // door / leaves / step-up attempts when a walk ends short of its goal
+  roundSec: 15, // walks this long without leaving a circle of 3 blocks: stuck as well
   stallSec: 6, // standing still this long during a walk: it is stuck (longer than thinkTimeoutMs)
   stallTries: 3, // step aside and try again this many times
   // On the way to a player: a walk of at least `from` seconds that is a detour (`detour` times as long as straight there) is
@@ -624,12 +625,13 @@ function walking (ctx, stairs) {
     const limit = S('movement').stallSec * 1000
     let walking = true; let failed = null
     const walk = bot.pathfinder.goto(goal).catch(e => { failed = e }).then(() => { walking = false })
-    let at = Date.now(); let from = bot.entity.position.clone()
+    let at = Date.now(); let from = bot.entity.position.clone(); let round = at; let centre = from // round: up and down in the water, to and fro at an edge: moves, but gets nowhere
     while (walking) {
       await Promise.race([walk, sleep(100)])
       const busy = (bot.pathfinder.isMining && bot.pathfinder.isMining()) || ctx.isEating() // hard blocks take long
       if (busy || bot.entity.position.distanceTo(from) > 0.8) { at = Date.now(); from = bot.entity.position.clone() }
-      if (walking && !token.cancelled && Date.now() - at > limit) { ctx.stopMotion(); await walk; return false }
+      if (busy || bot.entity.position.distanceTo(centre) > 3) { round = Date.now(); centre = bot.entity.position.clone() }
+      if (walking && !token.cancelled && (Date.now() - at > limit || Date.now() - round > S('movement').roundSec * 1000)) { ctx.stopMotion(); await walk; return false }
     }
     if (failed) throw failed
     return true

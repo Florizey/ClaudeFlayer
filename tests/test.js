@@ -1026,6 +1026,57 @@ CASES['idle: looks at the player and follows them with its eyes, dances after a 
   t.ask('come here'); await t.idle(); await sleep(150); const keys = (await t.info()).keys
   t.is([keys.some(([k, on]) => k === 'sneak' && on), keys.filter(([k]) => k === 'sneak').at(-1)[1], keys.some(([k, on]) => k === 'jump' && on)], [true, false, false])
 }
+const FAST = [['secMs: 1000', 'secMs: 1'], ['lateMs: 15000', 'lateMs: 800']]
+CASES['food: gathers what is around, cooks it in its own furnace with the fuel it has, hands all of it over'] = async t => {
+  t.world({ inv: { cobblestone: 8, crafting_table: 1, coal: 1, stone_pickaxe: 1 }, mobs: [['cow', 9, 'beef'], ['pig', 14, 'porkchop'], ['cow', 6, 'beef', false, true]], item: ['apple', 2, [3, 0, 3]] })
+  t.ask('bring me some food'); await t.idle(); const log = await t.cmd('events', { n: 40 })
+  t.has(log, 'gave 2 cooked_beef'); t.has(log, 'gave 2 cooked_porkchop'); t.has(log, 'gave 2 apple'); t.has(log, 'check#1 passed'); t.has(await t.cmd('inventory'), 'furnace')
+  t.has(await t.cmd('nearby', { radius: 60 }), 'cow') // the calf lives
+}
+CASES['food: gathers what is around, cooks it in its own furnace with the fuel it has, hands all of it over'].tuning = FAST
+CASES['cook: no fuel, no furnace: gets wood and stone; a free furnace is used, not one with something in it'] = async t => {
+  t.world({ inv: { beef: 3, wooden_pickaxe: 1, crafting_table: 1 }, blocks: [...trees('oak', 3), ...row('stone', 12)] }); t.ask('cook the meat'); await t.idle()
+  t.has(await t.cmd('events', { n: 40 }), 'gave 3 cooked_beef'); t.has(await t.cmd('events', { n: 40 }), 'no fuel: getting')
+  t.world({ inv: { beef: 3, coal: 1 }, blocks: [[4, 64, 4, 'furnace']] }); t.ask('cook the meat'); await t.idle(); const log = await t.cmd('events', { n: 12 }); t.has(log, 'at 4,64,4'); t.has(log, 'gave 3 cooked_beef')
+}
+CASES['cook: no fuel, no furnace: gets wood and stone; a free furnace is used, not one with something in it'].tuning = FAST
+CASES['food: the wood for the fire is not used up for the table of the furnace'] = async t => {
+  t.world({ inv: { cobblestone: 8, stone_pickaxe: 1 }, blocks: trees('oak', 6), mobs: [['cow', 9, 'beef']] }); t.ask('bring me some food'); await t.idle()
+  const log = await t.cmd('events', { n: 40 }); t.has(log, 'gave 2 cooked_beef'); t.is(/cannot cook/.test(log), false)
+}
+CASES['food: the wood for the fire is not used up for the table of the furnace'].tuning = FAST
+CASES['food that stays raw is not done; what lies deep below is left alone'] = async t => {
+  t.world({ mobs: [['cow', 9, 'beef']], item: ['bread', 1, [2, -20, 2]] }); t.ask('bring me some food'); await t.idle(); const log = await t.cmd('events', { n: 60 })
+  t.has(log, 'of it is not cooked'); t.is(/bread/.test(log), false)
+}
+CASES['food that stays raw is not done; what lies deep below is left alone'].tuning = FAST
+CASES['food in a pen or on a field: asks first; no: leaves it'] = async t => {
+  const pen = []; for (let i = -3; i <= 3; i++) pen.push([12 + i, 64, -3, 'oak_fence'], [12 + i, 64, 3, 'oak_fence'], [9, 64, i, 'oak_fence'], [15, 64, i, 'oak_fence'])
+  t.world({ blocks: pen, mobs: [['cow', 12, 'beef']], inv: { coal: 1, furnace: 1 } }); t.ask('bring me some food'); await t.asked('theirs'); t.chat('P', 'no'); await t.idle()
+  t.has(await t.cmd('nearby', { radius: 200 }), 'cow'); t.world({ at: [0.5, 64, 0.5] }); t.ask('bring me some food'); await t.asked('theirs'); t.chat('P', 'yes'); await t.idle(); t.has(await t.cmd('events', { n: 12 }), 'gave 2 cooked_beef')
+}
+CASES['food in a pen or on a field: asks first; no: leaves it'].tuning = FAST
+CASES['3 cooked beef: hunts what is missing, cooks exactly what was asked'] = async t => {
+  t.world({ inv: { cooked_beef: 1, coal: 1, furnace: 1 }, mobs: [['cow', 9, 'beef'], ['pig', 6, 'porkchop']] }); t.ask('bring me 3 cooked beef'); await t.idle()
+  t.has(await t.cmd('events', { n: 12 }), 'gave 3 cooked_beef'); t.has(await t.cmd('nearby', { radius: 60 }), 'pig')
+}
+CASES['3 cooked beef: hunts what is missing, cooks exactly what was asked'].tuning = FAST
+const bed = (x, z, how = '') => [[x, 64, z, `red_bed:foot${how}`], [x, 64, z + 1, `red_bed:head${how}`]]
+CASES['sleep: the nearest empty bed, not a taken one; stays in it while idle; the next order gets it up'] = async t => {
+  t.world({ time: 15000, blocks: [...bed(5, 0, '-taken'), ...bed(12, 0), ...bed(30, 0)] }); t.ask('go to sleep'); await t.idle(); await sleep(1500)
+  let s = await t.info(); t.has(s.trace.join(' '), 'sleeps at 12,64,0'); t.is(s.trace.includes('woke'), false); t.has(t.said.join(' '), MSG.done)
+  t.ask('come here'); await t.idle(); s = await t.info(); t.is(s.trace.includes('woke'), true); t.has(await t.cmd('events', { n: 12 }), 'check#2 passed')
+}
+CASES['sleep: by day, without a bed, all taken: says why not'] = async t => {
+  t.world({ time: 1000, blocks: bed(5, 0) }); t.ask('sleep'); await t.idle(); t.has(t.said.join(' | '), MSG.sleepDay)
+  t.world({ time: 15000, blocks: [[5, 64, 0, 'air'], [5, 64, 1, 'air']] }); t.ask('sleep'); await t.idle(); t.has(t.said.join(' | '), "Can't find a bed")
+  t.world({ blocks: bed(5, 0, '-taken') }); t.ask('sleep'); await t.idle(); t.has(t.said.join(' | '), MSG.bedsTaken)
+}
+CASES['sleep: a monster at the bed is fought first; a creeper gets it out of bed'] = async t => {
+  t.world({ time: 15000, blocks: bed(12, 0), mobs: [['zombie', 14, 'rotten_flesh']], inv: { stone_sword: 1 } }); t.ask('sleep'); await t.idle()
+  t.has((await t.info()).trace.join(' '), 'sleeps at 12,64,0'); t.is(/zombie/.test(await t.cmd('nearby', { radius: 60 })), false)
+  t.world({ mobs: [['creeper', 15]] }); await sleep(1500); t.is((await t.info()).trace.includes('woke'), true)
+}
 CASES['idle: dances for its time, every break is twice as long as the one before, an order starts it over'] = async t => {
   const breaks = async () => (await t.cmd('events', { n: 60 })).split('\n').filter(l => /\[idle\] danc/.test(l)).map(l => { const m = /again in ([\d.]+)/.exec(l); return m ? Number(m[1]) : 'dance' })
   const until = async n => { for (let i = 0; i < 80 && (await breaks()).length < n; i++) await sleep(100) }

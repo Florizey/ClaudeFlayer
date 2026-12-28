@@ -550,7 +550,7 @@ function createReflexes (ctx) {
       surfacing = null; bot.clearControlStates(); ctx.endReflex('could not surface'); bg(getOutOfWater('could not surface'))
     }
     if (creeperNear()) return
-    await maybeEat()
+    if (!bot.isSleeping) await maybeEat()
   }
 
   // ---- armor and weapons
@@ -633,7 +633,7 @@ function createIdle (ctx) {
   let dancing = false; let restUntil = 0; let dances = 0 // since the last order
   const rested = () => { dances = 0; restUntil = 0 }
   const between = ([a, b]) => a + Math.random() * (b - a)
-  const free = () => ctx.spawned() && enabled && !paused && active && !ctx.task() && !ctx.reflex() && !ctx.isEating() && !B().vehicle
+  const free = () => ctx.spawned() && enabled && !paused && active && !ctx.task() && !ctx.reflex() && !ctx.isEating() && !B().vehicle && !B().isSleeping
   function watch () {
     if (ctx.task()) rested()
     if (!free()) { stood = null; return }
@@ -673,7 +673,7 @@ function createIdle (ctx) {
 
   async function tick () {
     const bot = B()
-    if (!ctx.spawned() || !enabled || paused || ctx.task() || ctx.reflex() || ctx.isEating() || bot.vehicle) { if (lost && !lost.said) lost = null; active = false; following = null; return }
+    if (!ctx.spawned() || !enabled || paused || ctx.task() || ctx.reflex() || ctx.isEating() || bot.vehicle || bot.isSleeping) { if (lost && !lost.said) lost = null; active = false; following = null; return }
     const cfg = ctx.opt('idle')
     if (!busy && Date.now() - ctx.lastCommandAt() > 500) { // not only once the idle actions start
       busy = true

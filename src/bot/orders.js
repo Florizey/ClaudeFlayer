@@ -243,6 +243,7 @@ module.exports = function createOrders (ctx) {
   async function runStep (cmd, args, o) {
     for (let t = 0; reflex && t < 1200; t++) { await sleep(100); if (!alive(o)) throw new Error('cancelled') } // a fight, eating ...: short
     if (ctx.bot.vehicle && !ctx.boats.stays.test(cmd)) await ctx.boats.leave()
+    if (ctx.bot.isSleeping && !ctx.sleepsThrough.test(cmd)) await ctx.getUp()
     if (ctx.skills.instant[cmd]) return ctx.skills.instant[cmd](args)
     return runTask(cmd, ctx.skills.tasks[cmd], args)
   }
@@ -386,6 +387,7 @@ module.exports = function createOrders (ctx) {
   }
   const startTask = (name, args = {}) => runTask(name, ctx.skills.tasks[name], args).catch(e => log('task', `${name}: ${e.message}`)) // the bot's own idea, not an order
   function beginReflex (name, text) {
+    if (ctx.bot.isSleeping) ctx.getUp()
     if (task) {
       if (!suspended) suspended = makeSuspension(task)
       task.token.suspension = suspended

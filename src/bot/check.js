@@ -54,6 +54,20 @@ const KINDS = {
       return d <= c.within ? null : { redo: c.player ? [{ cmd: 'come', args: { player: c.player } }] : undefined, text: `${Math.round(d)} blocks away from ${c.player || c.base || c.place || `${c.x} ${c.z}`}` }
     }
   },
+  // food: the player got some (count pieces), and nothing of it is left with the bot. raw: also nothing uncooked it had before
+  fed: {
+    needs: ['player'],
+    begin: (c, ctx) => ({ since: Date.now(), had: ctx.carried() }),
+    test: (c, ctx, b) => {
+      const { foodsByName } = ctx.bot.registry; const cooked = ctx.opt('food').cooked; const now = ctx.carried()
+      const got = ctx.tally.handed(c.player, n => c.raw ? Object.values(cooked).includes(n) : !!foodsByName[n], b.since)
+      if (got < (c.count || 1)) return { text: `${c.player} got ${got} of ${c.count || 'the'} food` }
+      const raw = ctx.tally.handed(c.player, n => !!cooked[n] && n !== 'potato', b.since)
+      if (raw) return { text: `${raw} of it is not cooked` }
+      const left = Object.keys(now).filter(n => foodsByName[n] && !c.count && (c.raw ? cooked[n] : now[n] > (b.had[n] || 0)))
+      return left.length ? { text: `still has ${left.join(', ')}`, redo: c.raw ? [{ cmd: 'cook', args: { item: 'all', player: c.player } }] : left.map(item => ({ cmd: 'give', args: { player: c.player, item, count: now[item] - (b.had[item] || 0) } })) } : null
+    }
+  },
   // the blocks stand there; [x, y, z, item]
   blocks: {
     needs: ['blocks'],
@@ -91,6 +105,8 @@ const KINDS = {
   outside: { needs: [], test: (c, ctx) => ctx.trapped() ? { text: 'still down there' } : null },
   deeper: { needs: ['blocks'], begin: (c, ctx) => ({ y: feet(ctx).y }), test: (c, ctx, b) => b.y - feet(ctx).y >= c.blocks - 1 ? null : { text: `only ${Math.round(b.y - feet(ctx).y)} blocks down` } },
   // nothing to look at: a look, a few steps, a question
+  // it lies in a bed; the night may be over the moment it lay down, then it did
+  asleep: { needs: [], begin: () => ({ since: Date.now() }), test: (c, ctx, b) => ctx.bot.isSleeping || ctx.sleptAt >= b.since ? null : { text: 'not in a bed' } },
   nothing: { needs: [], test: () => null }
 }
 
@@ -99,6 +115,8 @@ const CHECKS = {
   bring: (a, ctx) => ({ is: 'handed', player: a.player, item: a.item || ctx.itemOf(a.block), count: num(a.count ?? 1) }),
   give: a => ({ is: 'handed', player: a.player, item: a.item, count: num(a.count ?? 1) }),
   hunt: (a, ctx) => a.items ? { is: 'handed', player: a.player, item: a.item || ctx.opt('combat').meat[a.target], count: num(a.items) } : [{ is: 'killed', mob: a.target, count: num(a.count ?? 1) }, { is: 'handed', player: a.player, item: a.item || (ctx.opt('combat').drops[a.target] || ['*']).join('|'), count: 1 }],
+  food: a => ({ is: 'fed', player: a.player, count: a.count && num(a.count) }),
+  cook: (a, ctx) => { const { cooked } = ctx.opt('food'); const item = cooked[a.item] || a.item; return a.count && item && item !== 'all' ? { is: a.player ? 'handed' : 'has', player: a.player, item, count: num(a.count) } : a.player ? { is: 'fed', player: a.player, raw: !item || item === 'all' } : { is: 'nothing' } },
   attack: a => ({ is: 'killed', mob: a.target, count: num(a.count ?? 1), ...(a.baby && { baby: true }) }),
   collect: a => a.player ? { is: 'handed', player: a.player, item: a.item || '*', count: 1 } : { is: 'has', item: a.item || '*', count: 1 },
   mine: (a, ctx) => ({ is: 'has', item: a.item || ctx.itemOf(a.block), count: num(a.count ?? 1) }),
@@ -119,6 +137,7 @@ const CHECKS = {
   note: a => ({ is: 'noted', text: a.text }),
   board: () => ({ is: 'riding', yes: true }),
   leave: () => ({ is: 'riding', yes: false }),
+  sleep: () => ({ is: 'asleep' }),
   climb: () => ({ is: 'outside' }),
   stairs: a => ({ is: 'deeper', blocks: num(a.depth ?? 3) }),
   ...Object.fromEntries(['follow', 'walk', 'look', 'use', 'press', 'say', 'idle', 'state', 'nearby', 'inventory', 'drops', 'places', 'notes', 'zones', 'check', 'findblock', 'findsite', 'block', 'tool', 'worlds', 'forgetworld'].map(c => [c, () => ({ is: 'nothing' })]))

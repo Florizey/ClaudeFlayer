@@ -58,8 +58,12 @@ const TASKS = {
     triggers: /\b(armor|armour|helmet|chestplate|leggings|boots|sword|weapon|equip|wear|hold)\b/i
   },
   food: {
-    about: 'eating, automatic; when hungry it asks for food and picks up what is dropped for it',
-    triggers: /\b(food|eat|hungry|hunger|starving|feed)\b/i
+    about: 'gathering food, cooking. Eating is automatic; when hungry it asks for food and picks up what is dropped for it',
+    help: {
+      food: ['player= [count=pieces] [meat=true]', 'everything to eat within 64 blocks of the player, cooked, handed over: animals, berries, crops, what lies around. Asks before it takes what belongs to somebody'],
+      cook: ['[item=<raw or cooked>|all] [count=] [player=]', 'cooks what it carries, hunts what is missing; finds or makes a furnace and fuel. With player= it is handed over']
+    },
+    triggers: /\b(food|eat|hungry|hunger|starving|feed|cook(ed)?|roast|grill|furnace|meat|steaks?)\b/i
   },
   idle: {
     about: 'following the nearest player when there is no order',
@@ -120,9 +124,10 @@ const TASKS = {
       climb: ['', 'out of a hole, cave or mine: back the way it came down, else a new staircase up'],
       stairs: ['depth=', 'only dig a staircase that many blocks down'],
       board: ['[player=]', 'sit in a boat near the player (done by itself when they sit in one)'],
-      leave: ['', 'get out of the boat']
+      leave: ['', 'get out of the boat, or out of bed'],
+      sleep: ['', 'lies down in the nearest empty bed, at night. It stays there until the morning, the next order or danger']
     },
-    triggers: /\b(go|goto|come|walk|follow|move|travel|return|stay|wait here|boat|climb)\b/i
+    triggers: /\b(go|goto|come|walk|follow|move|travel|return|stay|wait here|boat|climb|sleep|bed|nap|wake)\b/i
   },
   protection: {
     about: 'never break what players built',
@@ -184,7 +189,7 @@ const ASKED = /^(?:can|could|would|will) (?:you|u) (?:please )?|^i (?:need|want)
 const WORDS = {
   wood: 'wood', log: 'wood', tree: null, leaves: 'leaves', leaf: 'leaves', timber: 'wood', stone: 'stone', rock: 'stone', cobble: 'stone', cobblestone: 'stone', plank: 'planks', wooden_plank: 'planks', wood_plank: 'planks',
   coal: 'coal', iron: 'raw_iron', iron_ore: 'raw_iron', raw_iron: 'raw_iron', copper: 'raw_copper', copper_ore: 'raw_copper', gold: 'raw_gold', gold_ore: 'raw_gold', coal_ore: 'coal', diamond: 'diamond', diamond_ore: 'diamond',
-  redstone_dust: 'redstone', redstone_ore: 'redstone', lapis: 'lapis_lazuli', lapis_ore: 'lapis_lazuli', emerald_ore: 'emerald', clay: 'clay_ball', meat: null, food: null, raw_beef: 'beef', steak: null, pork: 'porkchop', raw_porkchop: 'porkchop',
+  redstone_dust: 'redstone', redstone_ore: 'redstone', lapis: 'lapis_lazuli', lapis_ore: 'lapis_lazuli', emerald_ore: 'emerald', clay: 'clay_ball', meat: null, food: null, raw_beef: 'beef', steak: 'cooked_beef', cooked_pork: 'cooked_porkchop', cooked_steak: 'cooked_beef', cooked_potato: 'baked_potato', pork: 'porkchop', raw_porkchop: 'porkchop',
   raw_chicken: 'chicken', raw_mutton: 'mutton', table: 'crafting_table', workbench: 'crafting_table', wool: 'white_wool', grass: null, door: 'oak_door'
 }
 const FROM_MOB = { beef: 'cow', leather: 'cow', porkchop: 'pig', mutton: 'sheep', white_wool: 'sheep', chicken: 'chicken', feather: 'chicken', rabbit: 'rabbit', rabbit_hide: 'rabbit' }
@@ -207,6 +212,7 @@ function obtain (item, count, player, { registry, have = () => 0, artificial = /
   // bring also when it carries enough: it hands over what it has, and replaces what the way to the player costs
   if (item === 'stone' || FROM_ORE[item]) return { cmd: 'bring', args: { player, block: item === 'stone' ? 'stone' : FROM_ORE[item], count } }
   if (FROM_MOB[item] && have(item) < count) return { cmd: 'hunt', args: { player, target: FROM_MOB[item], items: count, item: item === 'white_wool' ? '*_wool' : item } }
+  if (/^cooked_|^baked_potato$/.test(item)) return { cmd: 'cook', args: { item, count, player } }
   const block = registry.blocksByName[item]
   const itself = block && (block.drops || []).some(d => (typeof d === 'object' ? (d.drop.id ?? d.drop) : d) === registry.itemsByName[item].id)
   if (itself && block.diggable && !artificial.test(item) && !drops[item]) return { cmd: 'bring', args: { player, block: item, count } }
@@ -226,6 +232,8 @@ const SIMPLE = [
   [/^(?:go|walk|run|return|go back) to (?:my |the |our )?(.+)$/, (m, e) => { const p = e.places.find(k => k.toLowerCase() === m[1]); return p ? { cmd: 'goto', args: { place: p } } : null }],
   [/^(?:get|sit|hop|jump) (?:in|into|on) (?:the |a |my )?boat$/, (m, e) => ({ cmd: 'board', args: { player: e.player } })],
   [/^(?:get out(?: of (?:the )?boat)?|leave (?:the )?boat)$/, () => ({ cmd: 'leave', args: {} })],
+  [/^(?:(?:go|get) (?:to )?(?:sleep|bed)|(?:go )?(?:take|have|get) (?:a |some )?(?:nap|sleep|rest)|sleep(?: (?:now|here|tonight|with me|(?:in|on) (?:the|a|your|that|this) (?:nearest |closest )?(?:empty )?bed))?|(?:lie|lay) down(?: (?:in|on) (?:the|a|your) bed)?|(?:get|hop|jump) (?:in|into) (?:the |a |your )?bed|use (?:the |a |your )?bed)$/, () => ({ cmd: 'sleep', args: {} })],
+  [/^(?:wake up|get up|stand up|(?:get|come) out of (?:the |your )?bed|leave (?:the |your )?bed)$/, () => ({ cmd: 'leave', args: {} })],
   [/^(?:climb (?:out|up)|get out of (?:the |that )?(?:hole|cave|mine|pit))$/, () => ({ cmd: 'climb', args: {} })],
   [/^(?:pick up|collect|grab) (?:the |all |all the |these |those )?(?:items?|drops?|stuff|everything|loot)(?: (?:here|around|on the ground|from the ground|lying around))*$/, (m, e) => ({ cmd: 'collect', args: { player: e.player } })],
   [/^(?:put|store|deposit|stash|dump) (?:all |all of |everything|your |the |all your )*(?:stuff|items|inventory|things)?(?: (?:in|into|to) (?:the |my |a |any |nearest |the nearest )?(chest|barrel|base|home))?$/, (m, e) => ({ cmd: 'deposit', args: { item: 'all', ...(/base|home/.test(m[1]) ? { place: 'base', player: e.player } : {}) } })],
@@ -252,6 +260,9 @@ const SIMPLE = [
     const item = itemOf(m[3], e.registry); return item && e.have(item) ? { cmd: 'drop', args: { item, ...(m[1] ? { count: n(m[1], m[2]) } : {}) } } : null
   }],
   [/^(?:equip|hold|wear|put on) (?:the |your |a |an )?(.+)$/, (m, e) => { const item = itemOf(m[1], e.registry); return item && e.have(item) ? { cmd: 'equip', args: { item, dest: /helmet/.test(item) ? 'head' : /chestplate/.test(item) ? 'torso' : /leggings/.test(item) ? 'legs' : /boots/.test(item) ? 'feet' : 'hand' } } : null }],
+  [/^(?:bring|get|fetch|gather|collect|find|grab|give|hunt|need|want)(?: over)?(?: (?:me|us))? (?:(\d+) (?:pieces? of )?|(?:some|any|all(?: of)?(?: the)?|the|more|some more|a bit of|a lot of|lots of) )?(?:cooked )?(food|meat|something to eat|things to eat)(?: (?:to|for) (?:me|us))?(?: here)?$/, (m, e) => ({ cmd: 'food', args: { player: e.player, ...(m[1] && { count: +m[1] }), ...(m[2] === 'meat' && { meat: true }) } })],
+  [/^(?:cook|roast|grill|fry|smelt)(?: me| us)?(?: (?:some|all(?: of)?|the|your|my|this|these|that|it|them|everything|meat|food|raw))+(?:,? (?:and |then )*(?:bring|give|hand)(?: (?:it|them|me|this|that|back|to))*)?$/, (m, e) => /^smelt/.test(m[0]) ? null : { cmd: 'cook', args: { item: 'all', player: e.player } }],
+  [`^(?:cook|roast|grill|fry)(?: me| us)? (?:all |the |your |my )*${NUM}(.+?)(?:,? (?:and |then )*(?:bring|give|hand)(?: (?:it|them|me|this|that|back|to))*)?${TO_ME}$`, (m, e) => { const item = itemOf(m[3], e.registry); return item && /^(beef|porkchop|mutton|chicken|rabbit|cod|salmon|potato|cooked_.*|baked_potato)$/.test(item) ? { cmd: 'cook', args: { item, ...(m[1] && m[1] !== 'some' ? { count: n(m[1], m[2]) } : {}), player: e.player } } : null }],
   [/^(?:build|make|construct) (?:me )?(?:a |the )?(?:small |little |simple |tiny )?(?:house|hut|shelter|cabin)(?: (?:here|for me|near me))*$/, (m, e) => ({ cmd: 'house', args: { player: e.player } })],
   [/^(?:remember|save|this is|that is|here is) (?:this (?:place )?as |this is |that this is )?(?:my |our |the )?(base|home|house)(?: here)?$/, (m, e) => ({ cmd: 'remember', args: { name: `${e.player} base`, player: e.player, owner: e.player } })],
   [`^(?:bring|get|fetch|gather|collect|mine|dig up|dig|chop down|chop|cut down|cut|harvest|find|grab|give|hand|pass|need|want)(?: over)?(?: (?:me|us|be))? (?:the )?${NUM}(.+?)${TO_ME}$`, (m, e) => {

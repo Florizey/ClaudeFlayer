@@ -78,6 +78,9 @@ module.exports = {
   },
 
   // Eating by itself, and asking players for food.
+  // spots: places beside a bed it tries to walk to. night: from when to when the game lets players sleep. monsters: none this far to the side and up or down; fights: against so many
+  sleep: { radius: 64, spots: 3, night: [12542, 23458], monsters: [8, 5], fights: 4 },
+
   food: {
     eatWhenFoodBelow: 14,
     eatWhenHealthBelow: 14, // also eat (food < 20) to heal when health is under this
@@ -85,6 +88,19 @@ module.exports = {
     askFoodEverySec: 120,
     fetchRadius: 8, // hungry without food: pick up food lying this close
     fetchTimeoutMs: 8000,
+    // "bring me some food": everything around the player (radius) and the bot (near). plants: gives: what drops; age: ripe from;
+    // pick: with the hand, it stays; seed: planted again. On farmland, or in a pen: somebody's, it asks first
+    gather: {
+      radius: 64, near: 32, high: 14, maxPlants: 200, // high: at most this much above or below
+      plants: {
+        sweet_berry_bush: { gives: 'sweet_berries', age: 2, pick: true }, cave_vines: { gives: 'glow_berries', berries: true, pick: true }, cave_vines_plant: { gives: 'glow_berries', berries: true, pick: true },
+        melon: { gives: 'melon_slice' }, carrots: { gives: 'carrot', age: 7, seed: 'carrot' }, potatoes: { gives: 'potato', age: 7, seed: 'potato' }, beetroots: { gives: 'beetroot', age: 3, seed: 'beetroot_seeds' }
+      }
+    },
+    penCells: 700, // an animal that can reach fewer blocks than this, with something built around it, stands in a pen
+    cooked: { beef: 'cooked_beef', porkchop: 'cooked_porkchop', mutton: 'cooked_mutton', chicken: 'cooked_chicken', rabbit: 'cooked_rabbit', cod: 'cooked_cod', salmon: 'cooked_salmon', potato: 'baked_potato' },
+    // furnaces: at most this many at once, with at least perFurnace pieces each; search: a free one this close; lateMs: waits so much longer
+    cook: { furnaces: 3, perFurnace: 6, search: 24, lateMs: 15000, secMs: 1000 },
     neverEat: ['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'suspicious_stew', 'chorus_fruit']
   },
 

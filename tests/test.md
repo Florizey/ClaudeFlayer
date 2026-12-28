@@ -241,6 +241,8 @@ blocks from the player. If there is no food, the bot should use the "10 blocks, 
 How it fits with the other rules: topic 9 (no baby animals) and the protection of builds hold. Animals in a pen of a player and what
 grows on a player's field are theirs: it asks first.
 
+Orders for it: group `food` in `tests/training/scenes.js`.
+
 **Success:** "bring me some food" brings everything there is within 64 blocks (animals, crops and berries that nobody owns, food lying
 around), cooked where it can be cooked, in 95 % of the scoring orders, three times in a row. "Cook the meat" and "bring me 3 cooked
 beef" work with a furnace and fuel, without fuel, and without a furnace. No baby hurt.
@@ -250,6 +252,9 @@ beef" work with a furnace and fuel, without fuel, and without a furnace. No baby
 Status: open.
 
 Teach the bot to sleep when asked. It should choose the closest bed, the one that is empty.
+
+Orders for it: group `sleep` in `tests/training/scenes.js`. The night is the same for the whole server, so scenes of the night and of
+the day wait for each other.
 
 **Success:** in 95 % of the scoring orders, three times in a row, it lies in the closest empty bed: with one bed, with several of which
 the nearest is taken, and with a bed inside a house. By day, without a bed or with all of them taken it says why it can't. It gets up in the

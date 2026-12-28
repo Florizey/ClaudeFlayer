@@ -227,6 +227,7 @@ async function runOrder (con, pair, order, slot) {
     if (!rec.ok) rec.log = seen.log.trim().split('\n').filter(l => !/\[(chat|danger)\]/.test(l)).slice(-12)
   } catch (e) { rec.why = `training: ${e.message}`; rec.broke = true } // not the bot's fault: not counted
   rec.to = Date.now(); rec.logTo = worker.size() // where to read it again: report.js show
+  if (k.last) await k.last(s).catch(() => {}) // also after an error: gives back what it holds
   await worker.cmd('stop'); await s.clean().catch(() => {})
   return rec
 }

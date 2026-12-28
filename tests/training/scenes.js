@@ -338,7 +338,81 @@ const ores = (ore, item, { far = false, kit = ['stone_pickaxe'], sec = 420 } = {
   }
 })
 
+// ---- food (topic 13): gathered around the player, cooked, handed over
+const COOKED = ['cooked_beef', 'cooked_porkchop', 'cooked_mutton', 'cooked_chicken', 'cooked_rabbit']
+const RAW = ['beef', 'porkchop', 'mutton', 'chicken', 'rabbit']
+const alive = (s, more) => s.passed(`execute if entity @e[tag=${s.tag}m${more}]`)
+const none = (...items) => async s => { for (const i of items) if (await s.count(s.P, i)) return `the player got raw ${i}`; return null }
+const meal = (make, more = {}) => ({ level: 3, sec: 300, group: 'food', make: r => ({ tool: true, ...make(r) }), ...more })
+const FOOD = {
+  // animals spread over natural land, a baby among them: all grown ones, cooked
+  foodWild: meal(r => { const kinds = [r.pick(['cow', 'pig']), r.pick(['sheep', 'chicken'])]; const n = r.int(1, 2); return {
+    say: [r.pick(['bring me some food', 'gather some food', 'get me some food please'])],
+    setup: async s => { await s.wild(); await s.trees(3); for (const k of kinds) await s.mobs(k, n, 30); await s.mobs(kinds[0], 1, 8, 'Age:-24000,'); for (const i of ['stone_sword', 'stone_pickaxe']) await s.give(s.W, i) },
+    check: all(got(kinds.length * n, ...COOKED), none(...RAW), async s => { for (const k of kinds) if (await s.passed(`execute if entity @e[tag=${s.tag}m,type=${k},nbt={Age:0}]`)) return `a ${k} is still alive`; return await alive(s, '') ? null : 'the baby is dead' })
+  } }),
+  // no animal, but bushes and things lying around
+  foodPlants: meal(r => ({ say: ['bring me some food'], setup: async s => { await s.arena(); for (let i = 0; i < 5; i++) { const p = s.at(r.int(-12, 12), 0, r.int(5, 12) * (i % 2 ? 1 : -1)); await s.sure(`setblock ${p.join(' ')} sweet_berry_bush[age=3]`) } await s.drops('bread', 2) }, check: all(got(5, 'sweet_berries'), got(2, 'bread')) })),
+  // none at all: looks further, then says so
+  foodNone: meal(() => ({ say: ['bring me some food'], ends: 'failed', setup: async s => { await s.arena(); await s.rc(`execute positioned ${s.o.join(' ')} run kill @e[type=!player,type=!item,distance=..150]`) }, check: near(200) })),
+  cookFurnace: meal(r => { const n = r.int(2, 9); return { say: [r.pick(['cook the meat', 'cook this and bring to me', 'cook the beef'])], setup: async s => { await s.arena(); await s.sure(`setblock ${s.at(8, 0, 6).join(' ')} furnace`); await s.give(s.W, 'coal', 2); await s.give(s.W, 'beef', n) }, check: all(got(n, 'cooked_beef'), none('beef')) } }),
+  // somebody's furnace is at work: hands off
+  cookTaken: meal(r => { const n = r.int(2, 4); return { say: ['cook the meat'], setup: async s => { await s.arena(); await s.sure(`setblock ${s.at(8, 0, 6).join(' ')} furnace{Items:[{Slot:0b,id:"minecraft:raw_iron",count:9}]}`); await s.give(s.W, 'coal', 2); await s.give(s.W, 'stone_pickaxe'); await s.give(s.W, 'porkchop', n) }, check: all(got(n, 'cooked_porkchop'), async s => await s.passed(`execute if data block ${s.at(8, 0, 6).join(' ')} Items[{id:"minecraft:raw_iron",count:9}]`) ? null : 'touched the furnace of somebody') } }),
+  // neither fuel nor furnace, in one case not even a pickaxe
+  cookNothing: meal(r => { const n = r.int(2, 8); const pick = r() < 0.5; return { say: ['cook the meat'], setup: async s => { await s.wild(); await s.trees(3); if (pick) await s.give(s.W, 'stone_pickaxe'); await s.give(s.W, 'mutton', n) }, check: all(got(n, 'cooked_mutton'), none('mutton')) } }),
+  steak: meal(r => { const n = r.int(2, 4); return { say: [r.pick([`bring me ${n} cooked beef`, `get me ${n} steaks`])], setup: async s => { await s.wild(); await s.trees(3); await s.mobs('cow', 4, 20); await s.give(s.W, 'stone_sword'); await s.give(s.W, 'stone_pickaxe') }, check: all(got(n, 'cooked_beef'), none('beef')) } }),
+  // the only cow stands in a pen: asks. No: it lives; yes: cooked
+  foodPen: meal(r => { const yes = r() < 0.5; return {
+    say: ['bring me some meat'], answer: { theirs: yes ? 'yes' : 'no' }, ...(yes ? {} : { ends: 'failed' }),
+    setup: async s => { await s.arena(); await s.rc(`execute positioned ${s.o.join(' ')} run kill @e[type=!player,type=!item,distance=..150]`); await s.fill(s.at(6, 0, 4), s.at(12, 0, 10), 'oak_fence'); await s.fill(s.at(7, 0, 5), s.at(11, 0, 9), 'air'); await s.sure(`setblock ${s.at(9, 0, 4).join(' ')} oak_fence_gate[facing=north]`); await s.rc(`summon cow ${s.at(9, 0, 7).join(' ')} {Tags:["${s.tag}","${s.tag}m"],PersistenceRequired:1b}`); await s.give(s.W, 'coal', 2); await s.give(s.W, 'furnace'); await s.give(s.W, 'stone_pickaxe') },
+    check: yes ? got(1, 'cooked_beef') : async s => await alive(s, '') ? null : 'killed the cow of somebody'
+  } })
+}
+
+// ---- sleeping (topic 14). The time is the same for the whole server: scenes of the night wait until none of the day is on, and the other way round.
+// Only while they wait or run; without them it is always day
+const clock = { mode: null, n: 0 }
+async function holds (s, mode) {
+  while (clock.n && (clock.mode !== mode || mode === 'morning')) await s.sleep(500)
+  clock.n++; if (clock.mode !== mode) { clock.mode = mode; await s.rc(`time set ${mode === 'day' ? 'day' : 'midnight'}`) }
+  for (const g of ['players_sleeping_percentage', 'playersSleepingPercentage']) await s.rc(`gamerule ${g} 101`) // the night goes on
+  await s.sleep(1500)
+}
+const lets = async s => { if (--clock.n <= 0) { clock.n = 0; clock.mode = null; await s.rc('time set day') } }
+const FACES = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }
+async function putBed (s, r, dx, dz, taken) {
+  const face = r.pick(Object.keys(FACES)); const [x, z] = FACES[face]; const how = `facing=${face},occupied=${taken}`
+  await s.sure(`setblock ${s.at(dx, 0, dz).join(' ')} red_bed[part=foot,${how}] strict`); await s.sure(`setblock ${s.at(dx + x, 0, dz + z).join(' ')} red_bed[part=head,${how}] strict`)
+  return [s.at(dx, 0, dz), s.at(dx + x, 0, dz + z)]
+}
+const lying = s => s.passed(`execute as ${s.W} if data entity @s sleeping_pos`)
+const inBed = async s => {
+  if (!await lying(s)) return 'it is not asleep'
+  const p = await s.pos(s.W); return s.bed.some(b => Math.hypot(b[0] + 0.5 - p[0], b[2] + 0.5 - p[2]) < 1) ? null : `it sleeps in another bed, at ${p.map(Math.round)}`
+}
+const nap = (mode, make) => ({ level: 2, sec: 120, group: 'sleep', make: r => { const k = make(r); return { say: [r.pick(['sleep', 'go to sleep', 'go to bed'])], ...k, setup: async s => { await s.arena(); await k.setup(s); await holds(s, mode); s.held = true }, last: async s => { if (s.held) await lets(s) } } } })
+const SLEEP = {
+  sleepOne: nap('night', r => ({ setup: async s => { s.bed = await putBed(s, r, r.int(6, 14), r.int(-10, 10), false) }, check: inBed })),
+  // the nearest is taken, another one is empty, a third is further away (the bot stands up to 3 blocks beside the middle)
+  sleepTaken: nap('night', r => ({ setup: async s => { const side = r.pick([-1, 1]); await putBed(s, r, 4 * side, 3, true); s.bed = await putBed(s, r, 9 * side, r.int(-2, 2), false); await putBed(s, r, -14 * side, 13, false) }, check: inBed })),
+  sleepHouse: nap('night', r => ({
+    setup: async s => {
+      const [a, b] = [[7, 0, -3], [13, 4, 3]]; await s.fill(s.at(...a), s.at(...b), 'oak_planks'); await s.fill(s.at(8, 0, -2), s.at(12, 3, 2), 'air')
+      for (const [y, half] of [[0, 'lower'], [1, 'upper']]) await s.sure(`setblock ${s.at(7, y, 0).join(' ')} oak_door[facing=east,half=${half}] strict`)
+      s.bed = await putBed(s, { pick: () => 'east' }, 11, r.pick([-2, 2]), false)
+    },
+    check: all(inBed, async s => Number((/filled (\d+)/i.exec(await s.fill(s.at(7, 0, -3), s.at(13, 4, 3), 'air', 'replace oak_planks')) || [])[1]) === 7 * 7 * 5 - 5 * 5 * 4 - 2 ? null : 'broke the house')
+  })),
+  // gets up for the next order
+  sleepUp: nap('night', r => ({ say: ['go to sleep', 'come here'], setup: async s => { s.bed = await putBed(s, r, 12, r.int(-6, 6), false) }, check: all(async s => await lying(s) ? 'it is still in bed' : null, near(6)) })),
+  sleepMorning: nap('morning', r => ({ setup: async s => { s.bed = await putBed(s, r, 8, 3, false) }, check: async s => { const bad = await inBed(s); if (bad) return bad; await s.rc('time set day'); await s.sleep(3000); return await lying(s) ? 'it did not get up in the morning' : null } })),
+  sleepDay: nap('day', r => ({ ends: 'failed', setup: s => putBed(s, r, 8, 3, false), check: async s => await lying(s) ? 'asleep by day' : null })),
+  sleepNone: nap('night', r => ({ ends: 'failed', setup: async s => { if (r() < 0.5) await putBed(s, r, 8, 3, true) }, check: async s => await lying(s) ? 'in a bed that is taken' : null }))
+}
+
 const KINDS = {
+  ...FOOD,
+  ...SLEEP,
   mineIron: ores('iron', 'raw_iron'), mineCoal: ores('coal', 'coal'),
   ironFar: ores('iron', 'raw_iron', { far: true, sec: 600 }), coalFar: ores('coal', 'coal', { far: true, sec: 600 }),
   ironNoTool: ores('iron', 'raw_iron', { kit: [], sec: 600 }),

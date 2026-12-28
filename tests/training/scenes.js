@@ -318,7 +318,30 @@ const MANY = {
 // out of a pool over its edge, from different depths and distances: a player is out in a few seconds
 const overEdge = { level: 2, sec: 40, group: 'edge', make: r => ({ say: ['come here'], setup: async s => { await s.arena(); await s.pool(4, -3); await s.put(s.P, s.at(-6, 0, r.int(-4, 4))); await s.put(s.W, s.at(r.int(5, 11), -r.int(1, 3), r.int(-2, 4))) }, check: Object.assign(near(5), { stays: true }) }) }
 
+// ---- mining (topic 12): natural land, no ore put there. far: also takes away what is within 34 blocks, so that it has to search.
+// kit: what it carries; it may need wood for a pickaxe first
+const ores = (ore, item, { far = false, kit = ['stone_pickaxe'], sec = 420 } = {}) => ({
+  level: 4, sec, group: 'ores', make: r => {
+    const n = r.int(3, 6)
+    return {
+      say: [r.pick([`bring me ${n} ${ore}`, `mine ${n} ${ore} for me`])], tool: false,
+      setup: async s => {
+        await s.wild(); if (!kit.length) await s.trees(3)
+        if (far) {
+          const [x, y, z] = s.o; const R = 34
+          for (const kind of [`${ore}_ore`, `deepslate_${ore}_ore`]) for (let top = y + 24; top > Math.max(-64, y - 90); top -= 7) { const low = Math.max(-64, top - 6); await s.sure(`fill ${x - R} ${low} ${z - R} ${x + R - 1} ${top} ${z + R - 1} ${low < 0 ? 'deepslate' : 'stone'} replace minecraft:${kind}`) }
+        }
+        for (const i of kit) await s.give(s.W, i)
+      },
+      check: got(n, item)
+    }
+  }
+})
+
 const KINDS = {
+  mineIron: ores('iron', 'raw_iron'), mineCoal: ores('coal', 'coal'),
+  ironFar: ores('iron', 'raw_iron', { far: true, sec: 600 }), coalFar: ores('coal', 'coal', { far: true, sec: 600 }),
+  ironNoTool: ores('iron', 'raw_iron', { kit: [], sec: 600 }),
   ...PLACES,
   overEdge,
   ...MANY,

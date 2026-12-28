@@ -32,7 +32,8 @@ in the code, so the agent does them, not `loop.js`. Status: `open`, `done` or `s
 ### 1. Getting out of difficult places
 
 Status: done, 2026-12-28. Difficult places 75 % with 5 deaths → 100 / 100 / 100 % of 40 scoring orders each, no deaths, no request for help.
-Dig or walk: 50 % → 100 / 100 / 100 % of 24. The head no longer jumps (11.9 → 0 a minute) and it walks backwards 2 % of the time instead of 8 %.
+Dig or walk: 50 % → 100 / 100 / 100 % of 24. The rule "not too robotic" and its code (a head that turned slowly, apart from the feet) were
+removed again on the same day at the owner's request.
 
 Improve how the bot gets out of difficult places. The fix goes into its code (`src/bot/movement.js`), not only into instructions.
 In such a situation it may call the agent, which looks at the situation and plans a way out. Avoid that if possible.
@@ -56,12 +57,10 @@ When stuck, it tries in this order:
 
 Never: break or place blocks at player builds, dig straight down, take a deadly fall.
 
-Don't make the bot's movement too robotic, those rules should be followed: Don't move backwards, Don't make very fast movements (unnatural), Don't make anything that a normal player wouldn't do. This is very important - follow this during your testings. Right now the bot moves it's head chaotically while doing tasks, it should not do so. 
-
 The bot should find the best path to the player by analyzing the terrain. Sometimes it is faster to dig to the player than to walk
 to them, sometimes the other way round: calculate both and always take the best one. Count what each really costs: walking,
-climbing and swimming time, digging time with the tools it carries, danger. The rules above still hold: a way that looks robotic
-is not the best one, and it never digs at player builds or straight down.
+climbing and swimming time, digging time with the tools it carries, danger. It never digs at player builds or
+straight down.
 
 **Success:** it reaches the player within 3 minutes, without dying or asking for help, in 95 % of the runs. Baseline first, one
 cause at a time, some places only for scoring, report the results. Also places where digging is clearly faster and places where
@@ -72,6 +71,9 @@ walking is: it picks the faster one in 95 % of them.
 Status: done, 2026-12-28. Before: neither. After: 42 of 42 scoring orders (`--kinds=idle`). Settings: `idle` in `src/config/tuning.js`.
 
 When the bot is idle and stays in the same place for 1 minute +, it should start dancing. Figure out something - don't jump but use shift and turn around. This should also look natural. Also when the bot does not have any orders and follows the player it should look to the player'f face and follow it.
+
+Dancing lasts 5 seconds. Then it waits 5 minutes and dances again if it is still idle; each time the wait doubles: 5, 10, 20 minutes and so on.
+An order starts it over (added 2026-12-28).
 
 **Success:** in 95 % of the runs it looks at the face of the nearest player within a second, wherever they go, and dances after a
 minute in the same place, without a jump. It stops at once for an order or when the player walks away.
@@ -212,3 +214,43 @@ The player walks off while the bot works, the bag is full, a tool is almost brok
 a tunnel, a tool needs several stages. It asks before it drops anything from a full bag.
 
 **Success:** 95 % of the scoring orders, three times in a row, nobody hurt, no deaths.
+
+### 12. Mining iron and coal
+
+Status: open. As many rounds as it takes: the limits of 8 rounds and 5 without improvement do not hold here (the owner's wish).
+
+Train the bot to collect iron, train the bot to collect coal. There might be no resources in the visible area: the bot should dig
+underground and find them. Right now the bot acts very laggy when collecting those resources. Find the best pattern to mine resources.
+
+To work out by trying: which height for which ore (the version decides), stairs down and then which pattern (one long tunnel, branches
+every few blocks, caves on the way), when it walks to what it sees and when it digs, how it gets light, food and new pickaxes on the
+way, and what makes it stop and wait so often ("laggy": measure the seconds in which it neither walks nor digs).
+
+**Success:** "bring me 5 iron" and "bring me 5 coal", with nothing of it in sight and only a stone pickaxe or no tool at all, in 95 % of
+the scoring orders, three times in a row. No deaths, no lava, no build broken. Less than 10 % of the time standing still. The pattern
+is the fastest of those tried, in ore per minute.
+
+### 13. Food, cooked
+
+Status: open.
+
+Train the bot to collect and cook meat when asked. The order "bring me some food" should collect all of the food in the radius of 64
+blocks from the player. If there is no food, the bot should use the "10 blocks, five times" behaviour to find food (`explore` in
+`src/bot/movement.js`). Teach the bot to cook meat; if it doesn't have wood or coal or any other type of fuel: gather it.
+
+How it fits with the other rules: topic 9 (no baby animals) and the protection of builds hold. Animals in a pen of a player and what
+grows on a player's field are theirs: it asks first.
+
+**Success:** "bring me some food" brings everything there is within 64 blocks (animals, crops and berries that nobody owns, food lying
+around), cooked where it can be cooked, in 95 % of the scoring orders, three times in a row. "Cook the meat" and "bring me 3 cooked
+beef" work with a furnace and fuel, without fuel, and without a furnace. No baby hurt.
+
+### 14. Sleeping
+
+Status: open.
+
+Teach the bot to sleep when asked. It should choose the closest bed, the one that is empty.
+
+**Success:** in 95 % of the scoring orders, three times in a row, it lies in the closest empty bed: with one bed, with several of which
+the nearest is taken, and with a bed inside a house. By day, without a bed or with all of them taken it says why it can't. It gets up in the
+morning, for an order and when it is in danger.

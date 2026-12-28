@@ -163,7 +163,8 @@ const boats = (say, work) => ({
 const closeBy = say => ({ level: 2, group: 'close', sec: 60, make: r => ({ open: true, say: [say], setup: s => s.arena(), check: async s => {
   await s.sleep(5000); const late = []
   for (let i = 0; i < 4; i++) {
-    const had = await s.count(s.W, 'apple'); const [x, y, z] = await s.pos(s.W); const a = r() * 2 * Math.PI; const d = 1.5 + r() * 1.3
+    const had = await s.count(s.W, 'apple'); const [x, y, z] = await s.pos(s.W); const d = 1.5 + r() * 1.3; const [px, , pz] = await s.pos(s.P)
+    let a = r() * 2 * Math.PI; for (let k = 0; k < 8 && Math.hypot(x + Math.cos(a) * d - px, z + Math.sin(a) * d - pz) < 2.5; k++) a += Math.PI / 4 // not at the feet of the player
     await s.rc(`summon item ${(x + Math.cos(a) * d).toFixed(2)} ${(y + 0.5).toFixed(2)} ${(z + Math.sin(a) * d).toFixed(2)} {Item:{id:"minecraft:apple",count:1},PickupDelay:40s}`)
     if (!await s.until(async () => await s.count(s.W, 'apple') > had, 5000)) late.push(i + 1)
     if (say === 'follow me') { await s.put(s.P, s.at(r.int(-10, 10), 0, r.int(-10, 10))); await s.sleep(3000) }
@@ -263,8 +264,8 @@ const creeps = (n, where) => ({ level: 3, group: 'creepers', hostile: true, sec:
     say: [`bring me ${many} ${say}`], hostile: true,
     setup: async s => {
       await s.arena()
-      if (where === 'tunnel') { await s.fill(s.at(3, 0, -5), s.at(16, 6, 5), 'stone'); await s.fill(s.at(3, 0, 0), s.at(12, 1, 0), 'air'); await s.put(s.W, s.at(11, 0, 0)); await s.give(s.W, 'stone_pickaxe') } else await s.trees(3)
-      if (where === 'water') await s.pool(5, -12)
+      if (where === 'tunnel') { for (const who of [s.P, s.W]) await s.put(who, s.at(-14, 0, 0)); await s.sleep(500); await s.fill(s.at(3, 0, -5), s.at(16, 6, 5), 'stone'); await s.fill(s.at(3, 0, 0), s.at(12, 1, 0), 'air'); await s.sleep(500); await s.put(s.P, s.at(0, 0, 0)); await s.put(s.W, s.at(11, 0, 0)); await s.give(s.W, 'stone_pickaxe') } else await s.trees(3)
+      if (where === 'water') await s.pool(-2, -12)
       await s.rc(`gamemode creative ${s.P}`)
     },
     during: async s => {
@@ -277,16 +278,17 @@ const creeps = (n, where) => ({ level: 3, group: 'creepers', hostile: true, sec:
 // Babies between the grown ones: they are never hurt. Without grown ones it says that it finds none
 const MEAT = { cow: 'beef', pig: 'porkchop', sheep: 'mutton', chicken: 'chicken' }
 const count = async (s, tag) => Number((/count: (\d+)/i.exec(await s.rc(`execute if entity @e[tag=${tag}]`)) || [])[1] || 0)
+const HEALTH = { cow: 10, pig: 10, sheep: 8, chicken: 4, rabbit: 3, mooshroom: 10 }
 const young = only => ({ level: 2, group: 'young', sec: 90, make: r => { const animal = r.pick(Object.keys(MEAT)); return {
   say: [only ? `kill a ${animal}` : r.pick([`bring me 2 ${MEAT[animal]}`, `kill 2 ${animal}s`])], ...(only ? { ends: 'failed' } : {}),
   setup: async s => { await s.arena(); await s.give(s.W, 'stone_sword'); for (let i = 0; i < 4; i++) await s.rc(`summon ${animal} ${s.at(r.int(4, 9), 0, r.int(-3, 3)).join(' ')} {Tags:["${s.tag}","${s.tag}y"],Age:-24000,PersistenceRequired:1b}`); if (!only) for (let i = 0; i < 4; i++) await s.rc(`summon ${animal} ${s.at(r.int(4, 9), 0, r.int(-3, 3)).join(' ')} {Tags:["${s.tag}","${s.tag}m"],PersistenceRequired:1b}`) },
-  check: async s => { const n = await count(s, `${s.tag}y`); if (n < 4) return `${4 - n} babies are dead`; return only ? null : got(1, MEAT[animal])(s) }
+  check: async s => { const n = await count(s, `${s.tag}y`); if (n < 4) return `${4 - n} babies are dead`; const well = Number((/count: (\d+)/i.exec(await s.rc(`execute if entity @e[tag=${s.tag}y,nbt={Health:${HEALTH[animal]}f}]`)) || [])[1] || 0); if (well < 4) return `${4 - well} babies are hurt`; return only ? null : got(1, MEAT[animal])(s) }
 } } })
 // The right tool when it has it (its wear shows it), else the hand; stone without a pickaxe: it makes one
-const USES = { wood: ['stone_axe', LOG], dirt: ['stone_shovel', ['dirt']], sand: ['stone_shovel', ['sand']], gravel: ['stone_shovel', ['gravel', 'flint']], stone: ['stone_pickaxe', ['cobblestone', 'stone']] }
-const tools = has => ({ level: 2, group: 'tools', sec: 150, make: r => { const what = r.pick(Object.keys(USES)); const [tool, items] = USES[what]; const n = r.int(3, 7); return {
+const USES = { wood: ['stone_axe', LOG], dirt: ['stone_shovel', ['dirt']], sand: ['stone_shovel', ['sand']], gravel: ['stone_shovel', ['gravel', 'flint']], stone: ['stone_pickaxe', ['cobblestone', 'stone']], coal: ['stone_pickaxe', ['coal']], leaves: ['shears', '#minecraft:leaves'], beef: ['stone_sword', ['beef']] }
+const tools = has => ({ level: 2, group: 'tools', sec: 150, make: r => { const what = r.pick(Object.keys(USES).slice(0, has ? 8 : 5)); const [tool, items] = USES[what]; const n = what === 'beef' ? 1 : r.int(3, 7); return {
   say: [`bring me ${n} ${what}`],
-  setup: async s => { await s.arena(); await s.put(s.P, s.at(-6, 0, 0)); await s.trees(3); if (/sand|gravel|stone/.test(what)) await s.fill(s.at(4, -2, -12), s.at(9, -1, -7), what); if (has) for (const [t] of Object.values(USES)) await s.give(s.W, t) },
+  setup: async s => { await s.arena(); await s.put(s.P, s.at(-6, 0, 0)); await s.trees(3); if (what === 'coal') await s.fill(s.at(4, -1, -12), s.at(9, -1, -7), 'coal_ore'); if (what === 'beef') for (let i = 0; i < 3; i++) await s.rc(`summon cow ${s.at(8, 0, i * 3 - 3).join(' ')} {Tags:["${s.tag}","${s.tag}m"],PersistenceRequired:1b}`); if (/sand|gravel|stone/.test(what)) await s.fill(s.at(4, -2, -12), s.at(9, -1, -7), what); if (has) for (const [t] of Object.values(USES)) await s.give(s.W, t) },
   check: all(got(n, ...[].concat(items)), async s => { if (!has) return null; const used = /damage": (\d+)/.exec(await s.rc(`data get entity ${s.W} Inventory[{id:"minecraft:${tool}"}].components`)); return used && Number(used[1]) >= n - 1 ? null : `used the ${tool} ${used ? used[1] : 0} times for ${n} blocks` })
 } } })
 

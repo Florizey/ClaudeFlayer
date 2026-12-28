@@ -108,7 +108,8 @@ reference house in 95 % of the runs. Nothing broken, nothing placed. Some houses
 
 ### 5. Very tall 2x2 trees
 
-Status: open
+Status: done, 2026-12-28 (`giant` in `src/config/tuning.js`, `giantTree` in `src/bot/skills.js`). 0 % of 18 before; scoring orders after, with a kind of
+tree not trained on: 100/100/100 % of 56, no deaths, half of them within a minute. Only a part needed: the stairs stay and carry the rest.
 
 Giant spruce and jungle trees have a trunk of 2 x 2 logs and grow up to about 31 blocks high (about 96 logs). Cut a staircase up
 inside the trunk, then take the rest on the way down. No step blocks and no pillar needed. Dark oaks also are 2 x 2, but low
@@ -142,7 +143,8 @@ at a full queue ("queue is filled with 5 orders already, are you sure?") stays; 
 
 ### 7. Picking up items close by
 
-Status: open
+Status: done, 2026-12-28 (`closeBy` in `src/config/tuning.js`). Scoring orders: 100/100/100 % of 90, four items each within 5 seconds, while it
+stands by and while it follows; handing over is part of them. Before, it picked up nothing by itself.
 
 When an item is dropped and falls within 3 blocks of the bot, the bot goes to it and collects it.
 

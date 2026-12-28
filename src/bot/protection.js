@@ -75,8 +75,10 @@ function createProtection (ctx) {
   const S = () => ctx.opt('protection')
   const tree = wildTrees(ctx)
 
+  const ownWall = new Set() // step blocks of its ways, and what it put between a creeper and itself: its own, not a build
   function isArtificial (b) {
     const s = S()
+    if (b && ownWall.size && ownWall.has(`${b.position.x},${b.position.y},${b.position.z}`)) return false
     if (!b || (b.boundingBox === 'empty' && !s.builtNonSolid.test(b.name))) return false
     if (s.logs.test(b.name) && !/^stripped_/.test(b.name)) {
       const axis = b.getProperties && b.getProperties().axis
@@ -86,8 +88,11 @@ function createProtection (ctx) {
   }
 
   // Returns a reason string if digging/placing at p would touch or come near a player build, else null.
+  // a block of its wall with a creeper still behind it stays: it looks for another way out
+  const holds = p => ownWall.size > 0 && ownWall.has(`${p.x},${p.y},${p.z}`) && ctx.creeperFrom(p) <= ctx.opt('combat').avoid.near
   function isProtected (p, margin = S().margin, zoneMargin = Math.max(margin, S().zoneMargin ?? margin)) {
     p = new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))
+    if (holds(p)) return 'holding off a creeper'
     const z = memory.zoneAt(p, margin === 0 ? 0 : zoneMargin)
     if (z) return `near ${z.name}`
     for (let dx = -margin; dx <= margin; dx++) {
@@ -116,6 +121,7 @@ function createProtection (ctx) {
   function protectedCached (p) { // breaking: full margins
     if (underPlayer(p)) return true // never from the cache: they walk around
     const k = `b${p.x},${p.y},${p.z}`
+    if (holds(p)) return 'holding off a creeper'
     if (!cache.has(k)) cache.set(k, isProtected(p))
     return cache.get(k)
   }
@@ -156,6 +162,13 @@ function createProtection (ctx) {
     ownDigs.set(`${b.position.x},${b.position.y},${b.position.z}`, { name: b.name, t: Date.now() })
   }
   const putBack = b => { const d = ownDigs.get(`${b.position.x},${b.position.y},${b.position.z}`); return !!d && d.name === b.name && Date.now() - d.t <= S().ownDigMs }
+  // The bot itself put a block down: for a build it says so before (markPlacing), else it is a step block of its way, which it may
+  // take away again. Protected like a build, it would lock the bot in.
+  function markWall (p) { if (ownWall.size > 200) ownWall.delete(ownWall.values().next().value); ownWall.add(`${p.x},${p.y},${p.z}`); cache.clear() }
+  function onPlaced (oldB, newB) {
+    if (!newB || !newB.position) return
+    if (Date.now() < botPlacingUntil) ownWall.delete(`${newB.position.x},${newB.position.y},${newB.position.z}`); else markWall(newB.position)
+  }
   function onBlockUpdate (oldB, newB) {
     if (!newB || !oldB || oldB.type === newB.type || Date.now() < botPlacingUntil) return
     if (treeGrowth(oldB, newB) || putBack(newB)) return
@@ -168,7 +181,7 @@ function createProtection (ctx) {
     const others = Object.values(bot.players).filter(pl => pl.entity && pl.username !== bot.username).map(pl => pl.entity.position.distanceTo(c))
     if (!others.length || Math.min(...others) >= pp.maxPlayerDistance) return
     if (bot.entity && bot.entity.position.distanceTo(c) <= Math.min(...others)) return // the bot is closer: its own step block
-    const k = `${p.x},${p.y},${p.z}`
+    const k = `${p.x},${p.y},${p.z}`; ownWall.delete(k)
     if (S().logs.test(newB.name) && !memory.playerBlocks.has(k)) placedLogs.push({ k, p, name: newB.name, t: Date.now() })
     memory.playerBlocks.add(k)
     cache.clear()
@@ -185,6 +198,8 @@ function createProtection (ctx) {
     clearProtectCache: clearCache,
     treeOf: tree.treeOf,
     digging,
+    markWall,
+    onPlaced,
     markPlacing: (ms = 2000) => { botPlacingUntil = Date.now() + ms }
   }
 }

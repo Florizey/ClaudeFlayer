@@ -154,11 +154,15 @@ function profiles (ctx) {
   }
   // extra path cost near a mob it runs away from (combat.avoid), so that its ways lead around it
   let feared = []; let fearedAt = 0
-  function mobCost (p) {
+  // how far the next of them is from p, on the ground; with `from`: from the straight way between the two
+  function creeperFrom (p, from = p) {
     const a = ctx.opt('combat').avoid
     if (Date.now() - fearedAt > 500) { fearedAt = Date.now(); feared = Object.values(B().entities).filter(e => e.position && a.mobs.test(e.name)).map(e => e.position.clone()) }
-    return feared.some(q => Math.abs(q.y - p.y) <= 4 && Math.hypot(q.x - p.x, q.z - p.z) <= a.near + 1) ? a.stepCost : 0
+    return Math.min(Infinity, ...feared.filter(q => Math.abs(q.y - p.y) <= 4).map(q => { const x = p.x - from.x; const z = p.z - from.z; const t = Math.max(0, Math.min(1, ((q.x - from.x) * x + (q.z - from.z) * z) / (x * x + z * z || 1))); return Math.hypot(q.x - from.x - t * x, q.z - from.z - t * z) }))
   }
+  const mobCost = p => { const a = ctx.opt('combat').avoid; return creeperFrom(p) <= a.near + 1 ? a.stepCost : 0 }
+  ctx.creeperFrom = creeperFrom
+  ctx.creepers = () => Object.values(B().entities).filter(e => e.position && ctx.opt('combat').avoid.mobs.test(e.name)).map(e => e.position.clone())
   // extra path cost of standing at p (feet): next to lava, or at the edge of a deep hole
   const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
   // p (feet) is in water, on it, or at its edge: where a pond zone counts
@@ -267,6 +271,7 @@ function staircases (ctx) {
     const memo = (m, p, f) => { const k = key(p); let v = m.get(k); if (v === undefined) { v = f(at(p), p); m.set(k, v) } return v }
     const costOf = p => memo(cost, p, b => isOpen(b) ? 0 : dig ? digCost(b) : Infinity)
     const floorAt = p => memo(ground, p, b => isFloor(b))
+    const [scareAt, scareCost] = ctx.opt('combat').avoid.dig; const scare = new Map(); const scares = p => memo(scare, p, () => ctx.creeperFrom(p) < scareAt ? scareCost : 0)
     const pool = new Map(); const swims = p => swim && memo(pool, p, () => surface(p))
     // binary heap on f
     const heap = []
@@ -302,7 +307,7 @@ function staircases (ctx) {
           let gone = false
           for (let a = node, i = 0; a && a.move && i < 14 && !gone; i++, a = a.parent) gone = a.move.digs.some(q => q.equals(m.floor))
           if (gone) continue
-          m.digs = digs
+          m.digs = digs; c += scares(m.to)
           if (prefer && !prefer.has(key(m.to))) c += 0.5
           if (digs.length) {
             // never through the steps it came by, neither the remembered ones nor those of this plan
@@ -912,7 +917,7 @@ function walking (ctx, stairs) {
     const from = bot.entity.position.clone()
     const visited = args.exploreVisited = args.exploreVisited || [] // never back to where it already looked
     const avoid = [
-      ...visited,
+      ...visited, ...ctx.creepers(),
       ...Object.keys(bot.players).filter(n => n !== bot.username).map(n => bot.players[n].entity ? bot.players[n].entity.position : memory.players[n] && v(...memory.players[n].pos)),
       ...Object.values(memory.places).map(p => v(p.x, p.y, p.z)),
       ...memory.zones.map(z => v((z.min[0] + z.max[0]) / 2, from.y, (z.min[2] + z.max[2]) / 2)),

@@ -815,6 +815,43 @@ CASES['a creeper closer than 8: runs away, whatever it is doing, and goes on whe
   const [x, , z] = (await t.info()).at.split(',').map(Number); t.is(Math.hypot(x - 6, z) >= 14, true)
   t.has(await t.cmd('events', { n: 40 }), 'running away from a creeper'); t.world({ gone: 'creeper' }); await sleep(600); t.has(await t.cmd('events', { n: 40 }), 'run away ended')
 }
+CASES['a creeper and no way out: two blocks between them, opened again when it has gone'] = async t => {
+  const rock = []; for (let x = -1; x <= 7; x++) for (const [y, z] of [[64, -1], [65, -1], [64, 1], [65, 1], [66, 0], [66, 1], [66, -1]]) rock.push([x, y, z, 'stone']); rock.push([-1, 64, 0, 'stone'], [-1, 65, 0, 'stone'])
+  t.world({ blocks: rock, inv: { cobblestone: 4 }, mobs: [['creeper', 6]] }); await sleep(900)
+  const at = async (...p) => (await t.info(p)).block; t.is([await at(1, 64, 0), await at(1, 65, 0), (await t.info()).at], ['cobblestone', 'cobblestone', '0,64,0'])
+  t.has(await t.cmd('check', { x: 1, y: 64, z: 0 }), 'holding off a creeper') // no way goes through it now
+  t.world({ gone: 'creeper' }); await sleep(900); t.is([await at(1, 64, 0), await at(1, 65, 0)], ['air', 'air'])
+}
+CASES['its own step block is no build, what it builds and what players place is'] = async t => {
+  const { Vec3 } = require('vec3'); const at = new Vec3(5, 64, 5); const block = (p, name) => ({ name, type: name === 'air' ? 0 : 1, boundingBox: name === 'air' ? 'empty' : 'block', position: p })
+  const ctx = { Vec3, memory: { zoneAt: () => null, playerBlocks: new Set(), save () {} }, opt: n => ({ ...require('../src/config/tuning')[n] }), creeperFrom: () => 99, bot: { players: {}, blockAt: p => block(p, p.equals(at) ? 'cobblestone' : 'air') } }
+  const p = require('../src/bot/protection').createProtection(ctx); const put = () => p.onPlaced(block(at, 'air'), block(at, 'cobblestone'))
+  t.has(p.isProtected(at), 'near cobblestone')
+  put(); t.is(p.isProtected(at), null)
+  ctx.memory.playerBlocks.add('5,64,5'); t.has(p.isProtected(at), 'player-placed'); ctx.memory.playerBlocks.clear()
+  p.markPlacing(); put(); t.has(p.isProtected(at), 'near cobblestone')
+}
+CASES['a walk that found no way gives its goal up, a new goal stays'] = async t => {
+  const P = { goal: null, setGoal: g => { P.goal = g }, goto: async g => { P.goal = g; await sleep(5); if (g.quiet) return; if (g.far) throw new Error('No path to the goal!') } }
+  require('../src/connection/engine').goalFix({ pathfinder: P })
+  await P.goto({ far: true }).catch(() => {}); t.is(P.goal, null)
+  await P.goto({ quiet: true }); t.is(P.goal, null) // no first step: it ends without an error
+  const walk = P.goto({ far: true }).catch(() => {}); P.goal = 'next'; await walk; t.is(P.goal, 'next')
+}
+CASES['leaves: any kind, only with shears'] = async t => {
+  const leaves = Array.from({ length: 4 }, (_, i) => [6, 64, i, 'birch_leaves'])
+  t.world({ blocks: leaves, inv: { shears: 1 } }); t.ask('bring me 3 leaves'); await t.idle(); t.is([t.got, t.said.at(-1)], [{ birch_leaves: 3 }, 'Done'])
+  t.world({ reset: true, blocks: leaves }); t.order('get 2 leaves'); t.has(await t.cmd('mine', { block: 'leaves', count: 2 }), 'leaves needs shears'); t.has(t.said.at(-1), 'pair of shears')
+}
+CASES['a creeper around the corner: it counts when it can walk to the bot, not behind a wall'] = async t => {
+  const wall = gap => { const out = []; for (let z = -9; z <= 9; z++) for (const y of [64, 65, 66]) if (z !== gap) out.push([2, y, z, 'stone']); return out }
+  t.world({ blocks: wall(99), mobs: [['creeper', 5]], set: { blind: true } }); await sleep(700); t.is((await t.cmd('events', { n: 20 })).includes('running away'), false)
+  t.world({ blocks: [[2, 64, 2, 'air'], [2, 65, 2, 'air']] }); await sleep(700); t.has(await t.cmd('events', { n: 20 }), 'running away from a creeper')
+}
+CASES['what stands by a creeper comes last'] = async t => {
+  t.world({ inv: { stone_axe: 1 }, blocks: [...trees('birch', 3, 14), ...trees('birch', 3, -28)], mobs: [['creeper', 16]] }); t.order('get 2 wood')
+  t.has(await t.cmd('mine', { block: 'wood', count: 2 }), 'mined 2/2'); t.is([(await t.info([14, 64, 3])).block, (await t.info([-28, 64, 3])).block], ['birch_log', 'air'])
+}
 CASES['a creeper interrupts an order, which goes on afterwards'] = async t => {
   t.world({ blocks: Array.from({ length: 12 }, (_, i) => [9 + i, 63, 3, 'dirt']), set: { digMs: 300 } }); t.ask('bring me 6 dirt'); await sleep(500)
   t.world({ mobs: [['creeper', 13]], chase: 0.1 }); await sleep(900); t.world({ gone: 'creeper' }); await t.idle(20000)

@@ -117,20 +117,100 @@ function createReflexes (ctx) {
       }
     }
   }
+  // could it walk up to the bot from where it is, a few steps around a corner?
+  function reaches (mob) {
+    const open = p => { const b = B().blockAt(p); return !!b && b.boundingBox === 'empty' }
+    const start = B().entity.position.offset(0, 0.4, 0).floored(); const seen = new Set([String(start)]); const list = [start]
+    for (let i = 0; i < list.length && list.length < 250; i++) {
+      if (list[i].offset(0.5, 0, 0.5).distanceTo(mob.position) < 1.3) return true
+      for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const y of [0, 1, -1]) { const p = list[i].offset(x, y, z); if (!seen.has(String(p)) && start.distanceTo(p) <= C().avoid.hears + 1 && open(p) && open(p.offset(0, 1, 0)) && !open(p.offset(0, -1, 0))) { seen.add(String(p)); list.push(p); break } }
+    }
+    return false
+  }
   function creeperNear () {
     const a = C().avoid; const r = ctx.reflex()
     if (r && ['escape', 'surface', 'get out', 'run away'].includes(r.name)) return false // lava and drowning come first
-    const mob = feared(a.near).find(e => canSee(e, a.near))
+    const mob = feared(a.near).find(e => canSee(e, a.near) || (dist(e) < a.hears && reaches(e)))
     if (mob) bg(runAway(mob))
     return !!mob
+  }
+  // is there nowhere to run to? Looks at the places it could walk to without passing one of them
+  function shutIn (mobs) {
+    const bot = B(); const open = p => { const b = bot.blockAt(p); return !!b && b.boundingBox === 'empty' && !/lava|fire/.test(b.name) }
+    const start = bot.entity.position.offset(0, 0.4, 0).floored(); const seen = new Set([String(start)]); const list = [start]
+    for (let i = 0; i < list.length && list.length < C().avoid.wall.shutIn; i++) {
+      for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const y of [0, 1, -1, -2, -3]) {
+        const p = list[i].offset(x, y, z); if (!open(p) || !open(p.offset(0, 1, 0)) || (open(p.offset(0, -1, 0)) && !ctx.isWater(bot.blockAt(p)))) continue
+        if (y > 0 && !open(list[i].offset(0, 2, 0))) break
+        if (!seen.has(String(p)) && !mobs.some(e => e.position.distanceTo(p) < 3)) { seen.add(String(p)); list.push(p) }
+        break
+      }
+    }
+    return list.length < C().avoid.wall.shutIn
+  }
+  // two blocks between it and them → where it put them; [] when that is not possible
+  // can something come from this side? Not from a niche it has dug itself
+  function comesFrom (side, me) {
+    const open = p => { const b = B().blockAt(p); return !!b && b.boundingBox === 'empty' }
+    const seen = new Set([String(me), String(me.offset(0, 1, 0))]); const list = []
+    for (const p of [side, side.offset(0, 1, 0)]) if (open(p)) { seen.add(String(p)); list.push(p) }
+    for (let i = 0; i < list.length && list.length <= 6; i++) for (const [x, y, z] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]) { const p = list[i].offset(x, y, z); if (!seen.has(String(p)) && open(p)) { seen.add(String(p)); list.push(p) } }
+    return list.length > 6
+  }
+  async function wallOff (mobs, id) {
+    const bot = B(); const put = []
+    // stand still in the middle of the place first: where its body is, no block can be put
+    const mid = bot.entity.position.offset(0, 0.4, 0).floored().offset(0.5, 0, 0.5)
+    const centre = async () => { // and not only passing it: it may come running
+      for (let t = 0; t < 900 && active(id); t += 50) {
+        const { position: at, velocity: v } = bot.entity; const off = Math.hypot(mid.x - at.x, mid.z - at.z)
+        if (off < 0.15 && Math.hypot(v.x, v.z) < 0.02) break
+        if (off >= 0.15) await bot.lookAt(mid.offset(0, 1.5, 0), true).catch(() => {})
+        bot.setControlState('sneak', true); bot.setControlState('forward', off >= 0.15); await sleep(50)
+      }
+      bot.clearControlStates()
+    }
+    await centre()
+    const me = bot.entity.position.offset(0, 0.4, 0).floored()
+    const empty = p => { const b = bot.blockAt(p); return !!b && b.boundingBox === 'empty' }
+    const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, z]) => me.offset(x, 0, z)).filter(p => comesFrom(p, me))
+    const nearest = p => Math.min(...mobs.map(e => e.position.distanceTo(p))); sides.sort((a, b) => nearest(a) - nearest(b)) // their side first
+    if (sides.length > 2 || mobs.some(e => e.position.distanceTo(bot.entity.position) < 2)) return put
+    // not enough blocks: knocks some out of the wall beside it, while there is time
+    const blocks = () => bot.inventory.items().filter(i => C().avoid.wall.blocks.test(i.name)).reduce((n, i) => n + i.count, 0)
+    const need = sides.reduce((n, p) => n + [p, p.offset(0, 1, 0)].filter(empty).length, 0)
+    for (const [x, y, z] of [[1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
+      const b = bot.blockAt(me.offset(x, y, z)); const had = blocks()
+      if (had >= need || !active(id) || mobs.some(e => dist(e) < C().avoid.wall.digFrom)) break
+      if (!b || !C().avoid.wall.blocks.test(b.name) || ctx.isProtected(b.position) || (b.harvestTools && !bot.inventory.items().some(i => b.harvestTools[i.type]))) continue
+      await ctx.digSure(b, { cancelled: false }).catch(() => {})
+      for (let t = 0; t < 900 && blocks() === had; t += 50) await sleep(50)
+    }
+    for (const side of sides) for (const p of [side, side.offset(0, 1, 0)]) {
+      if (!empty(p) || !active(id)) continue
+      const item = bot.inventory.items().find(i => C().avoid.wall.blocks.test(i.name)); if (!item) return put
+      const [dx, dy, dz] = [[0, -1, 0], [side.x - me.x, 0, side.z - me.z], [0, 1, 0], [side.z - me.z, 0, side.x - me.x], [me.z - side.z, 0, me.x - side.x]].find(([x, y, z]) => !empty(p.offset(x, y, z))) || []
+      if (dx === undefined) continue
+      for (let go = 1; go <= 2 && empty(p) && active(id); go++) try { if (go > 1) await centre(); ctx.markPlacing(); await bot.equip(item, 'hand'); await bot.placeBlock(bot.blockAt(p.offset(dx, dy, dz)), new ctx.Vec3(-dx, -dy, -dz)); put.push(p); ctx.markWall(p); ctx.wallBlocks = (ctx.wallBlocks || 0) + 1 } catch (e) { log('reflex', `could not wall itself off: ${e.message}`) }
+    }
+    return put
   }
   async function runAway (mob) {
     const bot = B(); const a = C().avoid
     const id = ctx.beginReflex('run away', `running away from a ${label(mob)} (${dist(mob).toFixed(0)} blocks)`)
+    ctx.ranAway = (ctx.ranAway || 0) + 1
     const usual = ctx.opt('movement').thinkTimeoutMs
     bot.pathfinder.thinkTimeout = Math.min(usual, a.thinkMs)
     let known = ''; let threat = Date.now(); let before = new Map(); let why = null
-    let last = null; let slow = 0; let byHand = false
+    let last = null; let slow = 0; let byHand = false; let wall = []
+    if (!bot.entity.isInWater && shutIn(feared(a.safe))) {
+      wall = await wallOff(feared(a.safe), id)
+      if (wall.length) {
+        log('reflex', `no way out: ${wall.length} blocks between it and the ${label(mob)}`)
+        for (const end = Date.now() + a.wall.waitMs; active(id) && Date.now() < end && feared(a.near).length; await sleep(300));
+        why = 'waited behind the blocks'
+      }
+    }
     while (active(id) && !why) {
       const mobs = feared(a.safe); const now = Date.now()
       const ids = mobs.map(e => e.id).sort().join()
@@ -158,6 +238,7 @@ function createReflexes (ctx) {
     }
     bot.pathfinder.thinkTimeout = usual
     if (byHand) bot.clearControlStates()
+    if (!feared(a.near).length) for (const p of wall) if (active(id)) await ctx.digSure(bot.blockAt(p), { cancelled: false }).catch(() => {}) // open again
     if (active(id)) ctx.endReflex(why)
   }
 

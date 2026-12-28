@@ -182,7 +182,7 @@ const POLITE = /^(?:(?:hey|ok|okay|so|and|now|then|please|pls|plz|just|quickly) 
 const ASKED = /^(?:can|could|would|will) (?:you|u) (?:please )?|^i (?:need|want)(?: you)? to |^go and |^go (?=(?:get|mine|kill|hunt|chop|cut|collect|gather|find|bring|fetch) )/
 // what players call things → the block or item they mean
 const WORDS = {
-  wood: 'wood', log: 'wood', tree: null, timber: 'wood', stone: 'stone', rock: 'stone', cobble: 'stone', cobblestone: 'stone', plank: 'planks', wooden_plank: 'planks', wood_plank: 'planks',
+  wood: 'wood', log: 'wood', tree: null, leaves: 'leaves', leaf: 'leaves', timber: 'wood', stone: 'stone', rock: 'stone', cobble: 'stone', cobblestone: 'stone', plank: 'planks', wooden_plank: 'planks', wood_plank: 'planks',
   coal: 'coal', iron: 'raw_iron', iron_ore: 'raw_iron', raw_iron: 'raw_iron', copper: 'raw_copper', copper_ore: 'raw_copper', gold: 'raw_gold', gold_ore: 'raw_gold', coal_ore: 'coal', diamond: 'diamond', diamond_ore: 'diamond',
   redstone_dust: 'redstone', redstone_ore: 'redstone', lapis: 'lapis_lazuli', lapis_ore: 'lapis_lazuli', emerald_ore: 'emerald', clay: 'clay_ball', meat: null, food: null, raw_beef: 'beef', steak: null, pork: 'porkchop', raw_porkchop: 'porkchop',
   raw_chicken: 'chicken', raw_mutton: 'mutton', table: 'crafting_table', workbench: 'crafting_table', wool: 'white_wool', grass: null, door: 'oak_door'
@@ -203,7 +203,7 @@ const mobOf = (words, registry) => single(words.trim().replace(/ /g, '_')).find(
 // in: item → out: the step that gets it from the world and hands it over; null: code does not know how
 // have(item): how many it carries. artificial: regex of names only players make (tuning.js protection)
 function obtain (item, count, player, { registry, have = () => 0, artificial = /$^/, drops = {} }) {
-  if (item === 'wood' || item === 'planks' || /_planks$/.test(item)) return { cmd: 'bring', args: { player, block: item, count } }
+  if (item === 'wood' || item === 'leaves' || item === 'planks' || /_planks$/.test(item)) return { cmd: 'bring', args: { player, block: item, count } }
   // bring also when it carries enough: it hands over what it has, and replaces what the way to the player costs
   if (item === 'stone' || FROM_ORE[item]) return { cmd: 'bring', args: { player, block: item === 'stone' ? 'stone' : FROM_ORE[item], count } }
   if (FROM_MOB[item] && have(item) < count) return { cmd: 'hunt', args: { player, target: FROM_MOB[item], items: count, item: item === 'white_wool' ? '*_wool' : item } }

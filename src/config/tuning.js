@@ -49,12 +49,22 @@ module.exports = {
     avoid: {
       mobs: /^creeper$/,
       near: 8, // seen closer than this: it runs
-      safe: 18, // far enough: a creeper follows up to 16 blocks
-      runTo: 26, replan: 6, // plans its way this far from them, and anew when they came this much further: else it stops all the time to think
+      hears: 6, // around a corner: this close, and it can walk to the bot
+      safe: 26, // far enough: a creeper follows up to 16 blocks, and then still walks to where it saw the bot last
+      runTo: 34, replan: 6, // plans its way this far from them, and anew when they came this much further: else it stops all the time to think
       calmMs: 3000, // none of them near or coming closer for this long: they stopped following
       players: 8, // keeps this far from players meanwhile, so it does not lead them there
       stepCost: 10, // extra path cost of every step near one: later ways lead around it
-      thinkMs: 1000 // plans the way out no longer than this
+      dig: [6, 40], // a staircase comes no closer to one than this if it can: extra cost of a step that does
+      thinkMs: 1000, // plans the way out no longer than this
+      work: [17, 10], // gathers what is at least this far from one (it notices a player from 16 blocks away), else this far
+      pickUp: 32, // one this close: picks up every block at once, no groups: it may have to run and leave them
+      elsewhere: 2, // had to run this often from the same place: looks for another one, away from them
+      waitSec: 20, // everything there is closer than that: waits, this long in all
+      // No way out (a tunnel, a cave): puts two blocks between them, a creeper that does not see it does not blow up. shutIn: fewer places
+      // to go to than this is no way out; waitMs: stays behind them no longer than this;
+      // digFrom: has too few blocks and none of them is this close yet: takes some out of the rock beside it
+      wall: { shutIn: 60, waitMs: 12000, digFrom: 4, blocks: /^(dirt|cobblestone|cobbled_deepslate|stone|deepslate|andesite|diorite|granite|tuff|netherrack)$/ }
     }
   },
 
@@ -128,12 +138,13 @@ module.exports = {
     searchRadius: 32, // look for blocks this far away (max= on the command overrides)
     makeTools: ['wooden', 'stone'], // what drops nothing by hand (stone, ores): it makes itself the first of these that will do
     groups: { // one word, several blocks: the nearest one of any kind
-      wood: /^(?!stripped_)\w+_log$/,
+      wood: /^(?!stripped_)\w+_log$/, leaves: /_leaves$/,
       coal_ore: /^(deepslate_)?coal_ore$/, iron_ore: /^(deepslate_)?iron_ore$/, copper_ore: /^(deepslate_)?copper_ore$/,
       gold_ore: /^(deepslate_)?gold_ore$/, redstone_ore: /^(deepslate_)?redstone_ore$/, lapis_ore: /^(deepslate_)?lapis_ore$/,
       diamond_ore: /^(deepslate_)?diamond_ore$/, emerald_ore: /^(deepslate_)?emerald_ore$/, dirt: /^(dirt|grass_block)$/
     },
-    oneKind: ['wood'], // of these groups: stay with the first kind it got, so the player gets one stack
+    onlyWith: { shears: /_leaves$/ }, // these drop themselves only when they are dug with it: makes one, or asks for one
+    oneKind: ['wood', 'leaves'], // of these groups: stay with the first kind it got, so the player gets one stack
     recall: { range: 160, tries: 3 }, // nothing near: go to where it saw some before, this far, before searching
     // step blocks placed to get up a tree are taken down again, this far away at most
     stepBlocks: { range: 24, max: 40, kinds: /^(dirt|cobblestone|cobbled_deepslate|stone|deepslate|andesite|diorite|granite|tuff|netherrack|sand|gravel)$/ },

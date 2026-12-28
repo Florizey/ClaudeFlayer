@@ -40,6 +40,7 @@ module.exports = function createConnection (ctx, { server, serverName, username,
     bot.on('entityHurt', e => ctx.onHurt(e))
     bot.on('path_update', r => ctx.onPath(r))
     bot.on('blockUpdate', (a, b) => ctx.onBlockUpdate(a, b))
+    bot.on('blockPlaced', (a, b) => ctx.onPlaced(a, b))
     bot._client.on('collect', p => { // before the engine: the packet says how many
       const who = bot.entities[p.collectorEntityId]; const what = bot.entities[p.collectedEntityId]
       const it = what && what.getDroppedItem && what.getDroppedItem()

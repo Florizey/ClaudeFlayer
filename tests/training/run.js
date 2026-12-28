@@ -89,6 +89,7 @@ class Scene {
     for (const y of [0, 14]) await this.fill(this.at(-16, y, -16), this.at(16, y + 13, 16), 'air')
     await this.fill(this.at(-16, -12, -16), this.at(16, -2, 16), 'stone'); await this.fill(this.at(-16, -1, -16), this.at(16, -1, 16), 'grass_block')
     await sleep(300)
+    await this.rc(`execute positioned ${this.o.join(' ')} run kill @e[type=item,distance=..70]`) // flowers and the like that came off
     await this.both()
   }
   async trees (n, around = this.o) {

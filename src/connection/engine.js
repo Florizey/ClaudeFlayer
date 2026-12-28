@@ -41,6 +41,14 @@ function toolFix (bot) {
   const bestTool = bot.pathfinder.bestHarvestTool
   bot.pathfinder.bestHarvestTool = block => block ? bestTool(block) : null
 }
+// A walk that found no way kept its goal: as soon as digging was allowed again the pathfinder set off after it once more, and stopped
+// whatever the bot was digging by then. With no first step at all it even ends without an error. A walk that is over gives its goal up.
+function goalFix (bot) {
+  const goto = bot.pathfinder.goto
+  bot.pathfinder.goto = async (goal, ...rest) => {
+    try { return await goto.call(bot.pathfinder, goal, ...rest) } finally { if (bot.pathfinder.goal === goal) bot.pathfinder.setGoal(null) }
+  }
+}
 // Riding: the server sends who sits in a boat now. The library only reads who got in, so the bot thought it still sat in a boat
 // it had left, or one that was gone. And it sends no position for who sits in one: they are where the boat is, not where they got in.
 function rideFix (bot) {
@@ -112,6 +120,7 @@ function createBot (options) {
   const bot = mineflayer.createBot(options)
   bot.loadPlugin(pathfinder)
   bot.loadPlugin(toolFix)
+  bot.loadPlugin(goalFix)
   bot.loadPlugin(rideFix)
   bot.loadPlugin(boatFloor)
   bot.loadPlugin(headFix)
@@ -149,4 +158,4 @@ async function detect ({ host, port }) {
   return choose(answer.version)
 }
 
-module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, headFix, rideFix, boatFloor }
+module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, goalFix, headFix, rideFix, boatFloor }

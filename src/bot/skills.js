@@ -48,6 +48,7 @@ function worldQueries (ctx) {
   // block → the item it gives; some drops do not exist in every version (raw iron came with 1.17; before, the ore drops itself)
   const itemOf = block => {
     if (block === 'wood') return '*_log'
+    if (block === 'leaves') return '*_leaves'
     if (block === 'planks') return '*_planks'
     const d = ctx.opt('mining').drops[block]; return d && B().registry.itemsByName[d] ? d : block
   }
@@ -989,6 +990,12 @@ function miningCommands (ctx, actions, tasks) {
   async function needTool (name, token) {
     const b = B().registry.blocksArray.find(x => x.id === blockIds(name)[0])
     const items = B().inventory.items()
+    const [only] = Object.entries(S('mining').onlyWith).find(([, blocks]) => blocks.test(b.name)) || []
+    if (only) {
+      if (items.some(i => i.name === only)) return false
+      try { await tasks.craft({ item: only, count: 1, near: true }, token); return true } catch (e) { check(token) }
+      throw ctx.fail(`${name} needs ${only}`, { reply: { msg: 'needTool', item: only === 'shears' ? 'pair of shears' : only } })
+    }
     const tool = toolFor(b)
     if (!tool) return
     const have = items.some(i => i.name.endsWith('_' + tool))
@@ -1297,13 +1304,17 @@ function miningCommands (ctx, actions, tasks) {
           if (args.done === undefined) args.done = 0
           const total = args.count || 1
           if (!args.skip) args.skip = new Set()
-          if (!args.spots) args.spots = new Map()
+          if (!args.spots) { args.spots = new Map(); args.wallSeen = ctx.wallBlocks || 0; args.ranSeen = ctx.ranAway || 0 }
           const collect = async () => {
             if (stairs.underground()) ctx.setMoves({}, token) // walk to them, dig nothing: the steps have to stay
             args.sinceCollect = 0
-            try { await collectDrops(args.spots, token, s.pickupRadius, args.item) } finally { ctx.setMoves({ dig: true, scaffold: true }, token) }
+            // what lies by a creeper, or behind one, stays there until it has gone; at the end it digs that many more elsewhere
+            const risky = [...args.spots].filter(([, { pos }]) => ctx.creeperFrom(pos, B().entity.position) < ctx.opt('combat').avoid.work[1])
+            for (const [k] of risky) args.spots.delete(k)
+            if (risky.length) args.leftLying = true
+            try { await collectDrops(args.spots, token, s.pickupRadius, args.item) } finally { for (const [k, spot] of risky) args.spots.set(k, spot); ctx.setMoves({ dig: true, scaffold: true }, token) }
           }
-          const full = () => (args.sinceCollect || 0) >= s.group // a group is dug: pick it up before the next one
+          const full = () => (args.sinceCollect || 0) >= (ctx.creeperFrom(B().entity.position) < ctx.opt('combat').avoid.pickUp ? 1 : s.group) // a group is dug: pick it up before the next one
           const dugOne = b => {
             args.done++; args.sinceCollect = (args.sinceCollect || 0) + 1
             args.last = b.position
@@ -1318,7 +1329,8 @@ function miningCommands (ctx, actions, tasks) {
             // a drop), and not in a player build: that yes was for the amount asked.
             const digMore = async () => {
               await collect()
-              if (answers.get(args) || !(got() > (args.gotBefore || 0)) || got() >= total) return false
+              const used = args.leftLying || (ctx.wallBlocks || 0) > (args.wallSeen || 0); args.leftLying = false; args.wallSeen = ctx.wallBlocks || 0 // left lying by a creeper, or put into a wall against it
+              if (answers.get(args) || (!used && !(got() > (args.gotBefore || 0))) || got() >= total) return false
               if (args.last) await pickUpDrops(args.last, token, 16)
               const missing = total - got()
               if (missing <= 0) return false
@@ -1333,8 +1345,18 @@ function miningCommands (ctx, actions, tasks) {
               const free = (list, wetOk = ctx.swimAllowed()) => list.map(p => bot.blockAt(p)).find(bl => bl && !ctx.isProtected(bl.position) && (wetOk || !wet(bl.position)))
               let found = look(s.candidates + args.skip.size)
               if (found.length) memory.addResource(args.block, found.slice(0, 10))
+              const { work, waitSec, elsewhere } = ctx.opt('combat').avoid
+              let shy = false // the tree it has begun counts too: nobody goes back to that one
+              if ([...found, ...((args.tree && args.tree.logs) || [])].some(p => ctx.creeperFrom(p, bot.entity.position) < work[0])) { // what stands by a creeper comes last
+                const all = look(s.candidatesMax); const me = bot.entity.position; const now = Math.min(work[0], ctx.creeperFrom(me) - 1)
+                const away = all.filter(p => ctx.creeperFrom(p) >= work[0] && ctx.creeperFrom(p, me) >= now) // nor on the way there
+                if (!away.length && !args.near && (ctx.ranAway || 0) - args.ranSeen >= elsewhere) { args.ranSeen = ctx.ranAway; args.tree = null; if (await explore(args, args.block, token)) continue }
+                const others = away.length ? away : work.map(far => all.filter(p => ctx.creeperFrom(p) >= far)).find(list => list.length)
+                if (!others && (args.waited = (args.waited || 0) + 1) <= waitSec) { await sleep(1000); continue }
+                if (others) { args.tree = null; shy = true; found = others.slice(0, s.candidates) }
+              }
               // finish the tree / vein it is on before walking to the next one
-              if (s.nextNearLast && args.last) found = found.slice().sort((a, b) => a.distanceTo(args.last) - b.distanceTo(args.last))
+              if (s.nextNearLast && args.last && !shy) found = found.slice().sort((a, b) => a.distanceTo(args.last) - b.distanceTo(args.last))
               const [log1] = s.nextNearLast ? restOfTree(args, [].concat(id)) : []
               let b = log1 ? bot.blockAt(log1) : free(found)
               if (!b && found.length >= s.candidates) b = free(look(s.candidatesMax))
@@ -1372,7 +1394,7 @@ function miningCommands (ctx, actions, tasks) {
                 await collect(); await goUp(); await needTool(b.name, token)
                 ctx.setMoves({ dig: true, scaffold: true }, token); args.maxFeet = null; continue
               }
-              if (args.before === undefined) { args.item = args.item || (args.block === 'wood' ? '*_log' : ctx.itemOf(b.name)); args.before = ctx.countItem(args.item) }
+              if (args.before === undefined) { args.item = args.item || (/^(wood|leaves)$/.test(args.block) ? ctx.itemOf(args.block) : ctx.itemOf(b.name)); args.before = ctx.countItem(args.item) }
               if (answers.get(args) !== true && needsStairs(b)) {
                 const wanted = new Set([].concat(id))
                 const r = await stairs.watching(d => { if (wanted.has(d.type)) dugOne(d) }, () => mineUnder(look, args, token, () => args.done >= total || full())) // dirt on the way to dirt counts too

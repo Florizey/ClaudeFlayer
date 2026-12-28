@@ -611,6 +611,38 @@ CASES['the pickaxe breaks underground: comes back up and asks for one'] = async 
   t.world({ at: [0.5, 64, 0.5], blocks: Array.from({ length: 24 }, (_, i) => [4 + i % 8, 59 + Math.floor(i / 8), 2, 'stone']), inv: { stone_pickaxe: 1 }, set: { breakAfter: 14 } }); t.order('get 20 stone')
   t.has(await t.cmd('mine', { block: 'stone', count: 20 }), 'stone needs a pickaxe'); t.is([(await t.info()).at, t.said.at(-1)], ['0,64,0', 'I need a pickaxe for this.'])
 }
+// A house of oak with a cellar, walked through with the real physics library: door at x 4, hatch and ladder at x 8, cellar floor at y 60
+const houseWalk = async (from, to, more = []) => {
+  const registry = require('prismarine-registry')('1.21.11'); const { Vec3 } = require('vec3'); const { Physics, PlayerState } = require('prismarine-physics'); require('../src/connection/engine')
+  const Chunk = require('prismarine-chunk')(registry); const chunk = new Chunk({ minY: 0, worldHeight: 128 })
+  const state = (name, props = {}) => { const b = registry.blocksByName[name]; let id = 0; for (const q of b.states) { const values = q.type === 'bool' ? ['true', 'false'] : q.values || [...Array(q.num_values).keys()].map(String); const i = q.name in props ? values.indexOf(String(props[q.name])) : q.name === 'half' || q.name === 'type' ? values.indexOf('lower') + values.indexOf('bottom') + 1 : q.type === 'bool' ? 1 : 0; id = id * q.num_values + i } return b.minStateId + id }
+  const set = (x, y, z, name, props) => chunk.setBlockStateId(new Vec3(x, y, z), state(name, props))
+  for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) for (let y = 55; y < 64; y++) set(x, y, z, 'stone')
+  for (let x = 4; x <= 10; x++) for (let z = 2; z <= 8; z++) for (let y = 64; y < 68; y++) if (x === 4 || x === 10 || z === 2 || z === 8 || y === 67) set(x, y, z, 'oak_planks')
+  for (let x = 5; x <= 8; x++) for (let z = 4; z <= 6; z++) for (let y = 60; y < 63; y++) set(x, y, z, 'air')
+  for (const half of ['lower', 'upper']) set(4, half === 'lower' ? 64 : 65, 5, 'oak_door', { facing: 'east', half, open: false })
+  for (let y = 60; y < 63; y++) set(8, y, 5, 'ladder', { facing: 'west' }); set(8, 63, 5, 'oak_trapdoor', { facing: 'west', half: 'top', open: false })
+  for (const b of more) set(...b)
+  const blockAt = p => { const q = p.floored(); if (q.x < 0 || q.z < 0 || q.x > 15 || q.z > 15 || q.y < 0 || q.y > 127) return null; const b = chunk.getBlock(q); b.position = q; return b }
+  const world = { getBlock: blockAt }; const physics = Physics(registry, world); const control = {}; const used = []
+  const at = v => new Vec3(...v); const bot = { registry, entity: { position: at(from).offset(0.5, 0, 0.5), velocity: new Vec3(0, 0, 0), yaw: 0, pitch: 0, onGround: true, effects: {}, attributes: {}, height: 1.8 }, version: '1.21.11', inventory: { slots: [] }, jumpTicks: 0, jumpQueued: false, fireworkRocketDuration: 0, game: { gameMode: 'survival' }, blockAt,
+    findBlocks: ({ point, matching, maxDistance }) => { const out = []; for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) for (let y = 55; y < 70; y++) { const q = new Vec3(x, y, z); if (q.distanceTo(point) <= maxDistance && matching.includes(chunk.getBlockType(q))) out.push(q) } return out },
+    setControlState: (k, on) => { control[k] = on }, clearControlStates: () => { for (const k in control) control[k] = false }, lookAt: async p => { const d = p.minus(bot.entity.position.offset(0, 1.62, 0)); bot.entity.yaw = Math.atan2(-d.x, -d.z) },
+    activateBlock: async b => { const q = b.getProperties(); const open = String(q.open) !== 'true'; used.push(b.name + (open ? ' open' : ' closed')); const base = /_door$/.test(b.name) ? [b.position.offset(0, q.half === 'upper' ? -1 : 0, 0), b.position.offset(0, q.half === 'upper' ? 0 : 1, 0)] : [b.position]; for (const c of base) { const w = blockAt(c).getProperties(); set(c.x, c.y, c.z, b.name, { ...w, open }) } } }
+  const tick = () => { const e = bot.entity; const k = { forward: !!control.forward, back: false, left: false, right: false, jump: !!control.jump, sprint: false, sneak: !!control.sneak }; physics.simulatePlayer(new PlayerState(bot, k), world).apply(bot) }
+  const ctx = { goals: { GoalBlock: class { constructor (...a) { Object.assign(this, { p: at(a) }) } } }, Vec3, log () {}, check () {}, stopMotion () {}, memo: (k, f) => f(), sleep: async ms => { for (let i = 0; i < ms / 50; i++) tick(); if (ms) await new Promise(resolve => setImmediate(resolve)) } }
+  const { settings, buildings } = require('../src/bot/movement'); const goal = at(to)
+  const house = buildings(ctx, { B: () => bot, S: () => settings, walkUnlessStalled: async g => { bot.entity.position = g.p.offset(0.5, 0, 0.5); return true } })
+  const there = await house.go({ isEnd: p => p.equals(goal) }, goal, { cancelled: false })
+  return { there, at: String(bot.entity.position.floored()), used }
+}
+CASES['buildings: through a door, down a hatch and up again, everything closed behind it'] = async t => {
+  const way = ['oak_door open', 'oak_door closed', 'oak_trapdoor open', 'oak_trapdoor closed']
+  t.is(await houseWalk([1, 64, 5], [5, 60, 5]), { there: true, at: '(5, 60, 5)', used: way })
+  t.is(await houseWalk([5, 60, 5], [1, 64, 5]), { there: true, at: '(1, 64, 5)', used: [...way.slice(2), ...way.slice(0, 2)] })
+  const iron = ['lower', 'upper'].map((half, i) => [4, 64 + i, 5, 'iron_door', { facing: 'east', half, open: false }])
+  t.is((await houseWalk([1, 64, 5], [6, 64, 5], iron)).used, []) // an iron door does not open by hand: leaves it alone
+}
 CASES['physics: never walks into a block it is pressed against'] = async t => {
   const AABB = require('prismarine-physics/lib/aabb'); require('../src/connection/engine').fixPhysics(AABB)
   const bad = []

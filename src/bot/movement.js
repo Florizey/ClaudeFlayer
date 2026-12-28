@@ -25,6 +25,9 @@ const settings = {
   thinkTimeoutMs: 5000, // how long the pathfinder may plan one route
   closeDoorsBehind: true,
   doorSearchRadius: 12, // look for a door this far away when a walk ends short of its goal
+  // Doors, gates, ladders and trapdoors: when some are this close (radius) to it or to where it wants to go, it looks for the way with
+  // them itself. cells: looks at no more; greed: > 1 finds a way sooner, not always the shortest; doorCost: around a house rather than through it
+  buildings: { radius: 16, maxAway: 48, cells: 5000, greed: 1.2, doorCost: 5, stepMs: 2500, tries: 4 },
   swimAcross: 40, // looks this far for the other side of water that is in the way
   stages: 6, stageFrom: 24, // no way found to a goal at least this far: walk there in up to this many parts
   retries: 4, // door / leaves / step-up attempts when a walk ends short of its goal
@@ -567,7 +570,7 @@ function walking (ctx, stairs) {
     bot.setControlState('forward', false)
     await sleep(250)
     const crossed = bot.entity.position.floored().distanceTo(behind) < 1.5
-    if (crossed && !wasOpen && S('movement').closeDoorsBehind) {
+    if (!wasOpen && S('movement').closeDoorsBehind) {
       try { await bot.activateBlock(bot.blockAt(door.position)) } catch {}
     }
     log('move', `${crossed ? 'went through' : 'could not pass'} ${door.name} at ${key(door.position)}`)
@@ -592,6 +595,7 @@ function walking (ctx, stairs) {
     if (failed) throw failed
     return true
   }
+  const house = buildings(ctx, { B, S, walkUnlessStalled })
   // Step onto a block next to it, the same height or one up: from there a new route works.
   async function stepAside (token) {
     const bot = B()
@@ -704,6 +708,7 @@ function walking (ctx, stairs) {
     }
     bot.on('path_update', compare)
     try {
+      if (await house.go(goal, target, token)) return
       for (let i = 0; i <= tries; i++) {
         check(token)
         lastErr = null
@@ -932,6 +937,11 @@ function walking (ctx, stairs) {
     check(token)
     return true
   }
+  // nothing between the head of someone standing in cell n and the player: not through a wall or a floor
+  function inSight (n, e) {
+    const eyes = new Vec3(n.x + 0.5, n.y + 1.62, n.z + 0.5); const way = e.position.offset(0, 1.4, 0).minus(eyes)
+    return !B().world.raycast(eyes, way.normalize(), Math.max(0.1, e.position.offset(0, 1.4, 0).distanceTo(eyes) - 0.4))
+  }
   // in: player → out: their entity, with the bot next to them. Not in view: go where they were last seen; still not
   // there: ask them to come closer (once) and wait until they show up. st remembers this across a reflex.
   // throwing: stand where items can be thrown to them (see throwGoal); no such place: just close by.
@@ -949,7 +959,7 @@ function walking (ctx, stairs) {
           let ground = p.y // they may be jumping or flying
           for (let i = 0; i < 4 && (bot.blockAt(v(p.x, ground - 1, p.z)) || {}).boundingBox === 'empty' && !ctx.isWater(bot.blockAt(v(p.x, ground - 1, p.z))) && !ctx.isWater(bot.blockAt(v(p.x, ground, p.z))); i++) ground-- // on the water, or in a boat there: the surface
           try {
-            await smartGoto(Object.assign(throwGoal(goals, pl.entity.position.clone(), ground, far, n => !ctx.isWater(bot.blockAt(v(n.x, n.y, n.z)))), { toPlayer: true }), token)
+            await smartGoto(Object.assign(throwGoal(goals, pl.entity.position.clone(), ground, far, n => !ctx.isWater(bot.blockAt(v(n.x, n.y, n.z))) && inSight(n, pl.entity)), { toPlayer: true }), token)
             if (pl.entity && (Math.abs(ctx.dist(pl.entity) - far) <= 1.2 || ++near >= S('movement').reachTries)) return pl.entity
             continue
           } catch (e) { check(token); log('move', `no good place to throw to ${player}, going close instead`) }
@@ -1074,6 +1084,160 @@ function boating (ctx, { B, S, swimTo }) {
   return { board, leave, tick, sit, stays }
 }
 
+// ================================================================ buildings: the pathfinder knows no doors, gates or trapdoors and is bad at ladders.
+// Looks for the way with all of them itself, walks the part around them by hand like a player, and closes what it opened.
+//   plan   the cells to the goal, or null       go   → true: it is there; false: the rest (or all of it) is for the pathfinder
+function buildings (ctx, { B, S, walkUnlessStalled }) {
+  const { goals, Vec3, sleep, log, check } = ctx
+  const key = p => `${p.x},${p.y},${p.z}`
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+  const DOOR = /_door$/; const GATE = /_fence_gate$/; const TRAP = /_trapdoor$/
+  const BAD = /water|lava|fire|magma|cactus|sweet_berry|powder_snow|cobweb|wither_rose|portal/
+  const C = () => S('movement').buildings
+  const isOpen = b => String(b.getProperties().open) === 'true'
+  const special = b => !!b && (DOOR.test(b.name) || GATE.test(b.name) || TRAP.test(b.name) || b.name === 'ladder')
+  const feet = () => { const p = B().entity.position; return new Vec3(Math.floor(p.x), Math.floor(p.y + 0.4), Math.floor(p.z)) } // + 0.4: on slabs and stairs
+  const ids = () => ctx.memo('building parts', () => Object.values(B().registry.blocksByName).filter(b => DOOR.test(b.name) || GATE.test(b.name) || TRAP.test(b.name) || b.name === 'ladder').map(b => b.id))
+
+  // what one search knows about the blocks: each is looked at once
+  function view () {
+    const seen = new Map()
+    const at = (x, y, z) => {
+      const k = `${x},${y},${z}`; let c = seen.get(k); if (c) return c
+      const b = B().blockAt(new Vec3(x, y, z)); c = { b, name: b ? b.name : '' }
+      const tops = b ? (b.shapes || []).map(q => q[4]) : [9]; c.top = b && b.boundingBox === 'empty' ? 0 : tops.length ? Math.max(...tops) : b && b.boundingBox === 'block' && !b.shapes ? 1 : 0
+      c.ladder = c.name === 'ladder'; c.trap = TRAP.test(c.name); c.gate = GATE.test(c.name); c.door = DOOR.test(c.name) || c.gate
+      if (c.ladder) c.facing = b.getProperties().facing
+      if (c.door || c.trap) { const q = b.getProperties(); c.open = isOpen(b); c.facing = q.facing; c.alongZ = /north|south/.test(q.facing); c.locked = /^iron/.test(c.name) && !c.open }
+      seen.set(k, c); return c
+    }
+    // may a body be in this cell when it moves along z (true), along x (false) or up and down (null)?
+    const free = (c, z) => {
+      if (!c.b || BAD.test(c.name)) return false
+      if (c.ladder) return true
+      if (c.door) return z !== null && c.alongZ === z && !c.locked
+      if (c.trap) return z === null ? !c.locked : c.top <= 0.2
+      return c.top <= 0.2
+    }
+    const floor = c => c.top >= 0.5 && c.top <= 1 && !BAD.test(c.name) && !(c.trap && c.open) && !c.door && !c.ladder
+    const rung = (x, y, z) => { const c = at(x, y, z); if (c.ladder) return true; const l = c.trap && at(x, y - 1, z); return !!l && l.ladder && l.facing === c.facing } // a trapdoor is climbed when it faces like the ladder below
+    const stands = (x, y, z) => floor(at(x, y - 1, z)) || rung(x, y, z) || rung(x, y - 1, z)
+    return { at, free, floor, rung, stands }
+  }
+
+  async function plan (goal, target) {
+    const w = view(); const c = C(); const from = feet()
+    const guess = p => (Math.abs(p.x - target.x) + Math.abs(p.z - target.z) + 1.5 * Math.abs(p.y - target.y)) * c.greed
+    const start = { p: from, g: 0, f: guess(from), before: null }
+    const best = new Map([[key(from), start]]); const open = [start]
+    for (let n = 0; open.length && n < c.cells; n++) {
+      if (n % 400 === 399) await sleep(0) // the game goes on meanwhile
+      let i = 0; for (let k = 1; k < open.length; k++) if (open[k].f < open[i].f) i = k
+      const node = open[i]; open[i] = open[open.length - 1]; open.pop()
+      if (node.done) continue
+      node.done = true
+      const { x, y, z } = node.p
+      if (goal.isEnd(node.p)) { const way = []; for (let q = node; q; q = q.before) way.unshift(q.p); return way }
+      const add = (nx, ny, nz, cost) => {
+        const p = new Vec3(nx, ny, nz); const k = key(p); const g = node.g + cost; const old = best.get(k)
+        if (old && old.g <= g) return
+        const next = { p, g, f: g + guess(p), before: node }; best.set(k, next); open.push(next)
+        if (old) old.done = true
+      }
+      for (const [dx, dz] of DIRS) {
+        const along = dz !== 0; const nx = x + dx; const nz = z + dz
+        const here = w.at(x, y, z); if (here.door && !w.free(here, along)) continue // out of a doorway only straight on
+        const legs = w.at(nx, y, nz); const head = w.at(nx, y + 1, nz)
+        if (w.free(head, along)) {
+          if (w.free(legs, along)) {
+            const pass = legs.door ? c.doorCost : 0
+            if (w.stands(nx, y, nz)) add(nx, y, nz, 1 + pass)
+            else if (!pass) for (let d = 1; d <= 3; d++) { if (!w.free(w.at(nx, y - d, nz), null) || w.at(nx, y - d, nz).trap) break; if (w.stands(nx, y - d, nz)) { add(nx, y - d, nz, 1 + d); break } }
+          } else if (w.floor(legs) && w.free(w.at(x, y + 2, z), null) && !w.at(x, y + 2, z).trap && w.free(w.at(nx, y + 2, nz), along)) add(nx, y + 1, nz, 2)
+        }
+      }
+      if (w.rung(x, y, z) && w.free(w.at(x, y + 1, z), null) && w.free(w.at(x, y + 2, z), null)) add(x, y + 1, z, 1.3)
+      if (w.rung(x, y - 1, z)) add(x, y - 1, z, 1.3)
+    }
+    return null
+  }
+
+  const block = p => B().blockAt(p)
+  // opens or closes it → whether it is that way now
+  async function turn (p, want) {
+    for (let i = 0; i < 3; i++) {
+      const b = block(p); if (!b || !special(b) || isOpen(b) === want) return true
+      await B().activateBlock(b).catch(() => {})
+      for (let t = 0; t < 400 && isOpen(block(p)) !== want; t += 50) await sleep(50)
+    }
+    return isOpen(block(p)) === want
+  }
+  // one cell further, by hand
+  async function step (from, to, token) {
+    const bot = B(); const up = to.y > from.y; const ladder = from.x === to.x && from.z === to.z
+    const x = to.x + 0.5; const z = to.z + 0.5
+    try {
+      for (const end = Date.now() + C().stepMs; Date.now() < end; await sleep(50)) {
+        check(token)
+        const me = bot.entity.position; const off = Math.hypot(x - me.x, z - me.z); const low = me.y - to.y
+        if (ladder ? (up ? low > -0.05 : low < 0.3) : off < 0.3 && low > -0.6 && low < 0.6) return true
+        const wall = ladder && (block(to).name === 'ladder' ? block(to) : block(from)); const face = wall && wall.name === 'ladder' && { north: [0, 1], south: [0, -1], west: [1, 0], east: [-1, 0] }[wall.getProperties().facing]
+        const centre = ladder && off > 0.1 // else it hangs on the edge of an open trapdoor: sneaks to the middle first
+        if (centre) await bot.lookAt(new Vec3(x, me.y + 1, z), true)
+        else if (face) await bot.lookAt(new Vec3(x + face[0], me.y + 1.62 + (up ? 0.5 : -0.5), z + face[1]), true)
+        else if (off > 0.15) await bot.lookAt(new Vec3(x, me.y + 1.55, z), true)
+        const onLadder = /ladder/.test((block(me.floored()) || {}).name || '') || /ladder/.test((block(me.offset(0, -0.2, 0).floored()) || {}).name || '')
+        bot.setControlState('sneak', centre); bot.setControlState('forward', ladder ? centre : off > 0.15)
+        bot.setControlState('jump', ladder ? up : (onLadder && low < 0.05) || (up && low < -0.6 && bot.entity.isCollidedHorizontally === true))
+      }
+      return false
+    } finally { bot.clearControlStates() }
+  }
+  async function walkBy (way, token) {
+    const opened = []; let ok = true
+    const closeBehind = async (all, now = 0) => { // not while it stands in it, or still has to go through it
+      for (const o of [...opened]) if (all || (B().entity.position.distanceTo(o.p.offset(0.5, 0, 0.5)) > 1.1 && !way.some((p, i) => i > now && p.equals(o.p)))) { opened.splice(opened.indexOf(o), 1); if (S('movement').closeDoorsBehind) await turn(o.p, false) }
+    }
+    try {
+      for (let i = 1; i < way.length && ok; i++) {
+        const [a, b] = [way[i - 1], way[i]]; const sideways = a.x !== b.x || a.z !== b.z
+        for (const p of sideways ? [b] : b.y > a.y ? [b, b.offset(0, 1, 0)] : [b]) {
+          const q = block(p); if (!q || !special(q) || q.name === 'ladder' || isOpen(q) || (sideways && TRAP.test(q.name))) continue
+          if (!await turn(p, true)) { ok = false; break }
+          opened.push({ p }); log('move', `opened the ${q.name} at ${key(p)}`)
+        }
+        ok = ok && await step(a, b, token)
+        if (ok) await closeBehind(false, i)
+      }
+      return ok
+    } finally { if (!token.cancelled) await closeBehind(true) }
+  }
+
+  async function go (goal, target, token) {
+    const bot = B(); const near = C().radius
+    if (!target || bot.entity.position.distanceTo(target) > C().maxAway || goal.isEnd(feet())) return false
+    const parts = [bot.entity.position, target].some(point => bot.findBlocks({ point, matching: ids(), maxDistance: near, count: 1 }).length)
+    if (!parts) return false
+    for (let n = 0; n < C().tries; n++) {
+      check(token)
+      const way = await plan(goal, target); check(token)
+      if (!way) return false
+      const at = i => way[i] && (special(block(way[i])) || (i && way[i].x === way[i - 1].x && way[i].z === way[i - 1].z))
+      const first = way.findIndex((_, i) => at(i)); if (first < 0) return false // nothing the pathfinder cannot do
+      if (first > 4) { // up to it as usual
+        const p = way[first - 2]
+        try { if (await walkUnlessStalled(new goals.GoalBlock(p.x, p.y, p.z), token)) continue } catch (e) { check(token) }
+      }
+      ctx.stopMotion()
+      let last = way.length - 1; while (!at(last)) last-- // what is left after the last of them: a few steps by hand, else the pathfinder
+      if (await walkBy(way.length - last > 8 ? way.slice(0, last + 3) : way, token)) return goal.isEnd(feet())
+      log('move', `did not get on at ${key(feet())}, looking for the way again`)
+    }
+    return false
+  }
+  return { plan, go }
+}
+
 // ================================================================ commands
 function movementCommands (ctx, walk, boats) {
   const { goals, sleep, check } = ctx
@@ -1164,4 +1328,4 @@ function createMovement (ctx) {
   return { ...walk, boats, commands: movementCommands(ctx, walk, boats) }
 }
 
-module.exports = { settings, profiles, createMovement, digGoal, throwGoal }
+module.exports = { settings, profiles, createMovement, buildings, digGoal, throwGoal }

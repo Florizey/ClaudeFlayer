@@ -27,6 +27,13 @@ function fixPhysics (AABB) {
 }
 try { fixPhysics(require('prismarine-physics/lib/aabb')) } catch (e) { console.error(`physics fix not applied: ${String(e.message).split('\n')[0]}`) }
 
+// An open trapdoor above a ladder can be climbed since 1.9, but the library's list of versions ends with 1.20: in 1.21 the bot
+// hung below the edge of every cellar and tower hatch.
+function trapdoorFix (features) {
+  const f = features.find(x => x.name === 'climbableTrapdoor'); if (f && !f.versions.includes('1.21')) f.versions.push('1.21')
+}
+try { trapdoorFix(require('prismarine-physics/lib/features')) } catch (e) { console.error(`trapdoor fix not applied: ${String(e.message).split('\n')[0]}`) }
+
 // The pathfinder asks for the best tool while digging along a path, also for a block in a chunk that is not loaded (null):
 // that threw inside the physics timer and ended the whole bot. No block → no tool; its dig then fails and it plans again.
 // A plugin of its own: mineflayer puts plugins in later, in order, so bot.pathfinder exists only from then on

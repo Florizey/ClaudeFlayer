@@ -222,11 +222,11 @@ const inHouse = what => ({ level: 3, group: 'houses', sec: 90, make: (r, seed) =
       const [a, b] = [h.rooms[mine], outside ? r.pick(h.out) : h.rooms[theirs]]; const [w, p] = what === 'come' && flip ? [a, b] : [b, a]
       await s.put(s.P, s.at(...p)); await s.put(s.W, s.at(...w)); if (what === 'store') await s.give(s.W, 'dirt', n + 4)
     },
-    check: async s => {
+    check: Object.assign(async s => {
       const told = why => why && `${why} (${name}, from ${outside && !(what === 'come' && flip) ? 'outside' : 'inside'})`
       const bad = what === 'come' ? await near(4)(s) || await sameFloor(s) : what === 'store' ? (await s.inChest('dirt') >= n ? null : `${await s.inChest('dirt')} of ${n} dirt in the chest`) : await got(n, 'bread')(s) && await s.count(s.W, 'bread') < n ? 'nobody has the bread' : null
       await s.forgetChest(); return told(bad)
-    }
+    }, { stays: what === 'come' })
   }
 } })
 const sameFloor = async s => { const [a, b] = [await s.pos(s.W), await s.pos(s.P)]; return Math.abs(a[1] - b[1]) > 1.5 ? `on another floor: ${a[1].toFixed(0)}, the player ${b[1].toFixed(0)}` : null }

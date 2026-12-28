@@ -148,6 +148,7 @@ module.exports = {
     recall: { range: 160, tries: 3 }, // nothing near: go to where it saw some before, this far, before searching
     // step blocks placed to get up a tree are taken down again, this far away at most
     stepBlocks: { range: 24, max: 40, kinds: /^(dirt|cobblestone|cobbled_deepslate|stone|deepslate|andesite|diorite|granite|tuff|netherrack|sand|gravel)$/ },
+    besidePlayer: 5, // a player this close: goes some steps away before it digs a staircase down, not at their feet
     candidates: 80, // how many found blocks to consider per step
     candidatesMax: 600, // when all of those are protected: look at this many before giving up
     maxUnreachable: 15, // give up after this many blocks in a row it could not get to

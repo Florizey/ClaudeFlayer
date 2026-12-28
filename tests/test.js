@@ -838,6 +838,16 @@ CASES['a walk that found no way gives its goal up, a new goal stays'] = async t 
   await P.goto({ quiet: true }); t.is(P.goal, null) // no first step: it ends without an error
   const walk = P.goto({ far: true }).catch(() => {}); P.goal = 'next'; await walk; t.is(P.goal, 'next')
 }
+CASES['the player stands by and picks up what it digs: that counts, no more than asked'] = async t => {
+  t.world({ blocks: row('dirt', 12), set: { grabs: 5 } }); t.ask('bring me 5 dirt'); await t.idle(); t.is([t.got, t.said.at(-1)], [{}, 'Done']) // all of it: nothing left to throw
+  t.world({ reset: true, blocks: row('dirt', 12), set: { grabs: 2 } }); t.ask('bring me 5 dirt'); await t.idle(); t.is([t.got, t.said.at(-1)], [{ dirt: 3 }, 'Done'])
+}
+CASES['a player beside it: goes some steps away before it digs down'] = async t => {
+  const deep = []; for (let x = -20; x <= 20; x++) for (let z = -20; z <= 20; z++) deep.push([x, 60, z, 'stone'])
+  t.world({ blocks: deep, inv: { stone_pickaxe: 1 }, pat: [2, 64, 0] }); t.ask('bring me 3 stone'); await t.idle(20000); t.is([t.got, t.said.at(-1)], [{ cobblestone: 3 }, 'Done'])
+  let near = 0; for (let x = -3; x <= 7; x++) for (let z = -5; z <= 5; z++) if ((await t.info([x, 60, z])).block !== 'stone' || (await t.info([x, 63, z])).block !== 'grass_block') near++
+  t.is(near, 0)
+}
 CASES['leaves: any kind, only with shears'] = async t => {
   const leaves = Array.from({ length: 4 }, (_, i) => [6, 64, i, 'birch_leaves'])
   t.world({ blocks: leaves, inv: { shears: 1 } }); t.ask('bring me 3 leaves'); await t.idle(); t.is([t.got, t.said.at(-1)], [{ birch_leaves: 3 }, 'Done'])

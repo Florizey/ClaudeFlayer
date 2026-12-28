@@ -1295,7 +1295,9 @@ function miningCommands (ctx, actions, tasks) {
           const forget = watchSteps(args)
           const s = ctx.tuning.forBlock(args.block === 'wood' ? 'oak_log' : args.block)
           const radius = args.max || s.searchRadius
-          const got = () => args.before !== undefined ? ctx.countItem(args.item) - args.before : 0 // really in the inventory, not just dug
+          // really in the inventory, not just dug; or taken by the player it is for (args.to), who stands by
+          const took = () => args.to && args.item ? ctx.tally.handed(args.to.player, ctx.fits(args.item), args.to.since) : 0
+          const got = () => args.before !== undefined ? ctx.countItem(args.item) - args.before + took() : 0
           const report = text => { // what is said at the end counts what it really has
             const n = got() > 0 ? got() : args.done
             args.result = { got: Math.min(n, args.count || 1), total: args.count || 1 }
@@ -1396,6 +1398,11 @@ function miningCommands (ctx, actions, tasks) {
               }
               if (args.before === undefined) { args.item = args.item || (/^(wood|leaves)$/.test(args.block) ? ctx.itemOf(args.block) : ctx.itemOf(b.name)); args.before = ctx.countItem(args.item) }
               if (answers.get(args) !== true && needsStairs(b)) {
+                const beside = Object.values(bot.players).map(p => p.entity).find(e => e && e !== bot.entity && e.position.distanceTo(bot.entity.position) < s.besidePlayer)
+                if (beside && !args.aside && !stairs.underground() && look(s.candidatesMax).some(p => flat(p, beside.position) > s.besidePlayer + 3)) { // once: they may come along
+                  args.aside = true; const to = stairs.dryPlace([beside.position])
+                  if (to && to.distanceTo(bot.entity.position) < 24) { try { await smartGoto(new goals.GoalNear(to.x, to.y, to.z, 1), token) } catch (e) { check(token) } continue }
+                }
                 const wanted = new Set([].concat(id))
                 const r = await stairs.watching(d => { if (wanted.has(d.type)) dugOne(d) }, () => mineUnder(look, args, token, () => args.done >= total || full())) // dirt on the way to dirt counts too
                 if (!r) {
@@ -1453,7 +1460,8 @@ function miningCommands (ctx, actions, tasks) {
         const { player, block, count = 1 } = args
         if (!player || !block) throw new Error('need player= and block=')
         if (/(^|_)planks$/.test(block)) return bringPlanks(args, token)
-        if (!args.mineArgs) args.mineArgs = { block, item: args.item, max: args.max, count: Math.max(0, count - ctx.countItem(args.item || ctx.itemOf(block))) }
+        const to = args.to = args.to || { player, since: Date.now() }
+        if (!args.mineArgs) args.mineArgs = { block, item: args.item, max: args.max, to, count: Math.max(0, count - ctx.countItem(args.item || ctx.itemOf(block))) }
         let note = ''; let refused = null
         if (!args.giveArgs && args.mineArgs.count > 0) {
           try { await tasks.mine(args.mineArgs, token) } catch (e) {
@@ -1464,22 +1472,26 @@ function miningCommands (ctx, actions, tasks) {
         }
         check(token)
         const item = args.item || ctx.itemOf(block)
+        const took = () => ctx.tally.handed(player, ctx.fits(item), to.since) // picked up by the player themselves, beside the bot
         if (!args.giveArgs) { // kept in args: a give paused by a reflex goes on where it was
           // Climbing out of the hole may cost some of the dirt or stone it just dug: get out first, then replace that
           // (2 more, for climbing out again). Not from a player build: that yes was for the amount asked.
           // Also when a drop fell where it cannot get it; nothing arrived at all: once more for one or two blocks, else no more digging.
           // Not when the world has no more (note).
-          for (args.topped = args.topped || 0; args.topped < (ctx.countItem(item) || !args.mineArgs.count ? 3 : count <= 2 ? 1 : 0) && (args.mineArgs.done || !args.mineArgs.count) && !note && !args.mineArgs.protectedAt; args.topped++) {
+          for (args.topped = args.topped || 0; args.topped < (ctx.countItem(item) || took() || !args.mineArgs.count ? 3 : count <= 2 ? 1 : 0) && (args.mineArgs.done || !args.mineArgs.count) && !note && !args.mineArgs.protectedAt; args.topped++) {
             await reachPlayer(player, S('movement').giveRange, token, args.reach = args.reach || {}, true)
-            const short = count - ctx.countItem(item)
+            const short = count - took() - ctx.countItem(item)
             if (short <= 0) break
             log('mine', `${short} ${item} short (used for climbing, or lost), getting more`)
-            try { await tasks.mine({ block: args.mineArgs.block, group: args.mineArgs.group, item, max: args.max, count: short + 2, looked: true }, token) } catch (e) { check(token); break }
+            try { await tasks.mine({ block: args.mineArgs.block, group: args.mineArgs.group, item, max: args.max, to: { player, since: Date.now() }, count: short + 2, looked: true }, token) } catch (e) { check(token); break }
           }
-          const have = Math.min(count, ctx.countItem(item))
-          if (!have) throw refused || ctx.fail(`no ${item} to bring${note}`, { reply: { msg: 'notFound', item: block } })
+          const theirs = took()
+          if (theirs >= count) { args.result = { got: count, total: count }; return `${player} picked up ${theirs} ${item} themselves` }
+          const have = Math.min(count - theirs, ctx.countItem(item))
+          if (!have && !theirs) throw refused || ctx.fail(`no ${item} to bring${note}`, { reply: { msg: 'notFound', item: block } })
+          args.result = { got: have + theirs, total: count, more: !note && !args.mineArgs.protectedAt && args.mineArgs.done >= args.mineArgs.count } // more: enough was dug, some got lost: worth another try
+          if (!have) return `${player} picked up ${theirs} of ${count} ${item} themselves${note}`
           args.giveArgs = { player, item, count: have }
-          args.result = { got: have, total: count, more: !note && !args.mineArgs.protectedAt && args.mineArgs.done >= args.mineArgs.count } // more: enough was dug, some got lost: worth another try
         }
         const r = await tasks.give(args.giveArgs, token)
         return `${r} of ${count} asked${note}`

@@ -160,7 +160,10 @@ it follows. Handing over items works as well as before.
 
 ### 8. Creepers
 
-Status: open
+Status: stopped (2026-12-28, after 8 rounds; the goal of 95 % is not reached). Scoring, three times 32 orders: 69/66/71 % before,
+81/84/72 % after; one death in 96 orders (none before). It walls itself in where there is no way out, works away from creepers, runs
+until they give up. Weak: several creepers at once and creepers beside water, orders then often take longer than 150 s; a creeper
+that comes around a corner of a tunnel.
 
 When the bot sees a creeper closer than 8 blocks, it runs away until the creeper stops following it, no matter what order it is
 working on. Then it goes on with the order.
@@ -175,7 +178,7 @@ one order not finished in 150 s because it went back to the creeper again and ag
 
 ### 9. Baby animals
 
-Status: open
+Status: done (2026-12-28). Scoring together with topic 10, three times 30 orders: 97/100/97 %, no baby hurt.
 
 When asked to gather food, the bot never kills baby animals, unless the player explicitly says so ("kill the baby cow").
 
@@ -187,7 +190,8 @@ only babies, it says that it can't find any.
 
 ### 10. The right tool, else the hand
 
-Status: open
+Status: done (2026-12-28). Scoring together with topic 9, three times 30 orders: 97/100/97 %. Leaves only with shears; what the player
+picks up beside the bot counts as handed over.
 
 For each type of resource the bot uses the appropriate tool. If it does not have one, it uses its hand.
 

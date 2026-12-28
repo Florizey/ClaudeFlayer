@@ -857,6 +857,14 @@ CASES['the bag is full: asks whether earth or stone may go, drops one stack afte
 CASES['stone tools from nothing: cobblestone, not the stone from deep down'] = async t => {
   t.world({ blocks: [...row('stone', 6), ...Array.from({ length: 6 }, (_, i) => [3 + i, 63, 8, 'deepslate'])], inv: { stick: 4, crafting_table: 1, wooden_pickaxe: 1 } }); t.ask('make me a stone sword'); await t.idle(20000); t.is([t.got, t.said.at(-1)], [{ stone_sword: 1 }, 'Done'])
 }
+CASES['takes its step blocks away again: never the one it stands on with a deep drop below'] = async t => {
+  const steps = []; const deep = [] // a floor of step blocks over a pit
+  for (let x = -2; x <= 5; x++) for (let z = -2; z <= 2; z++) { if ((x + z) % 2 === 0) steps.push([x, 63, z, 'dirt']); for (let y = 56; y < 63; y++) deep.push([x, y, z, 'air']) }
+  steps.sort((a, b) => Math.hypot(a[0] - 4, a[2]) - Math.hypot(b[0] - 4, b[2])) // the one it stands on after the wood first
+  t.world({ blocks: [...deep, ...steps, [3, 64, 0, 'birch_log'], [3, 65, 0, 'birch_log']], inv: { stone_axe: 1 }, set: { digMs: 250 } }); t.order('get 2 wood')
+  const r = t.cmd('mine', { block: 'wood', count: 2 }); await sleep(120); t.world({ put: steps }); t.has(await r, 'mined 2/2')
+  t.is((await t.info()).fell, 0); t.has(await t.cmd('events', { n: 60 }), 'step blocks down again')
+}
 CASES['leaves: any kind, only with shears'] = async t => {
   const leaves = Array.from({ length: 4 }, (_, i) => [6, 64, i, 'birch_leaves'])
   t.world({ blocks: leaves, inv: { shears: 1 } }); t.ask('bring me 3 leaves'); await t.idle(); t.is([t.got, t.said.at(-1)], [{ birch_leaves: 3 }, 'Done'])

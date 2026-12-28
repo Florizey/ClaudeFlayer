@@ -24,7 +24,7 @@ function createBot () {
   const P = player(2, 'P', 5); const Q = player(3, 'Q', 8)
   let refuse = 0; let abort = 0
   const name = p => (blocks.get(K(p)) || '').split(':')[0] || (p.y < 63 ? 'dirt' : p.y < 64 ? 'grass_block' : 'air')
-  let grabs = 0; let slots = 36; let slips = 0; let slipped = false // this many walks end in the water
+  let grabs = 0; let fell = 0; let slots = 36; let slips = 0; let slipped = false // this many walks end in the water
   const spawnItem = (n, c, position) => { const e = { id: ++ids, type: 'other', name: 'item', position, isValid: true, n: c, getDroppedItem: () => ({ name: n, count: e.n }) }; bot.entities[e.id] = e; return e }
   const remove = e => { e.isValid = false; delete bot.entities[e.id] }
   bot._client = new EventEmitter()
@@ -55,7 +55,7 @@ function createBot () {
       const was = blocks.get(K(b.position)) || b.name; const back = refuse > 0 && refuse--; blocks.set(K(b.position), 'air')
       setTimeout(() => { const old = bot.blockAt(b.position); if (back) blocks.set(K(b.position), was); const now = bot.blockAt(b.position); bot.emit('blockUpdate', old, now); bot.emit(`blockUpdate:${b.position}`, old, now) }, 1) // the server's answer
       if (back) { trace.push('refused'); return }
-      trace.push('dig'); if (breakAfter && !--breakAfter) for (const n of Object.keys(inv)) if (/_pickaxe$/.test(n)) delete inv[n]; { const f = bot.entity.position.floored(); if (f.x === b.position.x && f.z === b.position.z && b.position.y < f.y) under++ } if (loseDrops > 0) { loseDrops--; return } const n = registry.itemsByName[drops[b.name]] ? drops[b.name] : b.name; if (grabs > 0) { grabs--; const e = spawnItem(n, 1, P.position); collect(P, e); remove(e); return } if (realDrops) spawnItem(n, 1, new Vec3(b.position.x, Math.min(64, b.position.y), b.position.z)); else add(n, 1) }, // realDrops: they fall to the ground and have to be collected
+      trace.push('dig'); if (breakAfter && !--breakAfter) for (const n of Object.keys(inv)) if (/_pickaxe$/.test(n)) delete inv[n]; { const f = bot.entity.position.floored(); if (f.x === b.position.x && f.z === b.position.z && b.position.y < f.y) { under++; let air = 0; while (air < 9 && !full(b.position.offset(0, -1 - air, 0))) air++; if (b.position.y === f.y - 1) { if (air > 3) fell++; bot.entity.position = bot.entity.position.offset(0, -1 - air, 0) } } } if (loseDrops > 0) { loseDrops--; return } const n = registry.itemsByName[drops[b.name]] ? drops[b.name] : b.name; if (grabs > 0) { grabs--; const e = spawnItem(n, 1, P.position); collect(P, e); remove(e); return } if (realDrops) spawnItem(n, 1, new Vec3(b.position.x, Math.min(64, b.position.y), b.position.z)); else add(n, 1) }, // realDrops: they fall to the ground and have to be collected
     placeBlock: async (ref, d) => { const h = world.held; const p = ref.position.plus(d); const old = bot.blockAt(p); blocks.set(K(p), h); add(h, -1); bot.emit('blockPlaced', old, bot.blockAt(p)) },
     supportFeature: () => true, mount: e => { bot.vehicle = e; e.passengers = [...(e.passengers || []), bot.entity]; bot.emit('mount') },
     attack: e => { (world.hits = world.hits || []).push(world.held || 'hand'); if (--e.hp <= 0) { bot.emit('entityDead', e); remove(e); if (e.drop) spawnItem(e.drop, 2, e.position) } },
@@ -86,7 +86,7 @@ function createBot () {
     if (failWalks > 0) { failWalks--; throw new Error('No path to the goal!') } if (hangAt !== null && g.x === hangAt && hangs-- > 0) { await new Promise(resolve => { unhang = resolve }); throw new Error('goal changed') } moveTo(g) } // hangAt: a walk to this x never ends
   }
   process.on('message', m => {
-    if (m.reset) { grabs = 0; slots = 36; chests = {}; fullChests = new Set(); world.hits = []; world.held = null; bot.heldItem = null; blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 1; loseDrops = 0; realDrops = false; detour = 0; hangAt = null; hangs = Infinity; climbCost = 0; path = []; under = 0; breakAfter = 0; trace = []; throws = []; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
+    if (m.reset) { grabs = 0; fell = 0; slots = 36; chests = {}; fullChests = new Set(); world.hits = []; world.held = null; bot.heldItem = null; blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 1; loseDrops = 0; realDrops = false; detour = 0; hangAt = null; hangs = Infinity; climbCost = 0; path = []; under = 0; breakAfter = 0; trace = []; throws = []; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
     if (m.chat) bot.emit('chat', m.chat[0], m.chat[1])
     if (m.inv) inv = { ...m.inv }
     if (m.blocks) for (const [x, y, z, n] of m.blocks) blocks.set(`${x},${y},${z}`, n)
@@ -96,6 +96,7 @@ function createBot () {
     if (m.chase) { const step = m.chase; const t = setInterval(() => { const e = Object.values(bot.entities).find(x => x.name === 'creeper'); if (!e) return clearInterval(t); const d = bot.entity.position.minus(e.position); if (d.norm() < 16 && d.norm() > 1) e.position = e.position.plus(d.normalize().scaled(step)) }, 100) } // the creeper follows, this many blocks each 100 ms
     if (m.gone && bot.vehicle && bot.vehicle.name === m.gone) { bot.vehicle = P.vehicle = null } // the boat broke
     if (m.gone) for (const e of Object.values(bot.entities)) if (e.name === m.gone) remove(e)
+    if (m.put) for (const [x, y, z, n] of m.put) { const p = new Vec3(x, y, z); const old = bot.blockAt(p); blocks.set(K(p), n); bot.emit('blockPlaced', old, bot.blockAt(p)) } // step blocks of its way
     if (m.item) spawnItem(m.item[0], m.item[1], bot.entity.position.offset(...(m.item[2] || [4, 0, 0]))) // [name, count, how far away]
     if (m.at) bot.entity.position = new Vec3(...m.at)
     if (m.pat) P.position = new Vec3(...m.pat) // where player P stands
@@ -115,7 +116,7 @@ function createBot () {
       const moves = mv && { liquidCost: mv.liquidCost, maxDropDown: mv.maxDropDown, infiniteLiquidDropdownDistance: mv.infiniteLiquidDropdownDistance }
       const at = m.ask.cost === 'unloaded' ? {} : m.ask.cost && { position: new Vec3(...m.ask.cost) } // unloaded: the pathfinder's stand-in block, no position
       const cost = at && mv ? [...mv.exclusionAreasStep, ...(mv.exclusionAreasBreak || []), ...(mv.exclusionAreasPlace || [])].reduce((s, f) => s + f(at), 0) : undefined
-      process.send({ keys: world.keys || [], looked: looked ? [looked.p.x, looked.p.y, looked.p.z] : null, riding: !!bot.vehicle, hits: world.hits || [], chests, inv, trace, throws, path, under, at: K(bot.entity.position), block: m.ask.block && name(new Vec3(...m.ask.block)), moves, cost })
+      process.send({ fell, keys: world.keys || [], looked: looked ? [looked.p.x, looked.p.y, looked.p.z] : null, riding: !!bot.vehicle, hits: world.hits || [], chests, inv, trace, throws, path, under, at: K(bot.entity.position), block: m.ask.block && name(new Vec3(...m.ask.block)), moves, cost })
     }
   })
   // like mineflayer: plugins are put in later (once the server lets it), in the order they were loaded

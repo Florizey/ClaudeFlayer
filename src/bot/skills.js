@@ -198,7 +198,7 @@ function hands (ctx, { goals, key, walkOrGiveUp, swimTo, v, B }) {
   const gained = (before, pattern) => { const f = ctx.fits(pattern); return Object.entries(ctx.carried()).map(([item, n]) => ({ item, count: n - (before[item] || 0) })).filter(p => p.count > 0 && f(p.item)) }
   // Room for what an order gets (name or pattern)? A full bag picks nothing up: the player says whether some earth or stone may go.
   // Once per order (args.room), then one stack each time it is full again.
-  async function makeRoom (item, args, token) {
+  async function makeRoom (item, args, token, toward = null) { // toward: where it goes next; what it drops lands behind it, else it walks over it and has it again
     const bot = B(); const fits = ctx.fits(item); const stacks = () => bot.inventory.items()
     const room = () => bot.inventory.emptySlotCount() > 0 || stacks().some(i => fits(i.name) && i.count < (i.stackSize || 64))
     if (room()) return
@@ -209,6 +209,7 @@ function hands (ctx, { goals, key, walkOrGiveUp, swimTo, v, B }) {
     if (room()) return // meanwhile somebody took something
     log('items', `the bag is full: drops ${junk.count} ${junk.name}`)
     ctx.markOwn(new Set(Object.values(bot.entities).map(e => e.id))).catch(() => {})
+    if (toward) { const me = bot.entity.position; await bot.lookAt(me.offset(me.x - toward.x, 1.6, me.z - toward.z)).catch(() => {}) }
     await bot.tossStack(junk); await sleep(300)
   }
   return {
@@ -1193,15 +1194,19 @@ function miningCommands (ctx, actions, tasks) {
     let list = there(); const n = list.length; const spots = new Map()
     ctx.setMoves({ dig: true }, token) // no new ones
     let hard = [] // out of reach at first: once more at the end, then it may climb and think longer
+    const deep = p => { for (let y = 1; y <= 4; y++) { const b = bot.blockAt(p.offset(0, -y, 0)); if (!b || b.boundingBox !== 'empty') return false } return true } // it would fall more than three
     for (let tries = 0, second = false; tries < 2 * n + 5; tries++) {
       check(token)
       if (!list.length) {
         if (second || !hard.length) break
         second = true; args.steps.push(...hard); hard = []; list = there(); ctx.setMoves({ dig: true, scaffold: true }, token); continue
       }
-      const p = list[0]; const me = bot.entity.position.floored()
+      for (let t = 0; t < 1000 && bot.entity.onGround === false && !bot.entity.isInWater; t += 50) await sleep(50) // in a jump it does not know what it stands on
+      const me = bot.entity.position.floored(); const under = p => p.x === me.x && p.z === me.z && p.y === me.y - 1
+      const p = list.find(q => !(under(q) && deep(q))) || list[0]
       try {
-        if (p.x === me.x && p.z === me.z && p.y === me.y - 1) await ctx.digSure(bot.blockAt(p), token) // its own pillar: down with it
+        if (under(p) && deep(p)) throw new Error('nothing below it to stand on')
+        if (under(p)) await ctx.digSure(bot.blockAt(p), token) // its own pillar: down with it
         else await digAt(bot.blockAt(p), token, true, second ? undefined : S('mining').treeThinkMs)
         spots.set(key(p), { pos: p, at: Date.now() })
       } catch (e) { check(token); if (second) log('mine', `left a step block at ${key(p)}: ${e.message}`); else hard.push(p); args.steps = args.steps.filter(q => !q.equals(p)) }
@@ -1414,7 +1419,7 @@ function miningCommands (ctx, actions, tasks) {
                 ctx.setMoves({ dig: true, scaffold: true }, token); args.maxFeet = null; continue
               }
               if (args.before === undefined) { args.item = args.item || (/^(wood|leaves)$/.test(args.block) ? ctx.itemOf(args.block) : ctx.itemOf(b.name)); args.before = ctx.countItem(args.item) }
-              await ctx.makeRoom(args.item, args, token)
+              await ctx.makeRoom(args.item, args, token, b.position)
               if (answers.get(args) !== true && needsStairs(b)) {
                 const beside = Object.values(bot.players).map(p => p.entity).find(e => e && e !== bot.entity && e.position.distanceTo(bot.entity.position) < s.besidePlayer)
                 if (beside && !args.aside && !stairs.underground() && look(s.candidatesMax).some(p => flat(p, beside.position) > s.besidePlayer + 3)) { // once: they may come along

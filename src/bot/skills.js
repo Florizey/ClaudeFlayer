@@ -526,7 +526,7 @@ function foodCommands (ctx, actions, tasks) {
     if (e.metadata && e.metadata[2]) return true
     const old = pens.get(e.id); if (old && Date.now() - old[1] < 20000) return old[0]
     if (pens.size > 300) pens.clear()
-    const built = S('protection').artificial; const at = p => B().blockAt(p)
+    const built = S('food').penWalls; const at = p => B().blockAt(p)
     const open = b => !!b && b.boundingBox === 'empty'
     const start = e.position.floored(); const seen = new Set([key(start)]); const todo = [start]; let wall = false
     for (let i = 0; i < todo.length && todo.length < S('food').penCells; i++) {
@@ -545,7 +545,7 @@ function foodCommands (ctx, actions, tasks) {
   function sources (args) {
     const bot = B(); const f = S('food').gather; const c = S('combat'); const me = bot.entity.position
     const pl = bot.players[args.player] && bot.players[args.player].entity; if (pl) args.around = pl.position.clone()
-    const by = (p, q, far) => p.distanceTo(q) <= far && Math.abs(p.y - q.y) <= f.high // not what lies in the caves below
+    const by = (p, q, far) => p.distanceTo(q) <= far && (Math.abs(p.y - q.y) <= f.high || actions.stairs.skyAbove(p.floored().offset(0, 1, 0))) // not what is in the caves below
     const close = p => by(p, me, f.near) || (!!args.around && by(p, args.around, f.radius))
     const wanted = n => (!args.raw || n === args.raw) && (!args.meat || isRaw(n) || /^cooked_/.test(n))
     const out = []

@@ -1072,6 +1072,13 @@ CASES['4 cooked beef, only 2 around: looks further before it brings what it has'
   t.has(log, 'no food here, looking further (5/5)'); t.has(log, 'gave 2 cooked_beef'); t.has(t.said.join(' '), 'I could only get 2 of 4')
 }
 CASES['4 cooked beef, only 2 around: looks further before it brings what it has'].tuning = FAST
+CASES['food: an animal in a hollow of the ground stands in no pen, one on a hill is not too high'] = async t => {
+  const hills = []; for (let i = -3; i <= 3; i++) for (const y of [64, 65]) hills.push([12 + i, y, -3, 'grass_block'], [12 + i, y, 3, 'grass_block'], [9, y, i, 'grass_block'], [15, y, i, 'grass_block'])
+  for (let x = 0; x <= 7; x++) for (let z = 0; z <= 7; z++) hills.push([x, 93, z, 'grass_block']) // the hill
+  t.world({ blocks: hills, mobs: [['cow', 12, 'beef']], inv: { coal: 1, furnace: 1 }, item: ['bread', 1, [3, 30, 3]] }); t.ask('bring me some food'); await t.idle(); const log = await t.cmd('events', { n: 30 })
+  t.is(t.said.includes(MSG.theirs), false); t.has(log, 'gave 2 cooked_beef'); t.has(log, 'gave 1 bread')
+}
+CASES['food: an animal in a hollow of the ground stands in no pen, one on a hill is not too high'].tuning = FAST
 CASES['food in a pen or on a field: asks first; no: leaves it'] = async t => {
   const pen = []; for (let i = -3; i <= 3; i++) pen.push([12 + i, 64, -3, 'oak_fence'], [12 + i, 64, 3, 'oak_fence'], [9, 64, i, 'oak_fence'], [15, 64, i, 'oak_fence'])
   t.world({ blocks: pen, mobs: [['cow', 12, 'beef']], inv: { coal: 1, furnace: 1 } }); t.ask('bring me some food'); await t.asked('theirs'); t.chat('P', 'no'); await t.idle()

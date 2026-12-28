@@ -91,13 +91,14 @@ module.exports = {
     // "bring me some food": everything around the player (radius) and the bot (near). plants: gives: what drops; age: ripe from;
     // pick: with the hand, it stays; seed: planted again. On farmland, or in a pen: somebody's, it asks first
     gather: {
-      radius: 64, near: 32, high: 14, maxPlants: 200, // high: at most this much above or below
+      radius: 64, near: 32, high: 14, maxPlants: 200, // high: at most this much above or below, unless it is under the open sky
       plants: {
         sweet_berry_bush: { gives: 'sweet_berries', age: 2, pick: true }, cave_vines: { gives: 'glow_berries', berries: true, pick: true }, cave_vines_plant: { gives: 'glow_berries', berries: true, pick: true },
         melon: { gives: 'melon_slice' }, carrots: { gives: 'carrot', age: 7, seed: 'carrot' }, potatoes: { gives: 'potato', age: 7, seed: 'potato' }, beetroots: { gives: 'beetroot', age: 3, seed: 'beetroot_seeds' }
       }
     },
     floatMs: 2500, // waits so long for meat in the water to come up, once
+    penWalls: /fence|_wall$|_planks$|glass|bricks$|^cobblestone$|_door$|trapdoor|iron_bars|concrete$|_slab$|_stairs$|_wool$/, // what a pen is made of
     penCells: 700, // an animal that can reach fewer blocks than this, with something built around it, stands in a pen
     cooked: { beef: 'cooked_beef', porkchop: 'cooked_porkchop', mutton: 'cooked_mutton', chicken: 'cooked_chicken', rabbit: 'cooked_rabbit', cod: 'cooked_cod', salmon: 'cooked_salmon', potato: 'baked_potato' },
     // rounds: hunts again so often when something is missing. furnaces: at most this many at once, with at least perFurnace pieces each; search: a free one this close; lateMs: waits so much longer

@@ -926,8 +926,10 @@ function walking (ctx, stairs) {
     const r = S('mining').recall; const known = args.block && memory.resources[args.block]
     if (!known || (args.recalled = args.recalled || []).length >= r.tries) return false
     const me = B().entity.position
-    const spots = known.map(p => v(...p)).filter(p => p.distanceTo(me) <= r.range && !args.recalled.some(q => q.distanceTo(p) < 24)).sort((a, b) => a.distanceTo(me) - b.distanceTo(me))
+    const tried = p => args.recalled.some(q => q.distanceTo(p) < 24) || !!(args.skip && args.skip.has(key(p))) // there already, or out of reach
+    const spots = known.map(p => v(...p)).filter(p => p.distanceTo(me) <= r.range && !tried(p)).sort((a, b) => a.distanceTo(me) - b.distanceTo(me))
     for (const p of spots) { // in sight and gone: forget it
+      if (tried(p) || args.recalled.length >= r.tries) continue // the walk to the one beside it failed
       const b = B().blockAt(p)
       if (b && !(args.block === 'wood' ? /_log$/ : new RegExp(`(^|_)${args.block}$`)).test(b.name)) { memory.forgetResource(args.block, p); continue }
       args.recalled.push(p)

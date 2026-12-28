@@ -738,6 +738,10 @@ CASES['wood: the supports of a mine far below are no trees'] = async t => {
   t.world({ reset: true, blocks: [[3, 45, 3, 'oak_log'], [3, 46, 3, 'oak_log'], ...trees('birch', 3, 24)] }); t.ask('bring me 5 wood'); await sleep(1500)
   t.is((await t.cmd('events', { n: 60 })).includes('cannot get oak_log'), false); t.is((await t.info([3, 45, 3])).block, 'oak_log'); t.is((await t.info([24, 64, 3])).block, 'air')
 }
+CASES['a tree out of reach: the search does not go back to every log of it'] = async t => {
+  t.world({ reset: true, blocks: trees('birch', 5, 24), set: { failWalks: 200 } }); t.ask('bring me 2 wood'); await sleep(2500)
+  const log = await t.cmd('events', { n: 80 }); t.has(log, 'cannot get birch_log'); t.has(log, 'looking further'); t.is(log.includes('there was some at 24'), false)
+}
 CASES['a large oak with sideways branches is a tree: all of it is cut, then the next one'] = async t => {
   t.world({ blocks: [...largeOak(8, 6), ...largeOak(8, 12)] }); t.has(await t.cmd('check', { x: 8, y: 66, z: 6 }), 'free'); t.order('bring me 12 wood')
   t.is(await t.cmd('mine', { block: 'wood', count: 12 }), 'mined 12/12 oak_log')

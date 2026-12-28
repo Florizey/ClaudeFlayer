@@ -884,6 +884,19 @@ CASES['its own step block is no build, what it builds and what players place is'
   ctx.memory.playerBlocks.add('5,64,5'); t.has(p.isProtected(at), 'player-placed'); ctx.memory.playerBlocks.clear()
   p.markPlacing(); put(); t.has(p.isProtected(at), 'near cobblestone')
 }
+CASES['engine: ores are dug as fast as their pickaxe allows, in every version'] = async t => {
+  const { digTimeFix } = require('../src/connection/engine')
+  for (const version of ['1.16.5', '1.18.2', '1.20.6', '1.21.4', '1.21.11']) {
+    const registry = require('prismarine-registry')(version); digTimeFix(registry); const Block = require('prismarine-block')(registry); const slow = []
+    const speed = { stone_pickaxe: 4, iron_pickaxe: 6, diamond_pickaxe: 8 }
+    for (const b of registry.blocksArray) {
+      const tool = b.diggable && b.hardness > 0 && Object.keys(speed).find(n => b.harvestTools && b.harvestTools[registry.itemsByName[n].id]); if (!tool) continue
+      const ms = Block.fromStateId(b.defaultState, 0).digTime(registry.itemsByName[tool].id, false, false, false, [], {}); const right = Math.ceil(b.hardness * 30 / speed[tool]) * 50
+      if (Math.abs(ms - right) > 50) slow.push(`${b.name} with ${tool}: ${ms} ms, not ${right}`)
+    }
+    t.is([version, slow], [version, []])
+  }
+}
 CASES['a walk that found no way gives its goal up, a new goal stays'] = async t => {
   const P = { goal: null, setGoal: g => { P.goal = g }, goto: async g => { P.goal = g; await sleep(5); if (g.quiet) return; if (g.far) throw new Error('No path to the goal!') } }
   require('../src/connection/engine').goalFix({ pathfinder: P })

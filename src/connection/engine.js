@@ -96,10 +96,22 @@ function boatFloor (bot) {
     return result
   }
 }
+// Ores and metal blocks: since 1.20.5 the library lists them under what a wooden tool is too weak for, not under the tool they are dug
+// with. It then counts the time of a bare hand, and the bot hit every iron ore for 4.5 seconds that a stone pickaxe breaks in 1.2.
+const OLD_MATERIALS = { pickaxe: 'rock', axe: 'wood', shovel: 'dirt' } // 1.16
+function digTimeFix (registry) {
+  for (const b of registry.blocksArray) {
+    if (b.material && !/^incorrect_for_/.test(b.material)) continue
+    const item = registry.items[Object.keys(b.harvestTools || {})[0]]; const tool = item && item.name.split('_').pop()
+    const material = [`mineable/${tool}`, OLD_MATERIALS[tool]].find(m => registry.materials[m])
+    if (material) b.material = material
+  }
+}
 function createBot (options) {
   const bot = mineflayer.createBot(options)
   bot.loadPlugin(pathfinder)
   bot.loadPlugin(toolFix)
+  bot.loadPlugin(bot => digTimeFix(bot.registry))
   bot.loadPlugin(goalFix)
   bot.loadPlugin(swimFix)
   bot.loadPlugin(rideFix)
@@ -138,4 +150,4 @@ async function detect ({ host, port }) {
   return choose(answer.version)
 }
 
-module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, goalFix, swimFix, rideFix, boatFloor }
+module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, goalFix, swimFix, rideFix, boatFloor, digTimeFix }

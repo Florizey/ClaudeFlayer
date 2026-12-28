@@ -49,6 +49,21 @@ function goalFix (bot) {
     try { return await goto.call(bot.pathfinder, goal, ...rest) } finally { if (bot.pathfinder.goal === goal) bot.pathfinder.setGoal(null) }
   }
 }
+// Swimming: the points of a way lie in the top block of the water, but the bot swims with its feet above that. A point counts as
+// reached less than one block below it: it swam around every single one until a wave took it low enough. They go up to where it
+// floats, on copies, because the search still works with them. Not the last one: the goal is measured there.
+const FLOATS = 0.9
+function swimFix (bot) {
+  bot.on('path_update', ({ path }) => {
+    for (let i = 0; path && i < path.length - 1; i++) {
+      const n = path[i]
+      if ((n.toBreak && n.toBreak.length) || (n.toPlace && n.toPlace.length)) continue
+      const cell = new Vec3(Math.floor(n.x), Math.floor(n.y), Math.floor(n.z)); const b = bot.blockAt(cell); const above = bot.blockAt(cell.offset(0, 1, 0))
+      if (!b || b.name !== 'water' || !above || above.name === 'water' || above.boundingBox !== 'empty') continue
+      path[i] = Object.assign(Object.create(Object.getPrototypeOf(n)), n, { y: cell.y + FLOATS })
+    }
+  })
+}
 // Riding: the server sends who sits in a boat now. The library only reads who got in, so the bot thought it still sat in a boat
 // it had left, or one that was gone. And it sends no position for who sits in one: they are where the boat is, not where they got in.
 function rideFix (bot) {
@@ -121,6 +136,7 @@ function createBot (options) {
   bot.loadPlugin(pathfinder)
   bot.loadPlugin(toolFix)
   bot.loadPlugin(goalFix)
+  bot.loadPlugin(swimFix)
   bot.loadPlugin(rideFix)
   bot.loadPlugin(boatFloor)
   bot.loadPlugin(headFix)
@@ -158,4 +174,4 @@ async function detect ({ host, port }) {
   return choose(answer.version)
 }
 
-module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, goalFix, headFix, rideFix, boatFloor }
+module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, goalFix, swimFix, headFix, rideFix, boatFloor }

@@ -784,6 +784,24 @@ CASES['the plan cache has limits and forgets'] = async t => {
   for (let i = 0; i < LIMITS.plans + 20; i++) c.put(`order ${i} of many`, 'P', come('P')); t.is(c.size(), LIMITS.plans); c.flush(); t.is([createPlanCache(f, 'v1').size(), createPlanCache(f, 'v2').size()], [LIMITS.plans, 0]) // v2: the commands changed
   const m = createMemo(2); let made = 0; const make = () => ++made; m('a', make); m('a', make); m('b', make); m('c', make); m('a', make); t.is(made, 4); fs.rmSync(f)
 }
+CASES['follow: plans again after a few steps of the player, not in the middle of digging'] = async t => {
+  const { Vec3 } = require('vec3'); const { followGoal } = require('../src/bot/movement'); const { goals } = require('mineflayer-pathfinder')
+  let mining = false; const player = { position: new Vec3(6, 64, 0) }
+  const bot = { entity: { position: new Vec3(0, 64, 0) }, pathfinder: { isMining: () => mining, isBuilding: () => false } }
+  const g = followGoal(goals, bot, player, 7, 3); const at = x => { player.position = new Vec3(x, 64, 0); return g.hasChanged() }
+  t.is([at(6.9), at(9), at(10), at(12)], [false, false, true, false]) // near enough · too little · set off · just planned
+  mining = true; t.is(at(20), false); mining = false; t.is([g.hasChanged(), g.x], [true, 20])
+}
+CASES['follow: frees its head before it sets off'] = async t => {
+  t.world({ blocks: [[0, 65, 0, 'oak_leaves']], set: { pos: [0.5, 64, 0.5] } }); t.ask('follow me'); await sleep(400); t.is((await t.info([0, 65, 0])).block, 'air')
+}
+CASES['swimming: the points of a way lie where it floats, not below; the last one and those on land stay'] = async t => {
+  const { Vec3 } = require('vec3'); const bot = new (require('events'))(); const block = n => ({ name: n, boundingBox: n === 'stone' ? 'block' : 'empty' })
+  bot.blockAt = p => block(p.x < 5 ? (p.y < 62 ? 'water' : 'air') : p.y < 62 ? 'stone' : 'air')
+  require('../src/connection/engine').swimFix(bot); const at = (x, y, more) => ({ x: x + 0.5, y, z: 0.5, toBreak: [], toPlace: [], ...more })
+  const first = at(1, 61); const path = [first, at(2, 59), at(3, 61, { toBreak: [new Vec3(3, 61, 0)] }), at(6, 62), at(4, 61)]
+  bot.emit('path_update', { path }); t.is(path.map(n => n.y), [61.9, 59, 61, 62, 61]); t.is(first.y, 61) // the search keeps its own
+}
 CASES['follow ends with the next order'] = async t => {
   t.world({ blocks: row('dirt', 3) }); t.ask('follow me'); await sleep(300); t.has(await t.cmd('queue'), 'follow'); t.ask('bring me 1 dirt'); await t.idle(); t.is(t.got, { dirt: 1 }); t.has(await t.cmd('progress', { id: 1 }), 'done')
 }

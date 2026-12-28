@@ -39,6 +39,7 @@ const settings = {
   stepUpWhenStuck: true, // last resort: allow placing step blocks it carries (never next to builds)
   treeDown: { layers: 8, fall: 5 }, // on top of a tree: down through its leaves, never a longer fall than this
   followDistance: 7, // "follow me": keeps about this far away, the owner's choice. Standing by without an order: tuning.js idle
+  followStep: 3, // following: plans again when the player has gone this far; the library waits for a whole followDistance
   followStillMs: 900, // following, but standing too far away for this long: sets off again
   comeRange: 2, // "come" stops this close to the player
   gotoRange: 1, // goto x y z stops this close (player= uses comeRange)
@@ -97,6 +98,19 @@ const settings = {
 // than two blocks above the feet counts as reachable. This one measures from the eyes, like the game does.
 const EYES = 1.6
 const REACH = 4.4 // the game allows 4.5 in survival
+
+// Follow a player: like the library's goal, but plans again after `step` blocks and never in the middle of digging or placing
+function followGoal (goals, bot, entity, distance, step) {
+  const goal = new goals.GoalFollow(entity, distance)
+  goal.hasChanged = () => {
+    const p = entity.position.floored()
+    if (Math.hypot(goal.x - p.x, goal.y - p.y, goal.z - p.z) <= step || entity.position.distanceTo(bot.entity.position) <= distance) return false
+    if (bot.pathfinder.isMining() || bot.pathfinder.isBuilding()) return false
+    goal.x = p.x; goal.y = p.y; goal.z = p.z
+    return true
+  }
+  return goal
+}
 
 function digGoal (goals, pos, world, dry = () => true) { // dry: (cell) → not in the water: there it sinks and digs five times slower
   const goal = new goals.GoalLookAtBlock(pos, world, { reach: REACH, entityHeight: EYES })
@@ -1279,8 +1293,9 @@ function movementCommands (ctx, walk, boats) {
       async follow (args, token) {
         const { player, distance = S('movement').followDistance } = args
         const bot = B()
+        const after = async e => { await stairs.freeHead(token); check(token); bot.pathfinder.setGoal(followGoal(goals, bot, e, distance, S('movement').followStep), true) }
         const e = bot.players[player] && bot.players[player].entity ? ctx.playerEntity(player) : await reachPlayer(player, distance, token, args.reach = args.reach || {})
-        bot.pathfinder.setGoal(new goals.GoalFollow(e, distance), true)
+        await after(e)
         ctx.openEnded() // goes on until the next order: that one ends it
         let goal = e; let still = { pos: bot.entity.position.clone(), at: Date.now() }; let again = 0
         while (true) {
@@ -1289,15 +1304,15 @@ function movementCommands (ctx, walk, boats) {
           const now = bot.players[player] && bot.players[player].entity
           if (!now) { // out of sight: go after them
             goal = await reachPlayer(player, distance, token, args.reach = args.reach || {}); check(token)
-            bot.pathfinder.setGoal(new goals.GoalFollow(goal, distance), true)
+            await after(goal)
           } else if (bot.vehicle) goal = null // sits in a boat with them
-          else if (now !== goal) { goal = now; bot.pathfinder.setGoal(new goals.GoalFollow(goal, distance), true) }
+          else if (now !== goal) { goal = now; await after(goal) }
           // The pathfinder plans again only when the player moves: its last way may end too far from them. Standing there: set off
           // again; twice in vain: walk there with all it knows about doors and holes
           if (!goal || bot.vehicle || ctx.dist(goal) <= distance + 1.5) { again = 0; still.at = Date.now() } else if (still.pos.distanceTo(bot.entity.position) > 0.5) still = { pos: bot.entity.position.clone(), at: Date.now() }
           else if (Date.now() - still.at > S('movement').followStillMs) {
             if (++again > 2) { again = 0; await reachPlayer(player, distance, token, args.reach = args.reach || {}).catch(() => {}); check(token); goal = bot.players[player] && bot.players[player].entity }
-            if (goal) bot.pathfinder.setGoal(new goals.GoalFollow(goal, distance), true)
+            if (goal) await after(goal)
             still = { pos: bot.entity.position.clone(), at: Date.now() }
           }
           await sleep(500)
@@ -1333,4 +1348,4 @@ function createMovement (ctx) {
   return { ...walk, boats, commands: movementCommands(ctx, walk, boats) }
 }
 
-module.exports = { settings, profiles, createMovement, buildings, digGoal, throwGoal }
+module.exports = { settings, profiles, createMovement, buildings, digGoal, followGoal, throwGoal }

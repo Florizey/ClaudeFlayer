@@ -223,7 +223,7 @@ function staircases (ctx) {
   // ---------------------------------------------------------------- what the blocks around are
   const isOpen = b => !!b && b.boundingBox === 'empty' && !wet(b) && !BAD.test(b.name)
   const surfaceWater = b => b.boundingBox === 'empty' && wet(b) && !/lava/.test(b.name)
-  const isFloor = b => !!b && b.boundingBox === 'block' && !BAD.test(b.name) && !/fence|_wall$|_leaves$|door|chest|shulker/.test(b.name)
+  const isFloor = b => !!b && b.boundingBox === 'block' && !BAD.test(b.name) && !/fence|_wall$|_leaves$|door|chest|shulker|pointed_dripstone/.test(b.name) // a dripstone breaks off under its feet
   // digging it would let water or lava in
   // digging its way out of the water. 1: what is only below a block does not come up through it; 2: water may flow in, it swims anyway
   let afloat = 0

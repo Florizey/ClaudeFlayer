@@ -610,10 +610,26 @@ CASES['underground: a staircase at least 3 down, back the same way, nothing unde
   const cells = path.filter((k, i) => k !== path[i - 1]); const down = ['0,64,0', ...cells.slice(0, cells.findIndex(k => k.split(',')[1] === '61') + 1)]
   t.is(down.length > 3, true); t.is(cells.slice(-down.length).reverse(), down)
 }
+CASES['ore nowhere to be seen: digs down to its height and a tunnel until some shows, and comes back up'] = async t => {
+  const ores = []; for (let x = -100; x <= 100; x++) for (let z = -100; z <= 100; z++) if ((x + z) % 7 === 0) ores.push([x, x % 2 ? 52 : 54, z, 'iron_ore']) // some in the floor of the tunnel: those stay
+  t.world({ inv: { iron_pickaxe: 1, oak_log: 3 }, blocks: ores }); t.ask('bring me 3 iron'); await t.idle(45000)
+  const log = await t.cmd('events', { n: 60 }); t.has(log, 'digging for it at height 53'); t.has(log, 'gave 3 raw_iron of 3 asked'); t.is((await t.info()).at.split(',')[1], '64')
+  t.world({ inv: { iron_pickaxe: 1, oak_log: 3 }, blocks: ores.map(([x, y, z]) => [x, y, z, 'dirt']), pos: [0, 64, 0] }); t.ask('bring me 2 iron'); await t.idle(45000); t.has(await t.cmd('events', { n: 30 }), 'no unprotected iron_ore'); t.is((await t.info()).at.split(',')[1], '64') // none at all: gives up, up again
+}
+CASES['ore nowhere to be seen: digs down to its height and a tunnel until some shows, and comes back up'].tuning = [['onlySeen: 0', 'onlySeen: 12'], ['iron_ore: 16', 'iron_ore: 53'], ['blocks: 320', 'blocks: 48']]
 CASES['fallen into a hole: a staircase up, no blocks used'] = async t => {
   const hole = []; for (let y = 56; y < 64; y++) for (let x = 0; x < 3; x++) for (let z = 0; z < 3; z++) hole.push([x, y, z, 'air'])
   t.world({ at: [1.5, 56, 1.5], blocks: hole, inv: { dirt: 20 } }); t.is(String(await t.cmd('climb')).slice(0, 5), 'up at')
   const { path, under, at, inv } = await t.info(); t.is([isStairs(path), under, at.split(',')[1], inv.dirt >= 20], [true, 0, '64', true])
+}
+CASES['the pickaxe breaks underground, with wood and stone in the bag: a new one right there; a craft without an answer is done again'] = async t => {
+  t.world({ at: [0.5, 64, 0.5], blocks: Array.from({ length: 72 }, (_, i) => [4 + i % 8, 59 + Math.floor(i / 8) % 3, 1 + Math.floor(i / 24), 'stone']), inv: { stone_pickaxe: 1, oak_log: 3, cobblestone: 6 }, set: { breakAfter: 14, deafCraft: 1 } }); t.order('get 20 stone')
+  t.is(await t.cmd('mine', { block: 'stone', count: 20 }), 'mined 20/20 stone'); const log = await t.cmd('events', { n: 40 }); t.has(log, 'making a stone_pickaxe'); t.has(log, 'did not fire'); t.is(log.split('going back up').length, 2)
+}
+CASES['a staircase never stands on pointed dripstone'] = async t => {
+  const tips = []; for (let x = -12; x <= 12; x++) for (let z = -12; z <= 12; z++) if (z !== 2) tips.push([x, 61, z, 'pointed_dripstone'])
+  t.world({ at: [0.5, 64, 0.5], blocks: [...tips, ...Array.from({ length: 4 }, (_, i) => [6 + i, 58, 2, 'stone'])], inv: { stone_pickaxe: 1 } }); t.order('get 2 stone')
+  t.is(await t.cmd('mine', { block: 'stone', count: 2 }), 'mined 2/2 stone'); const { path } = await t.info(); t.is(path.filter(k => { const [, y, z] = k.split(',').map(Number); return y === 62 && z !== 2 }), [])
 }
 CASES['the pickaxe breaks underground: comes back up and asks for one'] = async t => {
   t.world({ at: [0.5, 64, 0.5], blocks: Array.from({ length: 24 }, (_, i) => [4 + i % 8, 59 + Math.floor(i / 8), 2, 'stone']), inv: { stone_pickaxe: 1 }, set: { breakAfter: 14 } }); t.order('get 20 stone')

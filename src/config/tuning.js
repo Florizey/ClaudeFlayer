@@ -164,6 +164,15 @@ module.exports = {
     oldPickupWaitMs: 300, // the same for drops that have been lying there
     dropViewRadius: 24, // further away than this the bot cannot be sure a drop is gone: it goes there to look
     dropMaxAgeSec: 180, // long jobs: collect in between once a drop is this old (the game removes it after 300)
+    // No ore to be seen, also not after walking around: a staircase down to where most of it lies, then a straight tunnel until some shows.
+    // Measured on 50 places (ore per minute): iron 16, coal 45; a straight tunnel finds as much as a wave or side branches.
+    // height, old: Minecraft up to 1.17. blocks: gives up after a tunnel this long. leg: plans this far at once. near: ore this close ends
+    // it. wood: takes so many logs along for new pickaxes. onlySeen: n = for training, it knows only ore that lies bare at most n blocks away
+    prospect: {
+      height: { coal_ore: 45, iron_ore: 16, copper_ore: 48, lapis_ore: 0, gold_ore: -16, redstone_ore: -53, diamond_ore: -53 },
+      old: { coal_ore: 45, iron_ore: 40, lapis_ore: 15, gold_ore: 29, redstone_ore: 12, diamond_ore: 12 },
+      blocks: 320, leg: 16, near: 16, tries: 4, wood: 3, onlySeen: 0
+    },
     nextNearLast: false, // true: take the block closest to the last one dug (finish one tree/vein first)
     treeThinkMs: 1000, // plan the way to a log of the tree it stands at no longer than this
     // Giant trees, 2 x 2 logs thick and at least this high: up a spiral staircase inside the trunk, one log in four is the stair. It goes

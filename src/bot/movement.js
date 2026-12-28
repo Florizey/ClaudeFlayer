@@ -95,14 +95,14 @@ const settings = {
 const EYES = 1.6
 const REACH = 4.4 // the game allows 4.5 in survival
 
-function digGoal (goals, pos, world) {
+function digGoal (goals, pos, world, dry = () => true) { // dry: (cell) → not in the water: there it sinks and digs five times slower
   const goal = new goals.GoalLookAtBlock(pos, world, { reach: REACH, entityHeight: EYES })
   const seen = goal.isEnd
   goal.isEnd = node => {
     if (node.x === pos.x && node.z === pos.z && node.y > pos.y) return false // never the block it stands on
     const gap = (eye, low) => Math.max(low - eye, 0, eye - low - 1)
     const d = Math.hypot(gap(node.x + 0.5, pos.x), gap(node.y + EYES, pos.y), gap(node.z + 0.5, pos.z)) // eyes → nearest side of the block, like the game
-    if (d > REACH) return false
+    if (d > REACH || !dry(node)) return false
     goal.reach = REACH + 2 * EYES // the distance is settled, the library only has to check that the block is in view
     try { return seen.call(goal, node) } finally { goal.reach = REACH }
   }
@@ -764,13 +764,15 @@ function walking (ctx, stairs) {
       return until()
     } finally { bot.clearControlStates() }
   }
-  let triedOut = 0 // not over and over at the same bank
+  let triedOut = 0 // it did not get out here: not over and over at the same bank
   async function swimOut (token) {
     const bot = B(); const land = Date.now() - triedOut > 15000 && ctx.dryLand(S('movement').dangers.landRadius)
     if (!land) return false
-    triedOut = Date.now()
+    triedOut = 0
     log('move', `in the water, swimming to dry land at ${key(land)}`)
-    return swimTo(() => land.offset(0.5, 1.2, 0.5), () => !bot.entity.isInWater && bot.entity.onGround, token)
+    const out = await swimTo(() => land.offset(0.5, 1.2, 0.5), () => !bot.entity.isInWater && bot.entity.onGround, token)
+    if (!out) triedOut = Date.now()
+    return out
   }
   // Slipped into the water while it works on land: out first. From in there no way is found and digging takes five times as long
   async function dryFirst (token) {

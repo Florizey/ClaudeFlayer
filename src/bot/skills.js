@@ -145,9 +145,20 @@ function hands (ctx, { goals, key, walkOrGiveUp, swimTo, v, B }) {
   const { sleep, check, log } = ctx
   // in: an item on the ground → out: true once it is picked up (or gone), false: skip it.
   // Close by is mostly enough; if it still lies there after nearMs, step onto it and wait onMs.
+  // A drop in the water: from dry ground right beside it, else it is left alone. Who jumps in after it needs longer than for a new one
+  async function fromBank (d, token, waitMs, clock) {
+    const p = d.position.floored(); const at = (x, y, z) => B().blockAt(p.offset(x, y, z)) || {}
+    const banks = []
+    for (const x of [-1, 0, 1]) for (const z of [-1, 0, 1]) for (const y of [0, 1]) if (at(x, y - 1, z).boundingBox === 'block' && at(x, y, z).boundingBox === 'empty' && !ctx.isWater(at(x, y, z)) && at(x, y + 1, z).boundingBox === 'empty') banks.push(p.offset(x, y, z))
+    const me = B().entity.position; const [q] = banks.sort((a, b) => a.distanceTo(me) - b.distanceTo(me))
+    if (q && await walkOrGiveUp(new goals.GoalBlock(q.x, q.y, q.z), () => q, token, clock)) for (let t = 0; t < waitMs && d.isValid; t += 100) await sleep(100)
+    if (d.isValid) log('items', `the drop at ${key(p)} fell into the water, leaving it`)
+    return !d.isValid
+  }
   async function fetchDrop (d, token, nearMs, onMs) {
     const clock = {}
     if (ctx.swimAllowed() && d.isValid && ctx.isWater(B().blockAt(d.position)) && await swimTo(() => d.position, () => !d.isValid, token)) return true
+    if (!ctx.swimAllowed() && d.isValid && ctx.isWater(B().blockAt(d.position))) return fromBank(d, token, onMs, clock)
     for (const [near, waitMs] of [[1, nearMs], [0, onMs]]) {
       check(token)
       if (!d.isValid) return true
@@ -961,7 +972,7 @@ function miningCommands (ctx, actions, tasks) {
     if (!force) { const why = ctx.isProtected(block.position); if (why) throw new Error(`protected: ${why}`) }
     const usual = bot.pathfinder.thinkTimeout
     if (thinkMs) bot.pathfinder.thinkTimeout = Math.min(usual, thinkMs)
-    const near = () => smartGoto(digGoal(goals, block.position, bot.world), token)
+    const near = () => smartGoto(digGoal(goals, block.position, bot.world, n => ctx.swimAllowed() || wet(block.position) || !ctx.isWater(bot.blockAt(v(n.x, n.y, n.z)))), token)
     try { await near(); if (await dryFirst(token)) await near() } finally { if (thinkMs) bot.pathfinder.thinkTimeout = S('movement').thinkTimeoutMs }
     check(token)
     while (ctx.isEating()) await sleep(200)

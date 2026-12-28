@@ -881,6 +881,16 @@ CASES['the boat broke: forgets with whom it sat there, and stays in the next one
   t.world({ boat: [6, 'P'] }); for (let i = 0; i < 40 && !(await t.info()).riding; i++) await sleep(100)
   t.world({ gone: 'oak_boat' }); await sleep(700); t.world({ boat: [6, null, true] }); await sleep(1500); t.is((await t.info()).riding, true)
 }
+CASES['a drop in the water: takes it from the bank, leaves it when it floats further out'] = async t => {
+  const pool = []; for (let x = 4; x <= 10; x++) for (let z = -3; z <= 3; z++) pool.push([x, 63, z, 'water'], [x, 62, z, 'water'])
+  t.world({ blocks: [...pool, [3, 63, 0, 'stone'], [3, 63, 1, 'stone'], [3, 63, -1, 'stone']], item: ['bread', 1, [7.5, -0.5, 0.5]] }); t.has(await t.cmd('collect', { item: 'bread' }), '1 out of reach')
+  t.world({ item: ['apple', 1, [4.3, -0.5, 0]] }); t.has(await t.cmd('collect', { item: 'apple' }), 'collected 1 drops')
+}
+CASES['never picks a place in the water to dig from'] = async t => {
+  const { Vec3 } = require('vec3'); const { digGoal } = require('../src/bot/movement')
+  const goals = { GoalLookAtBlock: class { isEnd () { return true } } }; const goal = digGoal(goals, new Vec3(0, 63, 0), {}, n => n.x !== 1)
+  t.is([goal.isEnd(new Vec3(1, 63, 0)), goal.isEnd(new Vec3(-1, 63, 0))], [false, true])
+}
 CASES['never digs the ground a player stands on'] = async t => {
   t.world({ blocks: [[5, 63, 0, 'sand'], [6, 63, 1, 'sand'], [5, 62, 0, 'sand'], [9, 64, 3, 'sand']] }); t.ask('bring me 2 sand'); await t.idle(20000) // P stands at x=5
   t.is([(await t.info([5, 63, 0])).block, (await t.info([6, 63, 1])).block, (await t.info([9, 64, 3])).block, t.said.at(-1)], ['sand', 'sand', 'air', 'I could only get 1 of 2.'])

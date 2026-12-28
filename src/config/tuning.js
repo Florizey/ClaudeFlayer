@@ -99,6 +99,8 @@ module.exports = {
     // them again (throwDistance: an item thrown at the face lands that many blocks away); after the last one it says `notReceived` with the coordinates. One number per drop.
     handover: { waitsMs: [3000, 5000, 5000, 5000], throwDistance: 3, trackRadius: 6, aimMs: 200, floatMs: 14000 }, // floatMs: what fell into the water comes up half a block a second
     collectRadius: 16,
+    // standing by or following: what falls this close to it is picked up. waitsMs: a thrown item can be taken after two seconds
+    closeBy: { range: 3, waitsMs: [500, 2500] },
     dropGiveUpSec: 5, // any drop, also after mining: skip it after this long without getting closer to it
     collectMax: 200, // drops picked up per collect: all that lies around; only a stop for a farm that never ends
     containers: /^(chest|trapped_chest|barrel)$/,
@@ -124,7 +126,7 @@ module.exports = {
   // Mining and gathering: the defaults for every block. A task with `blocks` (wood) overrides them for its blocks.
   mining: {
     searchRadius: 32, // look for blocks this far away (max= on the command overrides)
-    heavy: 64, // this many blocks or more: ask for the right tool first (rule 10)
+    makeTools: ['wooden', 'stone'], // what drops nothing by hand (stone, ores): it makes itself the first of these that will do
     groups: { // one word, several blocks: the nearest one of any kind
       wood: /^(?!stripped_)\w+_log$/,
       coal_ore: /^(deepslate_)?coal_ore$/, iron_ore: /^(deepslate_)?iron_ore$/, copper_ore: /^(deepslate_)?copper_ore$/,
@@ -138,7 +140,7 @@ module.exports = {
     candidates: 80, // how many found blocks to consider per step
     candidatesMax: 600, // when all of those are protected: look at this many before giving up
     maxUnreachable: 15, // give up after this many blocks in a row it could not get to
-    // Drops are collected after all blocks are dug, not after each one.
+    group: 6, // breaks this many blocks, then picks all of them up, then goes on
     pickupRadius: 5, // collect drops within this distance of the dug block
     dropSettleMs: 400, // a drop needs this long to appear and land
     pickupWaitMs: 700, // wait this long for a fresh drop to be picked up (the game allows it after 500)

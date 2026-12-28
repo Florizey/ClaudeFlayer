@@ -86,7 +86,7 @@ module.exports = function createOrders (ctx) {
     if (!alive(o)) return
     const ahead = queue.filter(q => !q.openEnded).length
     queue.push(o)
-    if (ahead) say(template('queued', { id: o.id, ahead }))
+    if (ahead) say(MSG().queued, true)
     plan(o)
   }
   async function yes (o, msg, why, vars) {

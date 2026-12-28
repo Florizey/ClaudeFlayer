@@ -35,7 +35,7 @@ function createBot () {
   Object.assign(bot, {
     username: 'Bot', version: 'test', registry, health: 20, food: 20, oxygenLevel: 20, game: { dimension: 'overworld', serverViewDistance: 5 }, time: { timeOfDay: 0 },
     entity: { id: 1, position: new Vec3(0, 64, 0), yaw: 0, eyeHeight: 1.62, onGround: true, isInWater: false }, players: { Bot: {}, P: { username: 'P', entity: P }, Q: { username: 'Q', entity: Q } }, world: { raycast: () => null },
-    inventory: { slots: [], items: () => Object.entries(inv).flatMap(([n, c]) => { const out = []; for (; c > 0; c -= 64) out.push({ name: n, type: registry.itemsByName[n].id, count: Math.min(64, c) }); return out }) },
+    inventory: { slots: [], emptySlotCount: () => 20, items: () => Object.entries(inv).flatMap(([n, c]) => { const out = []; for (; c > 0; c -= 64) out.push({ name: n, type: registry.itemsByName[n].id, count: Math.min(64, c) }); return out }) },
     loadPlugin: p => plugins.push(p), quit () {}, clearControlStates () {}, stopDigging () {}, setControlState: (k, on) => { (world.keys = world.keys || []).push([k, on]); if (world.keys.length > 400) world.keys.shift(); if (k === 'forward' && on && slipped) bot.entity.isInWater = false; if (k === 'forward' && on && looked) { bot.entity.position = new Vec3(looked.p.x, Math.round(looked.p.y - 1.6), looked.p.z); path.push(K(bot.entity.position)); pick() } }, lookAt: async p => { looked = { p, t: Date.now() } }, look: async () => {}, unequip: async () => { world.held = null; bot.heldItem = null },
     chat: text => process.send({ said: text }),
     consume: async () => { const f = Object.keys(inv).find(n => registry.foodsByName[n]); add(f, -1); bot.food = 20 },

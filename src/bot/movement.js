@@ -680,13 +680,13 @@ function walking (ctx, stairs) {
     const base = ctx.getMoves()
     let scaffolded = false; let cutting = false
     let lastErr = null
-    let stalls = 0; let climbed = false; let stages = 0; let lakes = 0; let dug = false
+    let stalls = 0; let climbed = false; let stages = 0; let lakes = 0; let dug = false; let swam = false
     // still down where it mined: first back up the way it came, unless the goal is down there too
     const target = goalTarget(goal)
     if (stairs.underground() && !(target && target.y < stairs.route().entry[1] - 1)) await stairs.climbOut(token)
     // in a hole or cave: dig a staircase out instead of piling up blocks
     const getOut = async () => {
-      if (bot.entity.isInWater && await swimOut(token)) return true
+      if (bot.entity.isInWater && !swam && (swam = await swimOut(token))) return true // once: its way may lead through that water
       if (await downFromTree(token)) return true
       if (climbed || (target && target.y < bot.entity.position.y - 1) || !stairs.trapped()) return false
       climbed = true
@@ -1116,6 +1116,7 @@ function movementCommands (ctx, walk, boats) {
         let goal = e; let still = { pos: bot.entity.position.clone(), at: Date.now() }; let again = 0
         while (true) {
           check(token)
+          if (!bot.vehicle && await ctx.takeCloseBy(token)) { goal = null; again = 0 } // then after them again
           const now = bot.players[player] && bot.players[player].entity
           if (!now) { // out of sight: go after them
             goal = await reachPlayer(player, distance, token, args.reach = args.reach || {}); check(token)

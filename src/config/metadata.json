@@ -28,7 +28,7 @@
     "partial": "I could only get {got} of {total}.",
     "lost": "I'm a little lost, please come closer to me so that I can find you",
     "notReceived": "I dropped your items at {coordinates} but you haven't received them",
-    "queued": "Queued as #{id}, {ahead} before it.",
+    "queued": "your order is queued",
     "queueFull": "queue is filled with {max} orders already, are you sure?",
     "noConfirmation": "no confirmation - cancelled the request",
     "whereBase": "Where is your base located?",

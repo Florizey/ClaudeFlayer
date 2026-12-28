@@ -31,7 +31,8 @@ in the code, so the agent does them, not `loop.js`. Status: `open`, `done` or `s
 
 ### 1. Getting out of difficult places
 
-Status: open
+Status: done, 2026-12-28. Difficult places 75 % with 5 deaths → 100 / 100 / 100 % of 40 scoring orders each, no deaths, no request for help.
+Dig or walk: 50 % → 100 / 100 / 100 % of 24. The head no longer jumps (11.9 → 0 a minute) and it walks backwards 2 % of the time instead of 8 %.
 
 Improve how the bot gets out of difficult places. The fix goes into its code (`src/bot/movement.js`), not only into instructions.
 In such a situation it may call the agent, which looks at the situation and plans a way out. Avoid that if possible.
@@ -77,7 +78,7 @@ minute in the same place, without a jump. It stops at once for an order or when 
 
 ### 2. Boats
 
-Status: open
+Status: done, 2026-12-28. Scoring 75 / 92 / 83 % → 100 / 96 / 100 % (24 orders each), no deaths.
 
 The bot sits down in a boat when the player does, and leaves it when the player does.
 
@@ -86,7 +87,8 @@ works on an order. It never stays behind in the boat and does not drown after le
 
 ### 3. Collecting in groups of 6
 
-Status: open
+Status: done, 2026-12-28 (`group` in `src/config/tuning.js`). Scoring orders of 13 to 20 blocks, before → after: lost blocks 31 → 23, time for the same
+70 orders 2515 → 2460 s, 99 → 97 % done.
 
 Rule for everything it gathers: it breaks up to 6 blocks without picking them up, so no time is lost after each block. Then it
 stops, picks all of them up (those that are not in its inventory already), and only then goes on. Trees: 6 logs, pick up, go on.
@@ -127,7 +129,7 @@ fall, nothing of the trunk left hanging, faster than the baseline.
 
 ### 6. Say that an order is queued
 
-Status: open
+Status: done, 2026-12-28. Checked by the cases in `tests/test.js`: waiting orders, also of another player, a full queue, an order that starts at once.
 
 When an order goes into the queue, the bot writes in the chat: "your order is queued".
 

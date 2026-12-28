@@ -143,8 +143,6 @@ function carefulDigging (ctx) {
 // ================================================================ hands: drops on the ground, doors and levers, raw keys
 function hands (ctx, { goals, key, walkOrGiveUp, swimTo, v, B }) {
   const { sleep, check, log } = ctx
-  // in: an item on the ground → out: true once it is picked up (or gone), false: skip it.
-  // Close by is mostly enough; if it still lies there after nearMs, step onto it and wait onMs.
   // A drop in the water: from dry ground right beside it, else it is left alone. Who jumps in after it needs longer than for a new one
   async function fromBank (d, token, waitMs, clock) {
     const p = d.position.floored(); const at = (x, y, z) => B().blockAt(p.offset(x, y, z)) || {}
@@ -155,6 +153,8 @@ function hands (ctx, { goals, key, walkOrGiveUp, swimTo, v, B }) {
     if (d.isValid) log('items', `the drop at ${key(p)} fell into the water, leaving it`)
     return !d.isValid
   }
+  // in: an item on the ground → out: true once it is picked up (or gone), false: skip it.
+  // Close by is mostly enough; if it still lies there after nearMs, step onto it and wait onMs.
   async function fetchDrop (d, token, nearMs, onMs) {
     const clock = {}
     if (ctx.swimAllowed() && d.isValid && ctx.isWater(B().blockAt(d.position)) && await swimTo(() => d.position, () => !d.isValid, token)) return true
@@ -169,11 +169,37 @@ function hands (ctx, { goals, key, walkOrGiveUp, swimTo, v, B }) {
     if (d.isValid) log('items', `could not get the drop at ${key(d.position.floored())}, skipping it`)
     return !d.isValid
   }
+  // Something fell close by → the drop, or null. Not what it threw itself (a player is to take that), not in water or lava, not
+  // over an edge, and not what it could not get before.
+  const own = new Set(); const left = new WeakSet() // own: by uuid, an item that comes into view again is a new object
+  const nameOf = e => e.uuid || e.id; let thrownAt = 0
+  function closeBy () {
+    const bot = B(); const c = ctx.opt('items').closeBy
+    if (!c || Date.now() - thrownAt < 1200 || !bot.inventory.emptySlotCount || !bot.inventory.emptySlotCount()) return null
+    const lies = e => { const p = e.position.floored(); const under = B().blockAt(p.offset(0, -1, 0)); const at = B().blockAt(p); return !!at && !ctx.isWater(at) && !/lava|fire/.test(at.name) && !!under && (under.boundingBox === 'block' || at.boundingBox === 'block') && !/magma|cactus/.test(under.name) }
+    return bot.nearestEntity(e => e.name === 'item' && !own.has(nameOf(e)) && !left.has(e) && e.position.distanceTo(bot.entity.position) <= c.range && Math.abs(e.position.y - bot.entity.position.y) < 1.6 && lies(e))
+  }
+  // → true: there was something, whether it got it or not
+  async function takeCloseBy (token) {
+    const d = closeBy()
+    if (!d) return false
+    const [near, on] = ctx.opt('items').closeBy.waitsMs
+    if (await fetchDrop(d, token, near, on)) log('items', 'picked up what lay close by'); else left.add(d)
+    return true
+  }
+  // items that appear right after it threw something are its own
+  async function markOwn (before) {
+    thrownAt = Date.now()
+    for (let i = 0; i < 10; i++) { await sleep(100); for (const e of Object.values(B().entities)) if (e.name === 'item' && !before.has(e.id) && e.position && e.position.distanceTo(B().entity.position) < 7) own.add(nameOf(e)) }
+    while (own.size > 500) own.delete(own.values().next().value)
+  }
   // what it has more of than `before`, of items that fit the pattern → [{ item, count }]
   const gained = (before, pattern) => { const f = ctx.fits(pattern); return Object.entries(ctx.carried()).map(([item, n]) => ({ item, count: n - (before[item] || 0) })).filter(p => p.count > 0 && f(p.item)) }
   return {
     fetchDrop,
     gained,
+    takeCloseBy,
+    markOwn,
     instant: {
       // right-click a block within reach (door, lever, button)
       use: async ({ x, y, z }) => {
@@ -522,6 +548,7 @@ function itemCommands (ctx, actions, tasks) {
     ctx.invItem(item)
     let left = Math.min(count || Infinity, ctx.countItem(item))
     const want = left
+    ctx.markOwn(new Set(Object.values(bot.entities).map(e => e.id))).catch(() => {})
     while (left > 0) {
       const stack = bot.inventory.items().find(i => i.name === item)
       if (!stack) break
@@ -780,9 +807,9 @@ function itemCommands (ctx, actions, tasks) {
           }
           if (lacks.length) { // logs: of its own kind for an oak door, else the nearest
             const [name] = lacks[0]; const dig = digs(lacks[0])
-            if (dig) { await tasks.mine({ block: dig.block, count: dig.count, looked: true }, token); continue }
+            if (dig) { await tasks.mine({ block: dig.block, count: dig.count, looked: true, near: args.near }, token); continue }
             const own = item.startsWith(name.replace(/_log$/, '_'))
-            await tasks.mine({ block: own ? name : 'wood', count: lacks.filter(([k]) => isLog(k)).reduce((n, [, c]) => n + c, 0), looked: true }, token)
+            await tasks.mine({ block: own ? name : 'wood', count: lacks.filter(([k]) => isLog(k)).reduce((n, [, c]) => n + c, 0), looked: true, near: args.near }, token)
             continue
           }
           for (const step of plan.byHand) await craftStep(step, null, token)
@@ -883,7 +910,7 @@ function itemCommands (ctx, actions, tasks) {
       drops: () => memory.dropped.map(d => `${d.count} ${d.item} at ${d.pos.join(',')}${d.player ? ` for ${d.player}` : ''}, ${Math.round((Date.now() - new Date(d.at)) / 60000)} min ago`).join('\n') || 'no drops',
       drop: async ({ item, count }) => {
         const note = (name, n) => memory.addDrop({ item: name, count: n, pos: ctx.pos().split(',').map(Number), at: new Date().toISOString() })
-        if (item === 'all') { for (const i of B().inventory.items()) { await B().tossStack(i); note(i.name, i.count) } return 'dropped all' }
+        if (item === 'all') { for (const i of B().inventory.items()) { ctx.markOwn(new Set(Object.values(B().entities).map(e => e.id))).catch(() => {}); await B().tossStack(i); note(i.name, i.count) } return 'dropped all' }
         const n = await tossItems(item, count)
         note(item, n)
         return `dropped ${n} ${item}`
@@ -956,15 +983,23 @@ function miningCommands (ctx, actions, tasks) {
     const item = B().registry.items[Object.keys(b.harvestTools || {})[0]]
     return item && item.name.split('_').pop()
   }
-  // rule 10: in: block, how many → throws "I need a <tool>" when the block drops nothing without it, or the job is heavy
-  function needTool (name, count) {
+  const lacksTool = name => { const b = B().registry.blocksByName[name]; return !!b && !!toolFor(b) && !!b.harvestTools && !B().inventory.items().some(i => b.harvestTools[i.type]) }
+  // What drops something by hand is dug by hand when the tool is missing. The rest (stone, ores): makes the simplest tool that
+  // will do; only when it cannot: throws "I need a <tool>". → true: it made one
+  async function needTool (name, token) {
     const b = B().registry.blocksArray.find(x => x.id === blockIds(name)[0])
     const items = B().inventory.items()
     const tool = toolFor(b)
     if (!tool) return
     const have = items.some(i => i.name.endsWith('_' + tool))
-    if (b.harvestTools && !items.some(i => b.harvestTools[i.type])) throw ctx.fail(`${name} needs a ${have ? 'better ' : ''}${tool}`, { reply: { msg: 'needTool', item: `${have ? 'better ' : ''}${tool}` } })
-    if (count >= S('mining').heavy && !have && tool !== 'hoe') throw ctx.fail(`${count} ${name} without a ${tool}`, { reply: { msg: 'needTool', item: tool } })
+    if (!b.harvestTools || items.some(i => b.harvestTools[i.type])) return false
+    const names = Object.keys(b.harvestTools).map(id => (B().registry.items[id] || {}).name)
+    const best = S('mining').makeTools.map(kind => `${kind}_${tool}`).find(n => names.includes(n))
+    if (best) {
+      log('mine', `${name} needs a ${tool}: making a ${best}`)
+      try { await tasks.craft({ item: best, count: 1, near: true }, token); return true } catch (e) { check(token); if (e.reply && e.reply.msg === 'needTool') throw e; log('mine', `could not make a ${best}: ${e.message}`) }
+    }
+    throw ctx.fail(`${name} needs a ${have ? 'better ' : ''}${tool}`, { reply: { msg: 'needTool', item: `${have ? 'better ' : ''}${tool}` } })
   }
   // thinkMs: plan the way no longer than this (default: movement.thinkTimeoutMs)
   async function digAt (block, token, force = false, thinkMs = 0) {
@@ -979,40 +1014,45 @@ function miningCommands (ctx, actions, tasks) {
     await ctx.digSure(block, token)
   }
   const wet = p => [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([x, y, z]) => { const n = B().blockAt(p.offset(x, y, z)); return ctx.isWater(n) })
-  const leftLying = new WeakSet() // drops it could not get: not tried again
-  const itemsNow = () => Object.values(B().entities).filter(e => e.name === 'item' && e.position && !leftLying.has(e))
-  const grab = async (d, token, firstWaitMs) => { if (!await fetchDrop(d, token, firstWaitMs, S('mining').pickupWaitMs)) leftLying.add(d) }
+  const leftLying = new WeakMap() // drops it could not get → where: not tried again there, only once they fell down (leaves vanish)
+  const givenUp = e => leftLying.has(e) && leftLying.get(e).distanceTo(e.position) < 1
+  const itemsNow = () => Object.values(B().entities).filter(e => e.name === 'item' && e.position && !givenUp(e))
+  const grab = async (d, token, firstWaitMs) => { if (!await fetchDrop(d, token, firstWaitMs, S('mining').pickupWaitMs)) for (const e of itemsNow().filter(e => e === d || e.position.distanceTo(d.position) < 1.5)) leftLying.set(e, e.position.clone()) } // the ones beside it are no easier
   // right away, around one block
   async function pickUpDrops (around, token, radius = S('mining').pickupRadius) {
     await sleep(S('mining').dropSettleMs)
     for (const d of itemsNow().filter(e => e.position.distanceTo(around) < radius)) await grab(d, token, S('mining').pickupWaitMs) // a fresh drop can be picked up after half a second
   }
-  // `mine` digs first and collects at the end. spots: key → { pos, at } of the dug blocks whose drops may still lie around;
+  // `mine` digs a group (mining.group) and then collects it. spots: key → { pos, at } of the dug blocks whose drops may still lie around;
   // kept in the args of the command, so a reflex in between does not lose them.
   const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
-  const belongs = (e, pos, radius) => flat(e.position, pos) < radius && e.position.y < pos.y + 2 // may have fallen far down (trees)
+  // what: only items of this kind (a pattern), else it tidies up everything that lies around there
+  const belongs = (e, pos, radius, what) => {
+    if (flat(e.position, pos) >= radius || e.position.y >= pos.y + 2) return false // may have fallen far down (trees)
+    const d = what && e.getDroppedItem && e.getDroppedItem(); return !d || !d.name || ctx.fits(what)(d.name)
+  }
   // forget the spots with nothing left: picked up while walking by
-  function forgetCollected (spots, radius) {
+  function forgetCollected (spots, radius, what) {
     const s = S('mining'); const items = itemsNow(); const me = B().entity.position
     for (const [k, { pos, at }] of spots) {
       if (Date.now() - at < s.dropSettleMs || flat(me, pos) > s.dropViewRadius) continue // not there yet, or too far away to know
-      if (!items.some(e => belongs(e, pos, radius))) spots.delete(k)
+      if (!items.some(e => belongs(e, pos, radius, what))) spots.delete(k)
     }
   }
-  async function collectDrops (spots, token, radius) {
+  async function collectDrops (spots, token, radius, what) {
     if (!spots.size) return
     const s = S('mining')
     const visited = new Set()
-    await sleep(s.dropSettleMs) // the last one has to land
     while (true) {
       check(token)
-      forgetCollected(spots, radius)
+      forgetCollected(spots, radius, what)
       if (!spots.size) break
       const me = B().entity.position
       const nearest = (list, posOf) => list.sort((a, b) => posOf(a).distanceTo(me) - posOf(b).distanceTo(me))[0]
       const all = [...spots.values()]
-      const d = nearest(itemsNow().filter(e => all.some(({ pos }) => belongs(e, pos, radius))), e => e.position)
+      const d = nearest(itemsNow().filter(e => all.some(({ pos }) => belongs(e, pos, radius, what))), e => e.position)
       if (d) { await grab(d, token, s.oldPickupWaitMs); continue }
+      if (all.some(({ at }) => Date.now() - at < s.dropSettleMs)) { await sleep(50); continue } // the last one has to land
       const [k, { pos }] = nearest([...spots], ([, spot]) => spot.pos) // out of view: go and look
       if (visited.has(k)) { spots.delete(k); continue }
       visited.add(k)
@@ -1203,17 +1243,19 @@ function miningCommands (ctx, actions, tasks) {
           if (!args.spots) args.spots = new Map()
           const collect = async () => {
             if (stairs.underground()) ctx.setMoves({}, token) // walk to them, dig nothing: the steps have to stay
-            try { await collectDrops(args.spots, token, s.pickupRadius) } finally { ctx.setMoves({ dig: true, scaffold: true }, token) }
+            args.sinceCollect = 0
+            try { await collectDrops(args.spots, token, s.pickupRadius, args.item) } finally { ctx.setMoves({ dig: true, scaffold: true }, token) }
           }
+          const full = () => (args.sinceCollect || 0) >= s.group // a group is dug: pick it up before the next one
           const dugOne = b => {
-            args.done++
+            args.done++; args.sinceCollect = (args.sinceCollect || 0) + 1
             args.last = b.position
             args.spots.set(key(b.position), { pos: b.position, at: Date.now() })
           }
           // back to the surface; it stays down only when a player stops it
           const goUp = async () => { if (stairs.underground()) await stairs.climbOut(token) }
           try {
-            if (args.done < total) needTool(args.block, total - args.done)
+            if (args.done < total && await needTool(args.block, token)) ctx.setMoves({ dig: true, scaffold: true }, token)
             // Dug enough, but drops got lost: dig that many more. Not when nothing arrives at all (creative mode, a block without
             // a drop), and not in a player build: that yes was for the amount asked.
             const digMore = async () => {
@@ -1252,7 +1294,7 @@ function miningCommands (ctx, actions, tasks) {
               if (!b && args.group) { args.block = args.group; args.group = null; id = blockIds(args.block); continue } // no more of that kind: any other
               // cutting may have opened the way to blocks it could not reach before
               if (!b && args.skip.size && args.done > (args.retriedAt || 0)) { args.retriedAt = args.done; args.skip.clear(); continue }
-              if (!b && await explore(args, args.block, token)) continue
+              if (!b && !args.near && await explore(args, args.block, token)) continue
               if (!b && wetOnly && !ctx.hasOrder()) b = wetOnly
               // rule 2: only protected ones exist → the player decides, once per command
               if (!b && args.protectedAt && ctx.hasOrder() && !answers.has(args)) {
@@ -1268,11 +1310,14 @@ function miningCommands (ctx, actions, tasks) {
               }
               if (!b && !args.done) throw ctx.fail(`no unprotected ${args.block} within ${radius}, also further away`, { reply: { msg: 'notFound', item: args.block } })
               if (!b) return report(`mined ${args.done}/${total} ${args.block}; no more unprotected ${args.block} within ${radius}`)
-              needTool(b.name, 1)
+              if (lacksTool(b.name)) { // the tool broke: up again with what it has, then a new one
+                await collect(); await goUp(); await needTool(b.name, token)
+                ctx.setMoves({ dig: true, scaffold: true }, token); args.maxFeet = null; continue
+              }
               if (args.before === undefined) { args.item = args.item || (args.block === 'wood' ? '*_log' : ctx.itemOf(b.name)); args.before = ctx.countItem(args.item) }
               if (answers.get(args) !== true && needsStairs(b)) {
                 const wanted = new Set([].concat(id))
-                const r = await stairs.watching(d => { if (wanted.has(d.type)) dugOne(d) }, () => mineUnder(look, args, token, () => args.done >= total)) // dirt on the way to dirt counts too
+                const r = await stairs.watching(d => { if (wanted.has(d.type)) dugOne(d) }, () => mineUnder(look, args, token, () => args.done >= total || full())) // dirt on the way to dirt counts too
                 if (!r) {
                   log('mine', `no safe staircase to ${args.block} here`)
                   await collect(); await goUp(); args.maxFeet = null
@@ -1285,13 +1330,13 @@ function miningCommands (ctx, actions, tasks) {
                     continue
                   }
                   for (const p of found) args.skip.add(key(p))
-                  if (await explore(args, args.block, token)) continue
+                  if (!args.near && await explore(args, args.block, token)) continue
                   if (!args.done) throw ctx.fail(`no safe way to ${args.block}`, { reply: { msg: 'notFound', item: args.block } })
                   return report(`mined ${args.done}/${total} ${args.block}; no safe way to more`)
                 }
-                forgetCollected(args.spots, s.pickupRadius)
+                forgetCollected(args.spots, s.pickupRadius, args.item)
                 const [first] = args.spots.values()
-                if (first && Date.now() - first.at > s.dropMaxAgeSec * 1000) await collect()
+                if (full() || (first && Date.now() - first.at > s.dropMaxAgeSec * 1000)) await collect()
                 continue
               }
               if (s.nextNearLast) b = startTree(args, b, [].concat(id))
@@ -1307,9 +1352,9 @@ function miningCommands (ctx, actions, tasks) {
               args.fails = 0; if (args.tree) args.tree.fails = 0
               dugOne(b)
               if (S('mining').oneKind.includes(args.block)) { args.group = args.block; args.block = b.name; id = blockIds(b.name) } // stay with the first kind it got
-              forgetCollected(args.spots, s.pickupRadius)
+              forgetCollected(args.spots, s.pickupRadius, args.item)
               const [oldest] = args.spots.values() // drops vanish after 5 minutes
-              if (oldest && Date.now() - oldest.at > s.dropMaxAgeSec * 1000) await collect()
+              if (full() || (oldest && Date.now() - oldest.at > s.dropMaxAgeSec * 1000)) await collect()
             }
             await takeSteps(args, token)
             await goUp()
@@ -1348,7 +1393,7 @@ function miningCommands (ctx, actions, tasks) {
             const short = count - ctx.countItem(item)
             if (short <= 0) break
             log('mine', `${short} ${item} short (used for climbing, or lost), getting more`)
-            try { await tasks.mine({ block: args.mineArgs.block, item, max: args.max, count: short + 2, looked: true }, token) } catch (e) { check(token); break }
+            try { await tasks.mine({ block: args.mineArgs.block, group: args.mineArgs.group, item, max: args.max, count: short + 2, looked: true }, token) } catch (e) { check(token); break }
           }
           const have = Math.min(count, ctx.countItem(item))
           if (!have) throw refused || ctx.fail(`no ${item} to bring${note}`, { reply: { msg: 'notFound', item: block } })
@@ -1372,7 +1417,7 @@ function miningCommands (ctx, actions, tasks) {
         const b = B().blockAt(v(x, y, z))
         return b ? `${b.name} ${JSON.stringify(b.getProperties())}${ctx.isProtected(b.position, 0) ? ' [protected]' : ''}` : 'not loaded'
       },
-      // which tool a block wants, and whether the bot carries one (for "ask for a tool" before heavy jobs)
+      // which tool a block wants, and whether the bot carries one
       tool: ({ block }) => {
         const bot = B()
         const b = bot.registry.blocksByName[block]
@@ -1411,7 +1456,7 @@ const BLOCKS = [buildingCommands, combatCommands, itemCommands, smallCommands, m
 function loadSkills (ctx, movement) {
   const all = { tasks: {}, instant: {} }
   const hand = hands(ctx, { ...movement, goals: ctx.goals })
-  ctx.gained = hand.gained
+  Object.assign(ctx, { gained: hand.gained, takeCloseBy: hand.takeCloseBy, markOwn: hand.markOwn })
   const actions = { ...movement, fetchDrop: hand.fetchDrop }
   ctx.trapped = movement.stairs.trapped
   for (const c of [movement.commands, hand, ...BLOCKS.map(block => block(ctx, actions, all.tasks))]) {

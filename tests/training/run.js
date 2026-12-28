@@ -113,10 +113,16 @@ class Scene {
     await this.fill(a, b, 'oak_planks', 'hollow'); await this.fill(this.at(dx + 2, 0, dz), this.at(dx + 2, 1, dz), 'air'); await this.fill(this.at(dx, 5, dz), this.at(dx + 4, 5, dz), 'oak_log[axis=x]')
     await this.sure(`clone ${a.join(' ')} ${b[0]} ${b[1] + 1} ${b[2]} ${ref.join(' ')}`); this.kept = `${a.join(' ')} ${b[0]} ${b[1] + 1} ${b[2]} ${ref.join(' ')} all`
   }
+  // what stands between these two corners has to be the same at the end (a copy hangs high above)
+  async keep (from, to) {
+    const [a, b] = [this.at(...from), this.at(...to)]; this.up = Math.min(300, a[1] + 100) - a[1]; const ref = [a[0], a[1] + this.up, a[2]]
+    await this.sure(`clone ${a.join(' ')} ${b.join(' ')} ${ref.join(' ')}`); this.kept = `${a.join(' ')} ${b.join(' ')} ${ref.join(' ')} all`
+  }
+  async forgetChest () { await this.rc(`setblock ${this.box.join(' ')} air`); await this.rc(`setblock ${this.box[0]} ${this.box[1] + this.up} ${this.box[2]} air`) } // its content may change
   async broken () { return this.kept && !await this.passed(`execute if blocks ${this.kept}`) }
   // how many of a block stand in the yard; takes them away (the last look at a scene)
   async above (block) { let n = 0; for (const y of [0, 14]) { const m = /filled (\d+)/i.exec(await this.fill(this.at(-16, y, -16), this.at(16, y + 13, 16), 'air', `replace ${block}`)); if (m) n += Number(m[1]) } return n }
-  async chest (dx, dz, items = {}) { this.box = this.at(dx, 0, dz); await this.sure(`setblock ${this.box.join(' ')} chest{Items:[${Object.entries(items).map(([id, n], i) => `{Slot:${i}b,id:"minecraft:${id}",count:${n}}`).join(',')}]}`) }
+  async chest (dx, dz, items = {}, dy = 0) { this.box = this.at(dx, dy, dz); await this.sure(`setblock ${this.box.join(' ')} chest{Items:[${Object.entries(items).map(([id, n], i) => `{Slot:${i}b,id:"minecraft:${id}",count:${n}}`).join(',')}]}`) }
   async inChest (item) { let n = 0; for (const m of (await this.rc(`data get block ${this.box.join(' ')} Items`)).matchAll(/\{[^{}]*\}/g)) if (m[0].includes(`"minecraft:${item}"`)) n += Number(/count: (\d+)/.exec(m[0])[1]); return n }
 
   // ---- things and creatures
@@ -148,7 +154,7 @@ class Scene {
 // ================================================================ one order, from the first word to the look at the world
 async function runOrder (con, pair, order, slot) {
   const kind = order.task ? fromTask(order.task) : KINDS[order.kind]
-  const r = rng(order.seed); const k = kind.make(r); const [player, worker] = pair
+  const r = rng(order.seed); const k = kind.make(r, order.seed); const [player, worker] = pair
   const s = new Scene(con, player, worker, order, r); s.text = k.say[0] || ''; s.ids = []
   const rec = { id: order.id, kind: order.kind, seed: order.seed, slot, level: kind.level, order: k.say.join(' + '), ok: false, why: '', sec: 0, deaths: 0, hurt: 0, broken: 0, stuck: 0, repairs: 0, agent: 0, left: 0 }
   const limit = (kind.sec || LIMITS.sec) * 1000

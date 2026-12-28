@@ -570,6 +570,10 @@ function createIdle (ctx) {
     const bot = B()
     if (!ctx.spawned() || !enabled || paused || ctx.task() || ctx.reflex() || ctx.isEating() || bot.vehicle) { if (lost && !lost.said) lost = null; active = false; following = null; return }
     const cfg = ctx.opt('idle')
+    if (!busy && Date.now() - ctx.lastCommandAt() > 500) { // not only once the idle actions start
+      busy = true
+      try { if (await ctx.takeCloseBy({ get cancelled () { return !!ctx.task() || !!ctx.reflex() }, reason: 'something else to do' })) { following = null; return } } catch (e) { if (!/^cancelled/.test(e.message)) throw e } finally { busy = false }
+    }
     if (Date.now() - ctx.lastCommandAt() < (cfg.startAfterSeconds || 30) * 1000) return
     if (!active) { active = true; log('idle', 'idle actions started') }
     if (busy) return

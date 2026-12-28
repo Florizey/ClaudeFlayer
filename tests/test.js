@@ -29,10 +29,9 @@ const CASES = {
     t.world({ blocks: row('dirt', 5), set: { digMs: 300 } }); t.order('bring me 3 dirt')
     await t.cmd('bring', { player: 'P', block: 'dirt', count: 3, last: true }); await t.saysOnly('OK', 'Done')
   },
-  'stacks without a tool asks for it, then goes on': async t => {
+  'a stack of wood without an axe: by hand, without a question': async t => {
     t.world({ blocks: Array.from({ length: 70 }, (_, i) => [10 + i % 10, 64, 3 + Math.floor(i / 10), 'oak_log']) }); t.ask('bring me a stack of wood'); await sleep(500)
-    await t.saysOnly('I need a axe for this.'); t.is((await t.info()).inv, {}); t.has(await t.cmd('order'), '#1 needs')
-    t.world({ inv: { iron_axe: 1 } }); await t.idle(); t.is(t.got.oak_log, 64); t.is(t.said.at(-1), 'Done'); t.is(await t.events(), '') // goes on by itself, without the agent
+    await t.idle(); t.is(t.got.oak_log, 64); await t.saysOnly('OK', 'Done'); t.is(await t.events(), '')
   },
   'required tool, also a better one': async t => {
     t.world({ blocks: [...row('stone', 3), [5, 63, 9, 'iron_ore']] }); t.ask('bring 3 stone'); await sleep(400); await t.saysOnly('I need a pickaxe for this.')
@@ -245,7 +244,7 @@ const CASES = {
   'orders wait in a queue, one after the other, whoever gave them': async t => {
     t.world({ blocks: [...row('dirt', 9), ...trees('oak', 3)], set: { digMs: 150 } }); t.ask('bring me 3 dirt'); await sleep(100); t.chat('Q', '@claude come here'); t.ask('bring me 2 wood'); await sleep(150)
     t.is((await t.cmd('queue')).split('\n').map(l => l.split(' ').slice(0, 2).join(' ')), ['#1 running', '#2 planned', '#3 planned']) // the next ones are planned while the first runs
-    await t.idle(); t.is(t.got, { dirt: 3, oak_log: 2 }); t.is(t.said.filter(s => s !== 'OK').sort(), ['Done', 'Done', 'Done', 'Queued as #2, 1 before it.', 'Queued as #3, 2 before it.']); t.is(await t.events(), '')
+    await t.idle(); t.is(t.got, { dirt: 3, oak_log: 2 }); t.is(t.said.filter(s => s !== 'OK').sort(), ['Done', 'Done', 'Done', 'your order is queued', 'your order is queued']); t.is(await t.events(), '')
   },
   'what wakes Claude': async t => {
     t.is(await t.events(), ''); t.chat('P', '@claude stop'); await sleep(50); t.is(await t.events(), '') // nothing was running
@@ -432,7 +431,6 @@ for (const mc of VERSIONS) {
     t.has(await t.cmd('bring', { player: 'P', block: 'iron_ore', count: 1 }), 'needs a pickaxe'); t.world({ inv: { stone_pickaxe: 1 } })
     t.is(await t.cmd('bring', { player: 'P', block: 'iron_ore', count: 1 }), `gave 1 ${rawIron ? 'raw_iron' : 'iron_ore'} of 1 asked`)
     t.is(await t.cmd('bring', { player: 'P', block: 'stone', count: 1 }), 'gave 1 cobblestone of 1 asked')
-    t.has(await t.cmd('mine', { block: 'birch_log', stacks: 1 }), 'without a axe')
     t.is(await t.cmd('hunt', { target: 'cow', count: 1, player: 'P' }), 'gave 2 beef')
     t.world({ mobs: [['zombie', 7]], hurt: true }); await sleep(100); t.has(await t.cmd('events', { n: 9 }), 'fighting zombie')
   }, { mc })
@@ -504,8 +502,11 @@ CASES['a sixth order asks first: no drops it, yes puts it in the queue'] = async
   t.world({ blocks: row('dirt', 30), set: { digMs: 300 } }); for (let i = 0; i < 5; i++) t.ask('bring me 2 dirt'); await sleep(200); t.is(t.said.includes(full), false)
   t.ask('bring me 3 dirt'); await sleep(200); t.is(t.said.at(-1), full); t.chat('P', 'no'); await sleep(150); t.is((await t.cmd('queue')).split('\n').length <= 5, true); t.is((await t.cmd('progress', { id: 6 })).includes('declined'), true)
   t.world({ set: { digMs: 1 } }); await t.idle(); t.is(t.got, { dirt: 10 })
-  t.world({ set: { digMs: 300 } }); t.said.length = 0; for (let i = 0; i < 5; i++) t.ask('bring me 1 dirt'); await sleep(150); t.ask('bring me 3 dirt'); await sleep(200); t.is(t.said.at(-1), full); t.chat('P', '@claude yes'); await sleep(150); t.has(await t.cmd('queue'), 'bring me 3 dirt')
+  t.world({ set: { digMs: 300 } }); t.said.length = 0; for (let i = 0; i < 5; i++) t.ask('bring me 1 dirt'); await sleep(150); t.ask('bring me 3 dirt'); await sleep(200); t.is(t.said.at(-1), full); t.chat('P', '@claude yes'); await sleep(150); t.has(await t.cmd('queue'), 'bring me 3 dirt'); t.is(t.said.at(-1), 'your order is queued')
   t.world({ set: { digMs: 1 } }); await t.idle(); t.is(t.got, { dirt: 18 })
+}
+CASES['an order that starts at once is not queued: nothing to do, or it only follows'] = async t => {
+  t.ask('follow me'); await sleep(300); t.world({ blocks: row('dirt', 3) }); t.ask('bring me 1 dirt'); await sleep(300); await t.idle(); t.is(t.said.includes('your order is queued'), false); t.is(t.got, { dirt: 1 })
 }
 CASES['a new order nobody confirms is dropped'] = async t => {
   t.world({ blocks: row('dirt', 12), set: { digMs: 500 } }); t.ask('bring me 4 dirt'); await sleep(300); t.order('build a castle'); await sleep(1900)
@@ -550,10 +551,10 @@ CASES['lost drops are replaced, for any block'] = async t => {
 }
 const spread = (name, n, gap = 3) => Array.from({ length: n }, (_, i) => [10 + i * gap, 63, 5, name])
 const count = (list, what) => list.filter(x => x === what).length
-CASES['digs everything first, then collects'] = async t => {
+CASES['digs six, picks all of them up, then goes on'] = async t => {
   t.world({ blocks: spread('dirt', 12), set: { realDrops: true } }); t.order('bring me 10 dirt')
   t.is(await t.cmd('bring', { player: 'P', block: 'dirt', count: 10, last: true }), 'gave 10 dirt of 10 asked')
-  const { trace } = await t.info(); t.is(trace.slice(0, 10), Array(10).fill('dig')); t.is([count(trace, 'dig'), count(trace, 'pick')], [10, 10])
+  const { trace } = await t.info(); t.is(trace.filter(x => /^(dig|pick)$/.test(x)), [...Array(6).fill('dig'), ...Array(6).fill('pick'), ...Array(4).fill('dig'), ...Array(4).fill('pick')])
 }
 CASES['drops picked up on the way are not looked for again'] = async t => {
   t.world({ blocks: row('dirt', 12), set: { realDrops: true, digMs: 450 } }); t.order('bring me 6 dirt')
@@ -890,6 +891,18 @@ CASES['never picks a place in the water to dig from'] = async t => {
   const { Vec3 } = require('vec3'); const { digGoal } = require('../src/bot/movement')
   const goals = { GoalLookAtBlock: class { isEnd () { return true } } }; const goal = digGoal(goals, new Vec3(0, 63, 0), {}, n => n.x !== 1)
   t.is([goal.isEnd(new Vec3(1, 63, 0)), goal.isEnd(new Vec3(-1, 63, 0))], [false, true])
+}
+CASES['picks up what falls close by: standing by and following, not what it threw itself'] = async t => {
+  t.ask('come here'); await t.idle(); await sleep(700); t.world({ item: ['apple', 1, [2.5, 0, 0]] }); await sleep(1500); t.is((await t.info()).inv.apple, 1)
+  t.world({ item: ['apple', 1, [0, 0, 6]] }); await sleep(1200); t.is((await t.info()).inv.apple, 1) // too far away
+  t.ask('follow me'); await sleep(400); t.world({ item: ['bread', 1, [2.5, 0, 0]] }); await sleep(1500); t.is((await t.info()).inv.bread, 1)
+  t.world({ set: { takes: false }, inv: { stick: 3 } }); await t.cmd('drop', { item: 'stick', count: 3 }).catch(() => {}); await sleep(1500); t.is((await t.info()).inv.stick || 0, 0)
+}
+CASES['stone without a pickaxe, trees nearby: makes one, without a question'] = async t => {
+  t.world({ blocks: [...row('stone', 5), ...trees('oak', 6)] }); t.ask('bring me 3 stone'); await t.idle(); t.is(t.got, { cobblestone: 3 }); await t.saysOnly('OK', 'Done')
+}
+CASES['sand and dirt without a shovel: by hand, without a question'] = async t => {
+  t.world({ blocks: row('sand', 70) }); t.ask('bring me 65 sand'); await t.idle(); t.is(t.got, { sand: 65 }); await t.saysOnly('OK', 'Done')
 }
 CASES['never digs the ground a player stands on'] = async t => {
   t.world({ blocks: [[5, 63, 0, 'sand'], [6, 63, 1, 'sand'], [5, 62, 0, 'sand'], [9, 64, 3, 'sand']] }); t.ask('bring me 2 sand'); await t.idle(20000) // P stands at x=5

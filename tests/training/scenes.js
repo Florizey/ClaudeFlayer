@@ -159,8 +159,115 @@ const boats = (say, work) => ({
   }
 })
 
+// Things a player throws down within 3 blocks of the bot, while it stands by or follows: in its inventory within 5 seconds
+const closeBy = say => ({ level: 2, group: 'close', sec: 60, make: r => ({ open: true, say: [say], setup: s => s.arena(), check: async s => {
+  await s.sleep(5000); const late = []
+  for (let i = 0; i < 4; i++) {
+    const had = await s.count(s.W, 'apple'); const [x, y, z] = await s.pos(s.W); const a = r() * 2 * Math.PI; const d = 1.5 + r() * 1.3
+    await s.rc(`summon item ${(x + Math.cos(a) * d).toFixed(2)} ${(y + 0.5).toFixed(2)} ${(z + Math.sin(a) * d).toFixed(2)} {Item:{id:"minecraft:apple",count:1},PickupDelay:40s}`)
+    if (!await s.until(async () => await s.count(s.W, 'apple') > had, 5000)) late.push(i + 1)
+    if (say === 'follow me') { await s.put(s.P, s.at(r.int(-10, 10), 0, r.int(-10, 10))); await s.sleep(3000) }
+  }
+  return late.length ? `did not pick up ${late.length} of 4 apples in 5 s (${late.join()})` : null
+} }) })
+
+// ---- houses of players. build(s) puts one up → { size: two corners, rooms: places inside, out: places outside, chest }. Everything has to
+// be as before in the end, doors closed too. The last two are only for scoring
+const door = (s, x, y, z, facing, kind = 'oak') => s.sure(`setblock ${s.at(x, y, z).join(' ')} ${kind}_door[facing=${facing},half=lower]`).then(() => s.sure(`setblock ${s.at(x, y + 1, z).join(' ')} ${kind}_door[facing=${facing},half=upper]`))
+const put = (s, x, y, z, block) => s.sure(`setblock ${s.at(x, y, z).join(' ')} ${block}`)
+const box = (s, a, b, block, more) => s.fill(s.at(...a), s.at(...b), block, more)
+const HOUSES = {
+  cottage: async s => { // two rooms, a door between them
+    await box(s, [4, -1, -4], [12, 3, 4], 'oak_planks', 'hollow'); await box(s, [8, 0, -3], [8, 2, 3], 'oak_planks'); await door(s, 4, 0, 0, 'east'); await door(s, 8, 0, 2, 'east')
+    await box(s, [6, 1, -4], [6, 1, -4], 'glass'); await put(s, 10, 0, 3, 'crafting_table'); await put(s, 5, 0, -3, 'bookshelf'); await put(s, 9, 0, -1, 'oak_fence')
+    return { size: [[4, -1, -4], [12, 3, 4]], rooms: [[6, 0, 2], [10, 0, 0], [6, 0, -2]], out: [[-6, 0, 0], [14, 0, 6], [2, 0, -7]], chest: [11, 0, -3] }
+  },
+  floors: async s => { // stairs up to a second floor
+    await box(s, [4, -1, -4], [13, 7, 4], 'spruce_planks', 'hollow'); await box(s, [5, 3, -3], [12, 3, 3], 'spruce_planks'); await door(s, 4, 0, -1, 'east', 'spruce')
+    await box(s, [7, 3, 3], [9, 3, 3], 'air'); for (let i = 0; i < 4; i++) await put(s, 7 + i, i, 3, 'spruce_stairs[facing=east]')
+    return { size: [[4, -1, -4], [13, 7, 4]], rooms: [[6, 0, -2], [12, 0, -3], [11, 4, -2], [6, 4, 0]], out: [[-6, 0, 3], [2, 0, 7]], chest: [6, 4, -3] }
+  },
+  tower: async s => { // three floors, a ladder
+    await box(s, [4, -1, -3], [9, 11, 3], 'stone_bricks', 'hollow'); for (const y of [3, 7]) await box(s, [5, y, -2], [8, y, 2], 'oak_planks')
+    await door(s, 4, 0, 0, 'east'); await box(s, [8, 0, 0], [8, 7, 0], 'ladder[facing=west]')
+    return { size: [[4, -1, -3], [9, 11, 3]], rooms: [[6, 0, 1], [6, 4, -1], [6, 8, 1]], out: [[-5, 0, 0], [6, 0, 6]], chest: [5, 8, -2] }
+  },
+  cellar: async s => { // a trapdoor in the floor, a ladder down
+    await box(s, [4, -1, -4], [11, 3, 4], 'oak_planks', 'hollow'); await box(s, [4, -6, -4], [11, -2, 4], 'cobblestone', 'hollow'); await door(s, 4, 0, 1, 'east')
+    await box(s, [10, -5, 0], [10, -2, 0], 'ladder[facing=west]'); await put(s, 10, -1, 0, 'oak_trapdoor[facing=west,half=top]')
+    return { size: [[4, -6, -4], [11, 3, 4]], rooms: [[6, 0, 2], [9, 0, -3], [6, -5, 2], [8, -5, -2]], out: [[-6, 0, 1], [6, 0, 7]], chest: [5, -5, -3] }
+  },
+  garden: async s => { // scoring: a fence with a gate around it, stairs along the wall
+    for (const [a, b] of [[[2, 0, -8], [15, 0, -8]], [[2, 0, 8], [15, 0, 8]], [[2, 0, -8], [2, 0, 8]], [[15, 0, -8], [15, 0, 8]]]) await box(s, a, b, 'oak_fence')
+    await put(s, 2, 0, -3, 'oak_fence_gate[facing=east]'); await box(s, [6, -1, -4], [13, 7, 5], 'stone_bricks', 'hollow'); await box(s, [7, 3, -3], [12, 3, 4], 'birch_planks'); await door(s, 6, 0, 2, 'east', 'birch')
+    await box(s, [12, 3, -1], [12, 3, 1], 'air'); for (let i = 0; i < 4; i++) await put(s, 12, i, -1 + i, 'stone_brick_stairs[facing=south]')
+    return { size: [[2, -1, -8], [15, 7, 8]], rooms: [[8, 0, 0], [8, 4, 2], [11, 4, -2]], out: [[-6, 0, 0], [4, 0, 5]], chest: [7, 4, -3] }
+  },
+  manor: async s => { // scoring: two doors one after the other, stairs, a ladder to the attic
+    await box(s, [4, -1, -5], [14, 11, 5], 'dark_oak_planks', 'hollow'); for (const y of [3, 7]) await box(s, [5, y, -4], [13, y, 4], 'oak_planks'); await box(s, [7, 0, -4], [7, 2, 4], 'dark_oak_planks')
+    await door(s, 4, 0, 0, 'east', 'dark_oak'); await door(s, 7, 0, 0, 'east', 'dark_oak'); await box(s, [9, 3, -4], [11, 3, -4], 'air'); for (let i = 0; i < 4; i++) await put(s, 9 + i, i, -4, 'oak_stairs[facing=east]')
+    await box(s, [5, 4, 3], [5, 7, 3], 'ladder[facing=east]')
+    return { size: [[4, -1, -5], [14, 11, 5]], rooms: [[5, 0, 3], [10, 0, 2], [9, 4, 1], [9, 8, 0]], out: [[-6, 0, 2], [8, 0, 8]], chest: [12, 8, 3] }
+  }
+}
+const inHouse = what => ({ level: 3, group: 'houses', sec: 90, make: (r, seed) => {
+  const names = Object.keys(HOUSES); const name = r.pick(seed >= OFFSET.score ? names.slice(-2) : names.slice(0, -2)); const n = r.int(2, 9); let h
+  const say = what === 'come' ? r.pick(['come to me', 'come here']) : what === 'store' ? `put ${n} dirt in the chest` : `take ${n} bread from the chest`
+  const inside = [...Array(3).keys()]; const mine = r.pick(inside); const theirs = r.pick(inside.filter(i => i !== mine)); const outside = what !== 'come' || r() < 0.4; const flip = r() < 0.5
+  return {
+    say: [say],
+    setup: async s => {
+      await s.arena(); h = await HOUSES[name](s); s.house = name
+      await s.keep(...h.size); await s.chest(h.chest[0], h.chest[2], what === 'fetch' ? { bread: n + 3 } : {}, h.chest[1])
+      const [a, b] = [h.rooms[mine], outside ? r.pick(h.out) : h.rooms[theirs]]; const [w, p] = what === 'come' && flip ? [a, b] : [b, a]
+      await s.put(s.P, s.at(...p)); await s.put(s.W, s.at(...w)); if (what === 'store') await s.give(s.W, 'dirt', n + 4)
+    },
+    check: async s => {
+      const told = why => why && `${why} (${name}, from ${outside && !(what === 'come' && flip) ? 'outside' : 'inside'})`
+      const bad = what === 'come' ? await near(4)(s) || await sameFloor(s) : what === 'store' ? (await s.inChest('dirt') >= n ? null : `${await s.inChest('dirt')} of ${n} dirt in the chest`) : await got(n, 'bread')(s) && await s.count(s.W, 'bread') < n ? 'nobody has the bread' : null
+      await s.forgetChest(); return told(bad)
+    }
+  }
+} })
+const sameFloor = async s => { const [a, b] = [await s.pos(s.W), await s.pos(s.P)]; return Math.abs(a[1] - b[1]) > 1.5 ? `on another floor: ${a[1].toFixed(0)}, the player ${b[1].toFixed(0)}` : null }
+
+// Creepers that come while it works, the player is in creative mode: they go for the bot. Not hurt, and the order gets done
+const creeps = (n, where) => ({ level: 3, group: 'creepers', hostile: true, sec: 150, make: r => {
+  const [say, item, many] = where === 'tunnel' ? ['stone', ['cobblestone', 'stone'], r.int(3, 6)] : r.pick([['dirt', ['dirt'], r.int(4, 10)], ['wood', LOG, 3]]); let hurt = 0; let died = 0
+  return {
+    say: [`bring me ${many} ${say}`], hostile: true,
+    setup: async s => {
+      await s.arena()
+      if (where === 'tunnel') { await s.fill(s.at(3, 0, -5), s.at(16, 6, 5), 'stone'); await s.fill(s.at(3, 0, 0), s.at(12, 1, 0), 'air'); await s.put(s.W, s.at(11, 0, 0)); await s.give(s.W, 'stone_pickaxe') } else await s.trees(3)
+      if (where === 'water') await s.pool(5, -12)
+      await s.rc(`gamemode creative ${s.P}`)
+    },
+    during: async s => {
+      hurt = await s.score(s.W, 'thurt'); died = await s.score(s.W, 'tdeath'); await s.sleep(r.int(1000, 3000)); const [x, y, z] = (await s.pos(s.W)).map(Math.floor)
+      for (let i = 0; i < n; i++) { const a = r() * 2 * Math.PI; const p = where === 'tunnel' ? s.at(3, 0, 0) : [x + Math.round(11 * Math.cos(a)), y + 1, z + Math.round(11 * Math.sin(a))]; await s.rc(`summon creeper ${p.join(' ')} {Tags:["${s.tag}","${s.tag}m"],PersistenceRequired:1b}`) }
+    },
+    check: all(got(many, ...[].concat(item)), async s => { const h = await s.score(s.W, 'thurt') - hurt; return await s.score(s.W, 'tdeath') > died ? 'it died' : h > 0 ? `the bot lost ${h / 10} health` : null })
+  }
+} })
+// Babies between the grown ones: they are never hurt. Without grown ones it says that it finds none
+const MEAT = { cow: 'beef', pig: 'porkchop', sheep: 'mutton', chicken: 'chicken' }
+const count = async (s, tag) => Number((/count: (\d+)/i.exec(await s.rc(`execute if entity @e[tag=${tag}]`)) || [])[1] || 0)
+const young = only => ({ level: 2, group: 'young', sec: 90, make: r => { const animal = r.pick(Object.keys(MEAT)); return {
+  say: [only ? `kill a ${animal}` : r.pick([`bring me 2 ${MEAT[animal]}`, `kill 2 ${animal}s`])], ...(only ? { ends: 'failed' } : {}),
+  setup: async s => { await s.arena(); await s.give(s.W, 'stone_sword'); for (let i = 0; i < 4; i++) await s.rc(`summon ${animal} ${s.at(r.int(4, 9), 0, r.int(-3, 3)).join(' ')} {Tags:["${s.tag}","${s.tag}y"],Age:-24000,PersistenceRequired:1b}`); if (!only) for (let i = 0; i < 4; i++) await s.rc(`summon ${animal} ${s.at(r.int(4, 9), 0, r.int(-3, 3)).join(' ')} {Tags:["${s.tag}","${s.tag}m"],PersistenceRequired:1b}`) },
+  check: async s => { const n = await count(s, `${s.tag}y`); if (n < 4) return `${4 - n} babies are dead`; return only ? null : got(1, MEAT[animal])(s) }
+} } })
+// The right tool when it has it (its wear shows it), else the hand; stone without a pickaxe: it makes one
+const USES = { wood: ['stone_axe', LOG], dirt: ['stone_shovel', ['dirt']], sand: ['stone_shovel', ['sand']], gravel: ['stone_shovel', ['gravel', 'flint']], stone: ['stone_pickaxe', ['cobblestone', 'stone']] }
+const tools = has => ({ level: 2, group: 'tools', sec: 150, make: r => { const what = r.pick(Object.keys(USES)); const [tool, items] = USES[what]; const n = r.int(3, 7); return {
+  say: [`bring me ${n} ${what}`],
+  setup: async s => { await s.arena(); await s.put(s.P, s.at(-6, 0, 0)); await s.trees(3); if (/sand|gravel|stone/.test(what)) await s.fill(s.at(4, -2, -12), s.at(9, -1, -7), what); if (has) for (const [t] of Object.values(USES)) await s.give(s.W, t) },
+  check: all(got(n, ...[].concat(items)), async s => { if (!has) return null; const used = /damage": (\d+)/.exec(await s.rc(`data get entity ${s.W} Inventory[{id:"minecraft:${tool}"}].components`)); return used && Number(used[1]) >= n - 1 ? null : `used the ${tool} ${used ? used[1] : 0} times for ${n} blocks` })
+} } })
+
 // Many blocks of one kind: digs six, picks them up, goes on. The player stands away from it, else they pick the drops up themselves. How many lay around uncollected at most is in the bot's log
-const many = (block, item, kit, setup) => ({ level: 2, group: 'many', sec: 170, make: r => { const n = r.int(13, 20); return { say: [`bring me ${n} ${block}`], setup: async s => { await s.arena(); await s.put(s.P, s.at(-8, 0, 0)); if (setup) await setup(s, r, n); for (const i of kit) await s.give(s.W, i) }, check: got(n, ...[].concat(item)) } } })
+const many = (block, item, kit, setup) => ({ level: 2, group: 'many', sec: 170, make: r => { const n = r.int(13, 20); return { say: [`bring me ${n} ${block}`], setup: async s => { await s.arena(); if (setup) await setup(s, r, n); await s.fill(s.at(-9, 0, -1), s.at(-7, 9, 1), 'air'); await s.put(s.P, s.at(-8, 0, 0)); // not inside a tree
+ for (const i of kit) await s.give(s.W, i) }, check: got(n, ...[].concat(item)) } } })
 const MANY = {
   manyDirt: many('dirt', 'dirt', []),
   manySand: many('sand', 'sand', ['stone_shovel'], s => s.fill(s.at(4, -3, -8), s.at(12, -1, 8), 'sand')),
@@ -175,6 +282,10 @@ const KINDS = {
   ...PLACES,
   overEdge,
   ...MANY,
+  creeperLand: creeps(1), creeperMany: creeps(3), creeperWater: creeps(1, 'water'), creeperTunnel: creeps(1, 'tunnel'),
+  houseCome: inHouse('come'), houseStore: inHouse('store'), houseFetch: inHouse('fetch'),
+  babies: young(), onlyBabies: young(true), toolRight: tools(true), toolNone: tools(false),
+  closeIdle: closeBy('come here'), closeFollow: closeBy('follow me'),
   ...IDLE,
   ...CHOICES,
   // ================================================================ level 1: the most common orders

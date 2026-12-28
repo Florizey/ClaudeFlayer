@@ -32,7 +32,7 @@ Only obvious cases are decided by code. The agent applies the same rules to the 
 ## Orders and the queue
 
 - Every order gets an ID that only grows. Orders are done one at a time, in the order they came, whoever gave them.
-- While one runs, the next ones are already planned. The bot says "Queued as #8, 1 before it."
+- While one runs, the next ones are already planned. The bot says "your order is queued", once for every order that has to wait. An order that starts at once gets "OK".
 - With 5 orders in the queue it asks: "queue is filled with 5 orders already, are you sure?" Yes adds it, no drops it.
 - `follow` has no end: the next order ends it.
 

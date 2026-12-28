@@ -202,8 +202,9 @@ module.exports = {
     treeTries: 4, // this many logs of one tree in a row out of reach: on to the next tree
 
     // Every dig is checked: the server has to confirm that the block is gone, otherwise it is hit again.
-    // lastUses: a tool that may break within so many blocks: waits for the server after each. The next block takes far longer by hand
-    dig: { tries: 3, answerMs: 400, retryMs: 150, standStillMs: 600, lastUses: 4 },
+    // lastUses: a tool that may break within so many blocks: waits for the server after each. The next block takes far longer by hand.
+    // brokenMs: and so much longer, that the tool is gone is told a moment after the block
+    dig: { tries: 3, answerMs: 400, retryMs: 150, standStillMs: 600, lastUses: 4, brokenMs: 60 },
 
     oldMaterials: { wood: 'axe', dirt: 'shovel', rock: 'pickaxe' }, // Minecraft 1.16
 

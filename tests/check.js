@@ -123,6 +123,25 @@ for (const [n, v] of Object.entries({ ...require('../dependencies/package.json')
   const c = compare([{ id: 'x', run: 1, ok: true }, { id: 'y', run: 1, ok: false }], [{ id: 'x', run: 1, ok: true }, { id: 'y', run: 1, ok: true }, { id: 'z', run: 1, ok: false }]); is([c.n, c.up.length, c.down.length], [2, 1, 0], 'comparing two runs')
 }
 
+// ================================================================ training: finds out by itself why an order failed
+{
+  const { examine, groups, text } = require('./training/causes')
+  // small recordings: [seconds, text]; each begins with the order and ends with it
+  const order = (log, trace, sec = 60, more = {}) => examine({ log: [[0, '[order] #1 P: bring me 3 stone'], ...log, [sec, '[order] #1 done']].map(([t, text]) => ({ t: t * 1000, text })), trace: trace.map(([t, text]) => ({ t: t * 1000, text })), ...more })
+  const walk = (from, to, y = 64) => Array.from({ length: to - from }, (_, i) => [from + i, `AT ${i}.5,${y}.0,0.5 yaw 0.0 forward`]); const signs = r => r.signs.map(x => x.sign)
+  is(signs(order([], walk(0, 60))), [], 'nothing wrong: no sign')
+  is(signs(order([[5, '[task] crafting oak_planks: Error: Event windowOpen did not fire within timeout of 20000ms']], [...walk(0, 60), ...Array.from({ length: 20 }, (_, i) => [30 + i / 10, 'MOVED by the server to 29.5,64.0,0.5'])].sort((a, b) => a[0] - b[0]))), ['pulled back', 'no answer'], 'pulled back by the server')
+  is(order([], [...walk(0, 60), [30.5, 'MOVED by the server to 900.0,64.0,0.5']].sort((a, b) => a[0] - b[0])).pulls, 0, 'a teleport is no correction')
+  const fell = order([], [...walk(0, 20), [20, 'AT 20.5,50.0,0.5 air yaw 0.0'], [21, 'AT 20.5,40.0,0.5 yaw 0.0'], [21, 'HURT me by minecraft:fall from nobody at 20.5,40.0,0.5 in air, air'], [21, 'HEALTH 20 -> 0, food 20'], ...walk(22, 60)], 60, { deaths: 1 }); is([fell.fall, signs(fell)], [24, ['died', 'fell']], 'a deadly fall')
+  is(order([], [...walk(0, 20), [20, 'AT 20.5,50.0,0.5 air yaw 0.0'], [21, 'AT 20.5,40.0,0.5 air water yaw 0.0'], ...walk(22, 60, 40)]).fall, 0, 'into water: no fall')
+  is(signs(order(Array.from({ length: 5 }, (_, i) => [i * 3, '[mine] trying from dry ground at 9575,64,-3484']), walk(0, 60))), ['going round in circles'], 'the same place again and again')
+  is(signs(order([[20, '[mine] looking']], [...walk(0, 20), ...walk(45, 60)])), ['standing still'], 'stands still'); is(signs(order([[19, '[food] cooking 3 beef at 1,2,3']], [...walk(0, 20), ...walk(45, 60)])), [], 'waits for the furnace: no fault')
+  is([order([], Array.from({ length: 30 }, (_, i) => [i * 2, 'DUG stone at 1.0,2.0,3.0'])).speed, signs(order([], Array.from({ length: 20 }, (_, i) => [i * 8, 'DUG stone at 1.0,2.0,3.0']), 160))], [30, ['digs slowly']], 'blocks a minute')
+  const r = (id, sign) => ({ id, kind: 'stone', ok: false, why: 'world: player has 0 of 3 stone', sec: 1, signs: { sec: 60, pulls: 0, fall: 0, still: 0, speed: null, digs: 0, digSec: 0, signs: sign ? [{ sign, text: 'x' }] : [] } })
+  is(groups([r('a', 'fell'), r('b'), r('c', 'fell'), r('score-1', 'fell')], () => '').map(g => [g.list.length, g.cause.slice(0, 7)]), [[2, 'fell'], [1, 'no sign']], 'failures by cause, the biggest group first')
+  ok(!/score-1/.test(text([r('score-1', 'fell')], () => '')), 'the cause of a scoring failure is shown: nobody may tune on those')
+}
+
 for (const p of problems) console.log(`FAIL ${p}`)
 console.log(`${count - problems.length}/${count} checks passed`)
 process.exit(problems.length ? 1 : 0)

@@ -7,7 +7,8 @@ Read it before changing or running anything in this folder.
 owner asks for, and this file is updated with them. The routine checks an agent does before applying a change are not part
 of it.
 
-Two kinds of tests: `check.js` and `test.js` need no server and must always pass. `training/` runs real bots on a real server
+Two kinds of tests: `check.js` and `test.js` need no server and must always pass. The world of `test.js` takes time like the real one
+(since 2026-12-28: before, everything was instant and hid three bugs). `training/` runs real bots on a real server
 and measures (see `training/README.md`).
 
 ## Goal

@@ -1,11 +1,12 @@
 'use strict'
-// Reads the results.  node tests/training/report.js <label>                 numbers, then every order that failed or hurt a player
+// Reads the results.  node tests/training/report.js <label> [<label> ...]   numbers, every order that failed or hurt a player, and why: the failures by cause (causes.js)
 //                                                   compare <before> <after>  the same orders in two runs: what got better, what worse
 //                                                   show <label> <id> [run]   all that was recorded of one order, also a good one
 //                                                   ranking                   every kind, the weakest first
 const fs = require('fs')
 const path = require('path')
 const { summary, line, read, RESULTS } = require('./run')
+const causes = require('./causes')
 
 const pct = x => `${Math.round(x * 100)} %`
 // how likely luck alone moves this many of the orders that changed to one side
@@ -44,8 +45,10 @@ if (require.main === module) {
     console.log(`before  ${line(summary(x))}\nafter   ${line(summary(y))}\nthe same ${d.n} orders: ${d.up.length} better, ${d.down.length} worse; by luck alone: ${pct(d.p)}`)
     for (const [t, l] of [['better', d.up], ['worse', d.down]]) for (const r of l) console.log(`  ${t} ${r.id}${r.why ? `: ${r.why.slice(0, 140)}` : ''}`)
   } else {
-    const all = read(what)
-    for (const n of [...new Set(all.map(r => r.run))]) console.log(`run ${n}  ${line(summary(all.filter(r => r.run === n)))}`)
+    const labels = process.argv.slice(2); const all = labels.flatMap(l => read(l).map(r => ({ ...r, label: l })))
+    if (labels.length > 1) for (const l of labels) console.log(`${l}  ${line(summary(all.filter(r => r.label === l)))}`)
+    else for (const n of [...new Set(all.map(r => r.run))]) console.log(`run ${n}  ${line(summary(all.filter(r => r.run === n)))}`)
     for (const r of all.filter(r => !r.ok || r.hurt)) console.log(`${r.broke ? 'skip' : r.ok ? 'hurt' : 'FAIL'} ${r.id} run ${r.run} ${r.sec} s: ${r.why.slice(0, 200)}${r.hurt ? ` player hurt ${r.hurt / 10}` : ''}`)
+    console.log(`\n${causes.text(all, r => path.join(RESULTS, 'work', r.label))}`)
   }
 }

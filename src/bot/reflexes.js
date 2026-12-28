@@ -410,7 +410,7 @@ function createReflexes (ctx) {
     const digOut = () => {
       try { bot.pathfinder.setGoal(null) } catch {}
       bot.clearControlStates(); steps = { on: true }; const r = ctx.reflex(); r.byHand = true // its air is looked after here
-      ctx.digAshore(mine).catch(() => {}).then(() => { r.byHand = false; steps.on = false; check = { t: 0, d: 0 } })
+      ctx.digAshore(mine).catch(() => {}).then(() => { r.byHand = false; if (steps.breath) steps = null; else steps.on = false; check = { t: 0, d: 0 } }) // broken off only to breathe: digs on afterwards
     }
     while (active(id)) {
       const t = Date.now() - started
@@ -418,6 +418,7 @@ function createReflexes (ctx) {
       if (t > d.getOutMs && !surfacing && !(steps && steps.on && t < d.digOutMs)) break
       const air = bot.oxygenLevel
       if (!surfacing && bot.entity.isInWater && air !== undefined && air < 8) {
+        if (steps && steps.on) steps.breath = true
         surfacing = { t: Date.now(), y: bot.entity.position.y, toward: null }; log('reflex', `low air (${air}) while swimming out: surfacing first`)
         try { bot.pathfinder.setGoal(null) } catch {}
         bot.clearControlStates(); bot.setControlState('jump', true)

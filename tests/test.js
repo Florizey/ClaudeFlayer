@@ -42,7 +42,7 @@ const CASES = {
   },
   'nothing found': async t => {
     t.order('bring me clay'); t.has(await t.cmd('bring', { player: 'P', block: 'clay', count: 2, last: true }), 'no clay_ball to bring')
-    await t.saysOnly("Can't find clay."); t.is(await t.cmd('order'), 'none')
+    await t.saysOnly('OK', "Can't find clay."); t.is(await t.cmd('order'), 'none')
   },
   'already carried, nothing mined': async t => {
     t.world({ inv: { cobblestone: 9 } }); t.order('bring 5 stone')
@@ -71,7 +71,7 @@ const CASES = {
   'attack several, none left': async t => {
     t.world({ mobs: [['sheep', 9], ['sheep', 11]] }); t.order('kill 2 sheep')
     t.is(await t.cmd('attack', { target: 'sheep', count: 2 }), '2 sheep defeated or gone')
-    t.said.length = 0; t.order('kill one more sheep'); await t.cmd('attack', { target: 'sheep' }); await t.idle(); await t.saysOnly("Can't find sheep.")
+    t.said.length = 0; t.order('kill one more sheep'); await t.cmd('attack', { target: 'sheep' }); await t.idle(); await t.saysOnly('OK', "Can't find sheep.")
   },
   'players are never attacked': async t => {
     t.order('get rid of Q'); t.has(await t.cmd('attack', { target: 'Q' }), 'refused: players are never attacked'); await t.saysOnly(MSG.harm)
@@ -111,11 +111,11 @@ const CASES = {
     t.world({ change: [64, 65, 66].map(y => [9, y, 0, 'birch_log']) }); t.order('bring me 2 birch logs')
     const r = t.cmd('bring', { player: 'P', block: 'birch_log', count: 2, last: true }); await t.asked('protected'); t.chat('P', 'yes'); t.is(await r, 'gave 2 birch_log of 2 asked')
     t.is(t.said.filter(s => s === MSG.protected).length, 1); t.is(t.said.at(-1), 'Done'); t.is([64, 65, 66].length - 2, 1)
-    t.order('and 1 more'); const again = t.cmd('mine', { block: 'birch_log', count: 1 }); await sleep(700); t.is(t.said.filter(s => s === MSG.protected).length, 2); t.chat('P', 'no'); await again // a yes counts once
+    t.order('and 1 more'); const again = t.cmd('mine', { block: 'birch_log', count: 1 }); await t.asked('protected', 2); t.is(t.said.filter(s => s === MSG.protected).length, 2); t.chat('P', 'no'); await again // a yes counts once
   },
   'free blocks are taken without asking, the rest only after a yes': async t => {
     t.world({ blocks: [[20, 64, 30, 'birch_log'], [20, 65, 30, 'birch_log']], change: [64, 65, 66].map(y => [9, y, 0, 'birch_log']) }); t.order('bring me 4 birch logs')
-    const r = t.cmd('bring', { player: 'P', block: 'birch_log', count: 4, last: true }); for (let i = 0; i < 80 && !t.said.includes(MSG.protected); i++) await sleep(50)
+    const r = t.cmd('bring', { player: 'P', block: 'birch_log', count: 4, last: true }); await t.asked('protected')
     t.chat('P', 'no'); t.is(await r, 'gave 2 birch_log of 4 asked')
     t.is((await t.info([9, 64, 0])).block, 'birch_log'); t.is(t.said.filter(s => s === MSG.protected).length, 1)
   },
@@ -269,7 +269,7 @@ const CASES = {
   },
   'fell into water during a task: danger zone, gets out, goes on': async t => {
     t.world({ blocks: row('dirt', 6), set: { digMs: 2000 } }); t.order('bring me 4 dirt')
-    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await t.digging()
     t.world({ set: { pos: [20, 62, 20], inWater: true, onGround: false } }); await sleep(500)
     const log = await t.cmd('events', { n: 40 }); t.has(log, '[danger] fell into the water during a task: avoiding 20 62 20'); t.has(log, 'swimming out')
     t.is((await t.info(null, [21, 62, 19])).cost, 60); t.is((await t.info(null, [30, 62, 20])).cost, 0)
@@ -318,7 +318,7 @@ const CASES = {
   'low air in a cave, kelp around: kelp is water too, cave air is air': async t => {
     const pool = [...rock, [20, 70, 20, 'water'], [20, 71, 20, 'water'], [20, 72, 20, 'stone'], [21, 70, 20, 'water'], [21, 71, 20, 'water'], [21, 72, 20, 'stone'], [22, 70, 20, 'kelp_plant'], [22, 71, 20, 'kelp'], [22, 72, 20, 'cave_air']]
     t.world({ reset: true, blocks: [...row('dirt', 6), ...pool], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
-    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await t.digging()
     t.world({ set: { pos: [20, 70, 20], inWater: true, onGround: false } }); await sleep(400)
     t.world({ set: { oxygen: 5 } }); await sleep(3200)
     t.has(await t.cmd('events', { n: 40 }), 'swimming 3 blocks to the air')
@@ -327,7 +327,7 @@ const CASES = {
   'low air under a block (leaves, an overhang): swims to water open to the sky': async t => {
     const pool = [...rock, [20, 70, 20, 'water'], [20, 71, 20, 'water'], [20, 72, 20, 'stone'], [21, 70, 20, 'water'], [21, 71, 20, 'water'], [21, 72, 20, 'stone'], [22, 70, 20, 'water'], [22, 71, 20, 'water'], [22, 72, 20, 'air']]
     t.world({ blocks: [...row('dirt', 6), ...pool], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
-    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await t.digging()
     t.world({ set: { pos: [20, 70, 20], inWater: true, onGround: false } }); await sleep(400)
     t.world({ set: { oxygen: 5 } }); await sleep(3200)
     t.has(await t.cmd('events', { n: 40 }), 'swimming 3 blocks to the air')
@@ -339,7 +339,7 @@ const CASES = {
   'fell into a pond during a task: the whole pond is avoided, not one spot': async t => {
     const pond = []; for (let x = 20; x <= 26; x++) for (let z = 20; z <= 26; z++) pond.push([x, 62, z, 'water'])
     t.world({ blocks: [...row('dirt', 6), ...pond], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
-    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await t.digging()
     t.world({ set: { pos: [20, 63, 20], inWater: true, onGround: false } }); await sleep(500)
     t.has(await t.cmd('events', { n: 40 }), 'avoiding the water around 23 63 23 (radius 7)')
     t.is((await t.info(null, [26, 63, 26])).cost, 60) // the far side of the same pond
@@ -394,10 +394,11 @@ const CASES = {
     t.is((await t.cmd('events', { n: 40 })).includes('[danger]'), false)
   },
   'a fall during a task marks the edge it fell from': async t => {
-    t.world({ blocks: row('dirt', 6), set: { digMs: 2000 } }); t.order('bring me 3 dirt')
-    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 3, last: true }); await sleep(200)
+    const pit = []; for (let y = 58; y <= 63; y++) pit.push([40, y, 0, 'air'])
+    t.world({ blocks: [...row('dirt', 6), ...pit], set: { digMs: 2000 } }); t.order('bring me 3 dirt')
+    const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 3, last: true }); await t.digging()
     t.world({ set: { pos: [40, 64, 0], onGround: true } }); await sleep(300); t.world({ set: { onGround: false, pos: [40.5, 60, 0.5] } }); await sleep(300); t.world({ set: { onGround: true, pos: [40.5, 58, 0.5] } }); await sleep(400)
-    t.has(await t.cmd('events', { n: 40 }), '[danger] fell 6 blocks: avoiding 40 64 0'); t.is((await t.info(null, [41, 64, 0])).cost, 60)
+    t.has(await t.cmd('events', { n: 40 }), '[danger] fell 6 blocks: avoiding 40 64 0'); t.is((await t.info(null, [41, 64, 0])).cost >= 60, true) // the edge itself costs a little too
     await r
   },
   'paths keep away from lava and the edges of deep holes': async t => {
@@ -739,7 +740,7 @@ const largeOak = (x, z, how = '') => [...Array.from({ length: 6 }, (_, i) => [x,
   ...[[3, 68, 0], [2, 69, 0], [2, 68, 1], [0, 68, 2], [0, 69, 1], [1, 68, 1], [0, 71, 0], [1, 70, 0], [-1, 70, 0]].map(([a, y, c]) => [x + a, y, z + c, 'oak_leaves' + how])]
 CASES['in a pool with a high edge: digs a step out of it, does not swim at the wall'] = async t => {
   t.world({ reset: true, blocks: [...row('dirt', 6), [20, 62, 20, 'water'], [20, 63, 20, 'air']], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
-  const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+  const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await t.digging()
   t.world({ set: { pool: true, digMs: 5, pos: [20.5, 62, 20.5], inWater: true, onGround: false } })
   for (let i = 0; i < 60 && !(await t.cmd('events', { n: 60 })).includes('get out ended'); i++) await sleep(100)
   const log = await t.cmd('events', { n: 60 }); t.has(log, 'digging steps out of it'); t.has(log, 'get out ended: on dry land'); t.is(log.includes('by hand'), false)
@@ -749,14 +750,14 @@ CASES['in a pool with a high edge: digs a step out of it, does not swim at the w
 CASES['in a hole with water behind every wall: digs out all the same'] = async t => {
   const behind = [[22, 20], [18, 20], [20, 22], [20, 18]].map(([x, z]) => [x, 63, z, 'water'])
   t.world({ reset: true, blocks: [...row('dirt', 6), [20, 62, 20, 'water'], [20, 63, 20, 'air'], ...behind], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
-  const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+  const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await t.digging()
   t.world({ set: { pool: true, digMs: 5, pos: [20.5, 62, 20.5], inWater: true, onGround: false } })
   for (let i = 0; i < 80 && !(await t.cmd('events', { n: 60 })).includes('get out ended'); i++) await sleep(100)
   t.has(await t.cmd('events', { n: 60 }), 'get out ended: on dry land'); t.has(await r, 'gave 4 dirt')
 }
 CASES['in the water while it thinks: treads water, and a hop is no breath'] = async t => {
   t.world({ reset: true, blocks: [...row('dirt', 6), [20, 62, 20, 'water'], [20, 63, 20, 'air']], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
-  const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await sleep(300)
+  const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await t.digging()
   t.world({ set: { pool: true, digMs: 600, pos: [20.5, 62, 20.5], inWater: true, onGround: false } }); await sleep(600)
   const jump = async () => { const k = (await t.info()).keys.filter(x => x[0] === 'jump').pop(); return !!k && k[1] }
   t.is(await jump(), true) // no way yet
@@ -903,7 +904,7 @@ CASES['a creeper and no way out: two blocks between them, opened again when it h
   t.world({ blocks: rock, inv: { cobblestone: 4 }, mobs: [['creeper', 6]] }); await sleep(900)
   const at = async (...p) => (await t.info(p)).block; t.is([await at(1, 64, 0), await at(1, 65, 0), (await t.info()).at], ['cobblestone', 'cobblestone', '0,64,0'])
   t.has(await t.cmd('check', { x: 1, y: 64, z: 0 }), 'holding off a creeper') // no way goes through it now
-  t.world({ gone: 'creeper' }); await sleep(900); t.is([await at(1, 64, 0), await at(1, 65, 0)], ['air', 'air'])
+  t.world({ gone: 'creeper' }); await t.until(async () => await at(1, 64, 0) === 'air' && await at(1, 65, 0) === 'air'); t.is([await at(1, 64, 0), await at(1, 65, 0)], ['air', 'air'])
 }
 CASES['its own step block is no build, what it builds and what players place is'] = async t => {
   const { Vec3 } = require('vec3'); const at = new Vec3(5, 64, 5); const block = (p, name) => ({ name, type: name === 'air' ? 0 : 1, boundingBox: name === 'air' ? 'empty' : 'block', position: p })
@@ -1007,12 +1008,15 @@ CASES['a tunnel: digs on without waiting for the server; what the server puts ba
   t.world({ blocks: wall, set: { failWalks: 9, refuse: 2 } }); t.order('go over there'); const t0 = Date.now(); await t.cmd('goto', { x: 14, y: 64, z: 0 })
   t.is((await t.info()).at.split(',')[0] >= 12, true); t.has(await t.cmd('events', { n: 30 }), 'dirt is back at'); t.is(Date.now() - t0 < 20000, true)
   const inside = [...new Set((await t.info()).path)].filter(k => { const x = Number(k.split(',')[0]); return x >= 6 && x <= 11 }); t.is(inside.length >= 6, true) // through it, not over it
-  for (const k of inside) { const [x, y, z] = k.split(',').map(Number); t.is([y, (await t.info([x, y, z])).block, (await t.info([x, y + 1, z])).block], [64, 'air', 'air']) }
+  for (const k of inside) { const [x, y, z] = k.split(',').map(Number); t.is([y < 67, (await t.info([x, y, z])).block, (await t.info([x, y + 1, z])).block], [true, 'air', 'air']) }
 }
 CASES['a tunnel: with a pickaxe about to break it waits for the server after every block'] = async t => {
-  const wall = []; for (let z = -30; z <= 30; z++) for (let y = 64; y <= 74; y++) for (let x = 6; x <= 14; x++) wall.push([x, y, z, 'dirt'])
-  t.world({ blocks: wall, set: { failWalks: 9, wear: 9 } }); t.order('go over there'); await t.cmd('goto', { x: 17, y: 64, z: 0 })
-  const { trace, at } = await t.info(); t.is([Number(at.split(',')[0]) >= 15, trace.filter(x => x === 'dig').length >= 18, trace.includes('hasty')], [true, true, false])
+  const wall = []; for (let z = -30; z <= 30; z++) for (let y = 64; y <= 74; y++) for (let x = 6; x <= 14; x++) wall.push([x, y, z, 'stone'])
+  for (let z = -30; z <= 30; z++) for (let x = 5; x <= 15; x++) wall.push([x, 63, z, 'bedrock']) // not below it, by hand through the earth
+  for (const breakAfter of [8, 9]) { // on the upper and on the lower block of a step
+    t.world({ reset: true, blocks: wall, inv: { stone_pickaxe: 1 }, set: { failWalks: 9, breakAfter } }); t.order('go over there'); await t.cmd('goto', { x: 17, y: 64, z: 0 })
+    const { trace, at } = await t.info(); t.is([Number(at.split(',')[0]) >= 15, trace.filter(x => x === 'dig').length >= 18, trace.includes('too early')], [true, true, false])
+  }
 }
 CASES['a tunnel: gravel that hangs over a cave is no floor, it would fall with the bot on it'] = async t => {
   const b = []; for (let z = -30; z <= 30; z++) for (let y = 64; y <= 74; y++) for (let x = 6; x <= 11; x++) b.push([x, y, z, 'dirt'])
@@ -1228,7 +1232,7 @@ async function runCase (name, fn, port) {
       await sleep(40)
       const raw = (c, a) => http1('POST', '/cmd', JSON.stringify({ cmd: c, args: a, wait: 30 }))
       if (cmd === 'order') cmd = 'queue'
-      const m = TASKS.has(cmd) && /^#(\d+) (planning|problem|needs)/.exec(await raw('queue'))
+      let m = null; if (TASKS.has(cmd)) for (let i = 0; i < 12; i++) { const q = await raw('queue'); m = /^#(\d+) (planning|problem|needs)/.exec(q); if (m || q === 'none') break; await sleep(40) } // the order before it may just be ending
       if (!m) { const r = await raw(cmd, args); await sleep(60); return r }
       const { last, ...rest } = args; const from = output.length
       const sent = await raw('plan', { id: +m[1], steps: [{ cmd, args: rest }] }); if (sent.startsWith('error')) return sent
@@ -1238,7 +1242,9 @@ async function runCase (name, fn, port) {
       const p = lines.filter(l => l.includes('[progress]')).pop() || lines.pop() || ''
       return p.replace(/^.*?\] #\d+ /, '').replace(/^\d+\/\d+ \w+\(.*?\)( failed)?: /, '')
     },
-    asked: async (msg, times = 1) => { for (let i = 0; i < 60 && t.said.filter(s => s === MSG[msg]).length < times; i++) await sleep(50) }, // until the bot has asked it
+    until: async (f, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(40)) if (await f()) return true; return false }, // waits for what must become true, instead of a fixed time
+    digging: () => t.until(async () => (await t.info()).digging), // it has got there and digs
+    asked: async (msg, times = 1) => { for (let i = 0; i < 240 && t.said.filter(s => s === MSG[msg]).length < times; i++) await sleep(50) }, // until the bot has asked it
     info: (block, cost) => new Promise(resolve => { info = resolve; bot.send({ ask: { block, cost } }) }),
     idle: async (ms = 25000) => { await sleep(100); for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await http1('POST', '/cmd', '{"cmd":"queue"}') === 'none') break; await sleep(120) }, // until all orders are finished
     events: async () => { const e = await http1('GET', '/wait?timeout=0.1'); return e.startsWith('timeout') ? '' : e },
@@ -1250,11 +1256,12 @@ async function runCase (name, fn, port) {
     for (let i = 0; i < 100 && !output.includes('[spawn]'); i++) await sleep(50)
     if (!output.includes('[spawn]')) throw new Error('the bot did not start')
     await fn(t)
+    if (!fn.pulled) { const { pulls } = await t.info(); if (pulls) problems.push(`the server put the bot back ${pulls} times: it walked where a block still is`) }
     if (/\[error\]|TypeError|ReferenceError/.test(output)) problems.push('error in the bot log')
   } catch (e) { problems.push(e.stack) }
   bot.kill('SIGKILL')
   fs.rmSync(dir, { recursive: true, force: true })
-  console.log(`${problems.length ? 'FAIL' : 'ok  '} ${name}${problems.map(p => `\n      ${p}`).join('')}${problems.length ? `\n      --- log\n      ${output.trim().split('\n').slice(-14).join('\n      ')}` : ''}`)
+  console.log(`${problems.length ? 'FAIL' : 'ok  '} ${name}${problems.map(p => `\n      ${p}`).join('')}${problems.length ? `\n      --- log\n      ${output.trim().split('\n').slice(-(process.env.LOG_LINES || 14)).join('\n      ')}` : ''}`)
   return !problems.length
 }
 

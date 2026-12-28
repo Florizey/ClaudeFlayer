@@ -8,7 +8,8 @@ Makes the bot better on a real Minecraft server on this PC. Everything stays in 
 | `scenes.js` | the orders: words of the player, the scene, how the world shows that it was done |
 | `run.js` | runs a set of orders with pairs of bots, writes `results/<label>.jsonl`, prints the numbers |
 | `loop.js` | trains by itself until it is told to stop |
-| `report.js` | reads the results: numbers, two runs compared, everything recorded of one order, the ranking |
+| `report.js` | reads the results: numbers, the failures by cause, two runs compared, everything recorded of one order, the ranking |
+| `causes.js` | finds out why an order failed, from what was recorded; its limits are at the top |
 | `record.js` | writes down what every bot does: positions, ways, digging, pick-ups, throws, who is hurt by what |
 | `turn.js` | one at a time: a run or the tests get their turn between two runs of the loop |
 
@@ -21,7 +22,7 @@ node tests/training/loop.js                                   # until: touch tes
 node tests/training/loop.js --sweep                           # tests every kind in bulk again first. --new: forgets everything
 node tests/training/turn.js npm test                          # the tests, while the loop waits
 node tests/training/run.js mytest --kinds=wood,come --each=10 # these kinds, ten orders each
-node tests/training/report.js mytest                          # its numbers and failures
+node tests/training/report.js mytest                          # its numbers, its failures and their causes; several labels: all together
 node tests/training/report.js compare mytest mytest2          # the same orders before and after a change
 node tests/training/report.js show mytest wood-3              # all that was recorded of one order
 node tests/training/report.js ranking                         # every kind, the weakest first
@@ -33,6 +34,11 @@ node tests/training/run.js score1 --set=score --runs=3         # the scoring ord
 starts with 2 bots and adds pairs while the server keeps 20 ticks per second and more than 1.5 GB of memory stay free and the processor is under 80 %, up to 40 bots.
 `--kinds=` takes kinds and groups (`boats`, `houses`, `giants`, `creepers`, `many`, ...): see `KINDS` in `scenes.js`. Bots float high above while a yard is
 built: what appears right beside a player counts as built by them, and would be protected.
+
+**Causes.** Every order is examined when it ends, also those that worked: died (by what), pulled back by the server, no answer to a
+craft, long falls, the same thing over and over, standing still, in the water, slow digging. Every run and `report.js` show how much of
+it there was and group the failures by it; `results/todo.md` names it too. "No sign" means: look at it yourself with `show`. A sign that you
+had to look for by hand twice belongs into `causes.js`. For scoring orders no cause is shown: nothing is tuned on them.
 
 **The code can be changed while it trains.** The loop runs the last commit and takes over a new one by itself; a single run copies
 `src/` as it is when it starts. Changes in `tests/training/` need a new start of the loop, which costs nothing: it remembers its level,

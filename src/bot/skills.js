@@ -129,6 +129,7 @@ function carefulDigging (ctx) {
         if (FALLS.test(block.name)) return // the next one falls into its place
         if (quick && !spent) return
         const left = await answer(pos, s.answerMs)
+        if (spent) await sleep(s.brokenMs)
         if (!left || left.type !== block.type) return // gone, or something else fell into its place
       } catch (e) {
         check(token)
@@ -1626,7 +1627,8 @@ function miningCommands (ctx, actions, tasks) {
     const limit = p => ORE.test(bot().blockAt(p).name) || bare(p) ? Infinity : deep.y
     for (const many of [S('mining').candidates, S('mining').candidatesMax]) {
       const here = stairs.feet(); const keep = stairs.keepSet()
-      const list = look(many).filter(p => !keep.has(key(p)) && !ctx.protectedCached(p) && !stairs.floods(p)).map(p => ({ p, limit: limit(p) })).filter(t => t.p.y <= t.limit + 2)
+      const sift = own => look(many).filter(p => (own ? ORE.test(bot().blockAt(p).name) : !keep.has(key(p))) && !ctx.protectedCached(p) && !stairs.floods(p)).map(p => ({ p, limit: limit(p) })).filter(t => t.p.y <= t.limit + 2)
+      let list = sift(false); if (!list.length) list = sift(true) // ore it came over is a step of its way back: taken when there is no other, that way goes around it then
       const next = list.find(t => here.y <= t.limit && beside(here, t.p)); const near = next && next.p
       if (near) {
         try { await stairs.digBlock(near, token); return true } catch (e) { check(token); args.skip.add(key(near)); return true }

@@ -11,6 +11,7 @@ const { spawn, execFileSync } = require('child_process')
 const server = require('./server')
 const { KINDS, makeSet, rng, fromTask } = require('./scenes')
 const turn = require('./turn')
+const causes = require('./causes')
 
 const ROOT = path.join(__dirname, '..', '..')
 const RESULTS = path.join(__dirname, 'results')
@@ -172,7 +173,7 @@ class Scene {
 }
 
 // ================================================================ one order, from the first word to the look at the world
-async function runOrder (con, pair, order, slot) {
+async function runOrder (con, pair, order, slot, dir) {
   const kind = order.task ? fromTask(order.task) : KINDS[order.kind]
   const r = rng(order.seed); const k = kind.make(r, order.seed); const [player, worker] = pair
   const s = new Scene(con, player, worker, order, r); s.text = k.say[0] || ''; s.ids = []
@@ -230,6 +231,7 @@ async function runOrder (con, pair, order, slot) {
   rec.to = Date.now(); rec.logTo = worker.size() // where to read it again: report.js show
   if (k.last) await k.last(s).catch(() => {}) // also after an error: gives back what it holds
   await worker.cmd('stop'); await s.clean().catch(() => {})
+  try { rec.signs = causes.signsOf(rec, dir) || undefined } catch (e) { console.log(`       no signs: ${e.message}`) } // why it failed, see causes.js; saved, the recordings are deleted later
   return rec
 }
 
@@ -260,7 +262,7 @@ async function runAll (label, orders, { runs = 1, pairs = 'auto', root = ROOT, q
       // the next order whose place is free: at one place only one at a time
       const i = list.findIndex((o, i) => i >= next && !places.has(placeOf(o))); if (i < 0) { await sleep(1000); continue }
       const [o] = list.splice(i, 1); list.splice(next++, 0, o); places.add(placeOf(o)); pair.reverse()
-      const rec = { ...await Promise.race([runOrder(con, pair, o, o.slot), dead]), run: o.run, label, code }
+      const rec = { ...await Promise.race([runOrder(con, pair, o, o.slot, dir), dead]), run: o.run, label, code }
       places.delete(placeOf(o)); out.push(rec); fs.appendFileSync(file, JSON.stringify(rec) + '\n')
       if (!quiet) console.log(`${rec.ok ? 'ok  ' : rec.broke ? 'skip' : 'FAIL'} ${rec.kind.padEnd(8)} ${String(rec.sec).padStart(6)} s  ${rec.order.slice(0, 60)}${rec.why ? `  → ${rec.why}` : ''}${rec.left ? `  (${rec.left} left over)` : ''}`)
       if (rec.broke && !pair.every(b => b.proc.exitCode === null)) break
@@ -303,6 +305,6 @@ if (require.main === module) {
   // --again=<label>: the orders that failed there, at the same places
   const orders = opt.again ? read(opt.again).filter(r => !r.ok && !r.broke && (!opt.kinds || opt.kinds.split(',').includes(r.kind))).map(({ id, kind, seed, slot }) => ({ id, kind, seed, slot })) : makeSet(opt.set || 'train', { kinds: opt.kinds && opt.kinds.split(','), levels: opt.levels && opt.levels.split(',').map(Number), size: Number(opt.size) || undefined, each: Number(opt.each) || undefined, seed: Number(opt.seed) || undefined })
   run(label, orders, { runs: Number(opt.runs) || 1, pairs: Number(opt.pairs) || 'auto', root: path.resolve(opt.root || copyCode('run')), fresh: opt.fresh !== 'no', code: version() })
-    .then(({ out, sec, pairs, worst }) => { console.log(`\n${line(summary(out))}\n${sec} s with ${pairs * 2} bots; slowest tick ${worst.mspt} ms (50 = 20 TPS), least free memory ${worst.freeMB} MB`); process.exit(0) })
+    .then(({ out, sec, pairs, worst }) => { console.log(`\n${line(summary(out))}\n${sec} s with ${pairs * 2} bots; slowest tick ${worst.mspt} ms (50 = 20 TPS), least free memory ${worst.freeMB} MB\n\n${causes.text(out, () => path.join(RESULTS, 'work', label))}`); process.exit(0) })
     .catch(e => { console.error(e); process.exit(1) })
 }

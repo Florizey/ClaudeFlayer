@@ -24,7 +24,8 @@ Take the first one under "Topics" that says `Status: open`, then the next. For e
 2. **Scenes.** Add kinds to `tests/training/scenes.js` that build the situations of the topic by console, with a check that looks
    at the world. Keep some places and seeds only for scoring (`--set=score`): never look for fixes in their failures.
 3. **Baseline.** `node tests/training/run.js <topic>-base --kinds=<kinds> --each=<so many that it makes about 40>`, and the same with `--set=score`.
-4. **Rounds.** One cause at a time: read the failures (`report.js <label>`, all that was recorded of one: `report.js show <label> <id>`), change one thing in the code, replay them
+4. **Rounds.** One cause at a time, the biggest group first: `report.js <label>` shows the failures by cause, and trouble in orders that
+   worked all the same (all that was recorded of one: `report.js show <label> <id>`). Change one thing in the code, replay them
    (`--again=<topic>-base`), then a new run of the same size and `report.js compare <before> <after>`. Clearly better, and nobody hurt, nothing broken, no more deaths:
    keep it, add a case to `tests/test.js`, `npm test`, commit. Otherwise undo it.
 5. **End.** The success line of the topic holds on the scoring orders three times in a row, or 8 rounds are over, or 5 rounds

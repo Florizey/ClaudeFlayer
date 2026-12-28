@@ -98,7 +98,9 @@ positions, results of checks.
   ```
 
 - A case that fails only sometimes usually answers a question before the bot asked it: use `await t.asked('<message>')`
-  instead of a fixed `sleep`.
+  instead of a fixed `sleep`, `await t.digging()` until it digs, `await t.until(() => ...)` for anything else.
+- The made-up world (`tests/test-world.js`) is like the real one, ten times as fast: walking and digging take time, the server answers late
+  and puts the bot back when it walks where a block still is. That fails every case. Never make it instant to get a case through.
 - **Never run the behaviour tests and the training at the same time:** both measure time. While the loop runs:
   `node tests/training/turn.js npm test` waits for a gap and runs them there.
 

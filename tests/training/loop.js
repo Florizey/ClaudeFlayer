@@ -14,6 +14,7 @@ const { execFileSync } = require('child_process')
 const { run, summary, line, copyCode, RESULTS, COPIES, ROOT } = require('./run')
 const { KINDS, makeSet, OFFSET } = require('./scenes')
 const { rank, table, strength } = require('./report')
+const causes = require('./causes')
 const server = require('./server')
 
 const STOP = path.join(__dirname, 'STOP'); const STATE = path.join(RESULTS, 'state.json'); const LOG = path.join(RESULTS, 'loop.log')
@@ -141,7 +142,8 @@ async function topic (kind) {
 }
 
 const failures = out => { const f = {}; for (const r of out) if (!r.ok && !r.broke) (f[r.kind] = f[r.kind] || []).push(r); return Object.entries(f).sort((a, b) => b[1].length - a[1].length) }
-function report (out) { for (const [kind, list] of failures(out)) for (const r of list) note('todo.md', `- ${kind} (${r.id}): "${r.order}" ${r.why.replace(/\d+,-?\d+,-?\d+/g, 'x,y,z')}`) }
+function report (out) { for (const [kind, list] of failures(out)) for (const r of list) note('todo.md', `- ${kind} (${r.id}): "${r.order}" ${r.why.replace(/\d+,-?\d+,-?\d+/g, 'x,y,z')}${why(r)}`) }
+const why = r => { const c = causes.short(r, path.join(RESULTS, 'work', r.label || '')); return c ? ` → ${c.replace(/\d+,-?\d+,-?\d+/g, 'x,y,z')}` : '' } // what the recording says, see causes.js
 
 async function main () {
   const asked = process.argv.slice(2)

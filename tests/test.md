@@ -217,7 +217,11 @@ a tunnel, a tool needs several stages. It asks before it drops anything from a f
 
 ### 12. Mining iron and coal
 
-Status: open. As many rounds as it takes: the limits of 8 rounds and 5 without improvement do not hold here (the owner's wish).
+Status: done, 2026-12-28. Nothing of the ore in sight, a stone pickaxe or none: training 80 % at first, now 37 of 40. Scoring, three times in a
+row: 100/95/95 % of 20, no deaths. Standing still: 14.5 % → 9.6 and 6.6 % (two sets of training orders). Digging: 58 → 64 blocks a minute.
+Pattern, calculated on 50 places (straight, up and down, branches; three heights each): a straight tunnel at height 16 (iron, 2.0 a minute)
+and 45 (coal, 6.1 a minute) is the fastest or as fast as the fastest; branches find 5 more often but take longer. Still weak: places without ore for
+150 blocks, wood from trees on steep slopes (stuck on its own pillar).
 
 Train the bot to collect iron, train the bot to collect coal. There might be no resources in the visible area: the bot should dig
 underground and find them. Right now the bot acts very laggy when collecting those resources. Find the best pattern to mine resources.

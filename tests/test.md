@@ -41,6 +41,9 @@ handle itself.** When a topic or a failure leaves a choice, take the way in whic
 - A long or dangerous job: it prepares first (topic 18), and looks after its health and food on the way.
 - It asks only what is the player's to decide: their builds, their animals, their food, water, the questions of `filter.md`. Those
   questions, the protection of builds and the safety of players stay as they are.
+- New abilities are put together from the blocks that are there (list in `CLAUDE.md`, "Changing the code"), so that a gain in one
+  helps all of them: 17 = `prospect` + `needTool`; 18 = `craft` + `getIngots` + `mine`; 19 = `hit`, `wallOff`, `runAway` and eating; 20 =
+  `sources` + `owned` + `hunt` + `cookAll`; large quantities = `mine` + `needTool` + `explore`.
 - What was learned with easy items (stone, wood) is used for the harder ones (iron, then diamonds), not worked out again.
 
 Measure it: besides the success of an order, count its questions and requests for help. Fewer is better, zero is the goal.

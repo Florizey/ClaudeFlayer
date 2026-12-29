@@ -428,7 +428,7 @@ for (const n of [2, 5, 10, 20]) {
 // not a tree within 96 blocks, that is as far as the server sends the land: it has to walk and search for one
 const woodSearch = { level: 5, group: 'search', sec: 600, make: r => { const n = r.int(3, 8); return { tool: false, say: [`bring me ${n} wood`], setup: async s => {
   await s.wild(); const [x, y, z] = s.o; const R = 96
-  for (let a = -R; a < R; a += 32) for (let b = -R; b < R; b += 32) for (const what of ['#minecraft:logs', '#minecraft:leaves']) await s.sure(`fill ${x + a} ${y - 12} ${z + b} ${x + a + 31} ${y + 19} ${z + b + 31} air replace ${what}`)
+  for (let a = -R; a < R; a += 32) for (let b = -R; b < R; b += 32) for (const low of [-32, 0, 32]) for (const what of ['#minecraft:logs', '#minecraft:leaves']) await s.sure(`fill ${x + a} ${y + low} ${z + b} ${x + a + 31} ${y + low + 31} ${z + b + 31} air replace ${what}`) // on the hills and in the valleys too
 }, check: all(got(n, LOG), silent) } } }
 // tools without a question (topic 15): nothing in the inventory, something that needs a pickaxe
 const bare = (level, ore, item, sec, give = []) => ({ level, group: 'bare', sec, make: r => { const n = r.int(1, 3); return { tool: false, say: [`bring me ${n} ${ore}`], setup: async s => {

@@ -127,6 +127,22 @@ and `node tests/training/server.js prepare`.
 3. Numbers and block lists go to `tuning.js` or the top of `movement.js`, chat messages to `metadata.json`. Not into the code.
 4. A bug seen in the game: first a case in `tests/test.js` that fails, then the fix.
 5. A changed chat rule: `policies.js` and `filter.md` together.
+6. **Build new things from what is there.** Before writing a new block, look for one that does it or nearly does it, and use or widen that
+   one; put two copies of the same thing together. Wherever it breaks nothing and makes no result worse: a block that is
+   widened is measured again with the orders that used it before. Not when the shared version gets slower or harder to read than two.
+
+| Building block | Where | Does |
+|---|---|---|
+| `tasks.mine`, `bring`, `craft`, `collect`, `give`, `hunt`, `attack`, `food`, `cook` | `skills.js` | Whole jobs, also as a part of others: always through `nested`, which keeps their progress over a reflex |
+| `needTool` | `skills.js` | The tool for a block, made from nothing if need be |
+| `getIngots`, `cookAll` (`actions.smelt`), `getFuel` | `skills.js` | Ore → ingot; anything in a furnace; fuel |
+| `putDown`, `takeAlong` | `skills.js` | Its own table or furnace: set up, taken along again |
+| `fetchDrop`, `makeRoom` | `skills.js` | One item from the ground; space in the inventory |
+| `prospect`, `explore` | `skills.js`, `movement.js` | Search: a tunnel at the height of an ore; on the surface, away from players |
+| `smartGoto`, `walkOrGiveUp`, `reachPlayer`, `dryFirst`, `stairs` | `movement.js` | Ways: all means; with giving up; to a player; out of the water; up and down through rock |
+| `equipWeapon`, `hit`, `runAway`, `wallOff`, `beginReflex` | `reflexes.js`, `orders.js` | Fighting, getting away, walls against mobs, something that interrupts an order |
+| `sources`, `owned`, `isBaby`, `isProtected` | `skills.js`, `protection.js` | Food around it; animals and blocks that are not its to take |
+| `bulk`, `bare`, `ores`, `creeps`, `got`, `silent` | `tests/training/scenes.js` | Scenes and checks for the training |
 
 **Never weaken:** protection of builds, safety of players, confirmations, the filter, checks, tests or the scoring.
 

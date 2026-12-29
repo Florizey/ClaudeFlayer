@@ -222,6 +222,7 @@ async function runOrder (con, pair, order, slot, dir) {
     if (!why && bad) why = `${bad[2]}${bad[3]}`.slice(0, 150)
     await sleep(800) // the last item is still being picked up
     s.ended = states.map(m => m[2]).pop()
+    s.log = seen.log // what the bot said and did
     let world = await k.check(s)
     if (world && order.kind === 'collect') world += `, the bot kept ${await s.count(s.W, 'carrot')}, on the ground: ${await s.rc(`execute positioned ${s.o.join(' ')} if entity @e[type=item,distance=..40]`)}, at the start: ${s.dropped}`
     rec.ok = !world && !why; rec.why = [why, world && `world: ${world}`, states.length && world && !why ? '(it said Done)' : ''].filter(Boolean).join('; ')

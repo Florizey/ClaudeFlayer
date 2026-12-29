@@ -410,7 +410,35 @@ const SLEEP = {
   sleepNone: nap('night', r => ({ ends: 'failed', setup: async s => { if (r() < 0.5) await putBed(s, r, 8, 3, true) }, check: async s => await lying(s) ? 'in a bed that is taken' : null }))
 }
 
+// ---- large quantities (topic 16): 2 to 20 stacks of one item on natural land. Level 5: takes many minutes, so loop.js never draws it.
+// A job this long needs new tools on the way; nobody hands any over, and it may not ask for one (silent)
+const ASKS_HELP = /\[said\] (I need .*|Can't find .*|I'm a little lost.*)/
+const silent = async s => { const m = ASKS_HELP.exec(s.log || ''); return m && `it asked for help: "${m[1]}"` }
+const bulk = (block, items, stacks, kits, perBlock) => ({
+  level: 5, group: `bulk${stacks}`, sec: Math.round(400 + stacks * 64 * perBlock), make: r => { const kit = r.pick(kits); return {
+    tool: false, say: [`bring me ${stacks} stacks of ${block}`], setup: async s => { await s.wild(); if (!kit.length) await s.trees(3); for (const i of kit) await s.give(s.W, i) },
+    check: all(got(stacks * 64, ...items), silent)
+  } }
+})
+const BULK = {}
+for (const n of [2, 5, 10, 20]) {
+  BULK[`stone${n}s`] = bulk('stone', ['cobblestone', 'stone', 'cobbled_deepslate'], n, [['iron_pickaxe'], ['stone_pickaxe'], []], 1.5)
+  BULK[`wood${n}s`] = bulk('wood', [LOG], n, [['iron_axe'], ['stone_axe'], []], 4)
+}
+// not a tree within about 50 blocks: it has to search for one
+const woodSearch = { level: 5, group: 'search', sec: 400, make: r => { const n = r.int(3, 8); return { tool: false, say: [`bring me ${n} wood`], setup: async s => {
+  await s.wild(); const [x, y, z] = s.o; const R = 48
+  for (let a = -R; a < R; a += 32) for (let b = -R; b < R; b += 32) for (const what of ['#minecraft:logs', '#minecraft:leaves']) await s.sure(`fill ${x + a} ${y - 12} ${z + b} ${x + a + 31} ${y + 19} ${z + b + 31} air replace ${what}`)
+}, check: all(got(n, LOG), silent) } } }
+// tools without a question (topic 15): nothing in the inventory, something that needs a pickaxe
+const bare = (level, ore, item, sec, give = []) => ({ level, group: 'bare', sec, make: r => { const n = r.int(1, 3); return { tool: false, say: [`bring me ${n} ${ore}`], setup: async s => {
+  await s.wild(); await s.trees(4); const g = await s.ground(r.int(8, 14) * r.pick([-1, 1]), r.int(-10, 10)); await s.fill([g[0], g[1] - 4, g[2]], [g[0] + 1, g[1] - 3, g[2] + 1], ore === 'stone' ? 'stone' : `${ore}_ore`)
+  for (const i of give) await s.give(s.W, i)
+}, check: all(got(n, ...[].concat(item)), silent) } } })
+const BARE = { bareStone: bare(5, 'stone', ['cobblestone', 'stone'], 300), bareIron: bare(5, 'iron', 'raw_iron', 600), bareGold: bare(5, 'gold', 'raw_gold', 1200), bareDiamond: bare(5, 'diamond', 'diamond', 1200) }
+
 const KINDS = {
+  ...BULK, ...BARE, woodSearch,
   ...FOOD,
   ...SLEEP,
   mineIron: ores('iron', 'raw_iron'), mineCoal: ores('coal', 'coal'),
@@ -509,6 +537,7 @@ function fromTask (line) {
 }
 
 // Sets. train: to work on. score: only to measure, its seeds and results are never used to choose a change
+const LONG = 5
 const OFFSET = { train: 0, score: 500000, random: 0 }
 const hash = text => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h }
 // Without a seed an order is fixed: words, scene and place of "wood-3" come from its name alone, so that new kinds change no old order
@@ -517,10 +546,11 @@ function fixedSet (name, { size, each = 1 }, names) {
   return Array.from({ length: size || each * names.length }, (_, i) => { const kind = names[i % names.length]; const n = Math.floor(i / names.length) + 1; const id = `${name === 'score' ? 'score-' : ''}${kind}-${n}`; return { id, kind, seed: hash(id), slot: hash(`${name}:${kind}`) % 1e6 + n * 37, fixed: true } })
 }
 function makeSet (name, { kinds, levels, size, each, seed } = {}) {
-  const names = Object.keys(KINDS).filter(k => (!kinds || kinds.includes(k) || kinds.includes(KINDS[k].group)) && (!levels || levels.includes(KINDS[k].level)))
+  // level 5 takes up to hours: only when asked for by name, also for scoring (--set=score --kinds=bulk2)
+  const names = Object.keys(KINDS).filter(k => (kinds || levels || KINDS[k].level < LONG) && (!kinds || kinds.includes(k) || kinds.includes(KINDS[k].group)) && (!levels || levels.includes(KINDS[k].level)))
   if (!names.length) throw new Error('no such kind of order')
   if (seed === undefined) return fixedSet(name, { size, each }, names)
   if (name !== 'score' && seed * 1000 + (size || names.length) > OFFSET.score) throw new Error(`--seed=${seed}: from ${OFFSET.score / 1000} on these are scenes that are only for scoring`)
   return Array.from({ length: size || names.length }, (_, i) => ({ id: `${name}-${seed}-${i + 1}`, kind: names[i % names.length], seed: OFFSET[name] + seed * 1000 + i }))
 }
-module.exports = { KINDS, makeSet, OFFSET, rng, fromTask }
+module.exports = { KINDS, makeSet, OFFSET, LONG, rng, fromTask }

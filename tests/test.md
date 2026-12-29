@@ -290,7 +290,7 @@ morning, for an order and when it is in danger.
 
 ### 21. Water
 
-Status: open (2026-12-29), nearly done; the scoring orders are missing. Training, before → after: wide water 31 → 12 s; three stone banks it
+Status: done, 2026-12-29. Scoring, three times in a row: 100/96.3/100 % of 27, no deaths. Training, before → after: wide water 31 → 12 s; three stone banks it
 never got out of 0 → 3 of 3; follows across gorges of 2 to 8 blocks, without an order 6 → 12 of 12, with one 11 → 11 of 12. No deaths.
 
 In the owner's words: "The bot can go through the water when going alternatively will take longer. The rule 'avoid water' is used to
@@ -305,7 +305,7 @@ Scenes: `--kinds=swim`. **Success:** 95 % of the scoring orders, no deaths, and 
 
 ### 15. Tools without a question
 
-Status: open (2026-12-29), the scoring orders are missing. Training, before → after: with nothing in the inventory 8 → 16 of 16, wood
+Status: done, 2026-12-29. Scoring, three times in a row (with nothing; wood out of sight): 100/100/100 % of 20, no deaths. Training, before → after: with nothing in the inventory 8 → 16 of 16, wood
 out of sight 13 → 16 of 16, 60 other orders 96.7 → 98.3 %. Order of work: 15, 16, 17, 18, 19, 20. This one comes first because all the others need it.
 
 Remove the "ask for an instrument before gathering items". The bot crafts an instrument if it needs one, without any confirmation and

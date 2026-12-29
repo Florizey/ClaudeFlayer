@@ -1038,6 +1038,14 @@ CASES['on top of its own pillar with no way down: takes it down under its feet, 
   t.order('go over there'); t.world({ reset: true, blocks: tower.map(([x, y, z, n]) => [x + 40, y, z, n]), at: [40.5, 73, 0.5], set }); await t.cmd('goto', { x: 52, y: 64, z: 0 })
   for (const [, y] of tower) t.is((await t.info([40, y, 0])).block, 'cobblestone')
 }
+CASES['its own pillar stays while it wants to go higher'] = async t => {
+  t.order('go over there'); t.world({ put: Array.from({ length: 9 }, (_, i) => [0, 64 + i, 0, 'cobblestone']), at: [0.5, 73, 0.5], set: { failWalks: 2 } }); await t.cmd('goto', { x: 3, y: 80, z: 0 }).catch(() => {})
+  t.is([(await t.cmd('events', { n: 30 })).includes('on top of a pillar'), (await t.info([0, 72, 0])).block], [false, 'cobblestone'])
+}
+CASES['no dry spot for the crafting table: it goes into the water beside it'] = async t => {
+  const pond = []; for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) if (x || z) pond.push([x, 63, z, 'water'])
+  t.world({ blocks: pond, inv: { oak_planks: 8, crafting_table: 1 } }); t.order('make a chest'); t.has(await t.cmd('craft', { item: 'chest', count: 1 }), 'crafted chest'); t.is((await t.info()).inv.crafting_table, 1)
+}
 CASES['no running jump over more than one block of lava'] = async t => {
   const { noLavaJumps } = require('../src/bot/movement'); const to = [2, 3, 4].map(x => ({ x, y: 64, z: 0 })); const jumps = lava => { const m = { getMoveParkourForward: (n, d, list) => list.push(...to) }; noLavaJumps(m, lava); const out = []; m.getMoveParkourForward({ x: 0, y: 64, z: 0 }, { x: 1, z: 0 }, out); return out.map(p => p.x) }
   t.is([jumps(() => false), jumps((x, y) => x > 0 && y === 63), jumps((x, y) => x > 0 && y === 61)], [[2, 3, 4], [2], [2]])

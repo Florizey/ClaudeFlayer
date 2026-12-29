@@ -929,9 +929,11 @@ function itemCommands (ctx, actions, tasks) {
     const spots = []
     for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) for (const dy of [0, 1, -1]) if (dx || dz) spots.push(feet.offset(dx, dy, dz))
     spots.sort((a, b) => a.distanceTo(feet) - b.distanceTo(feet))
-    for (const p of spots) {
-      const floor = bot.blockAt(p.offset(0, -1, 0))
-      if (!free(p) || !floor || floor.boundingBox !== 'block' || memory.zoneAt(p, 0)) continue
+    // no dry spot (a small shore, a tree in a pond): into the water, against the ground it stands on
+    const solid = p => (bot.blockAt(p) || {}).boundingBox === 'block'
+    const wet = p => ctx.isWater(bot.blockAt(p)) && [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(o => solid(p.offset(...o)))
+    for (const p of [...spots.filter(p => free(p) && solid(p.offset(0, -1, 0))), ...spots.filter(wet)]) {
+      if (memory.zoneAt(p, 0)) continue
       try { await tasks.place({ item, x: p.x, y: p.y, z: p.z }, token); return p } catch (e) { check(token); ctx.log('items', `no ${item} at ${key(p)}: ${e.message}`) }
     }
     throw new Error(`no free spot for the ${item}`)

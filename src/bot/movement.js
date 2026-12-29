@@ -700,11 +700,11 @@ function walking (ctx, stairs) {
   }
 
   // On top of a tree or of its own pillar, too high to step down: breaks the leaves or the step blocks under its feet, layer by layer.
-  // → true when it came down
-  async function downFromTree (token) {
+  // up: it wants to go higher, then its pillar stays: it would build it again. → true when it came down
+  async function downFromTree (token, up = false) {
     const bot = B(); const s = S('movement'); const from = bot.entity.position.y
     const free = p => [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([x, z]) => { const b = bot.blockAt(p.offset(x, 0, z)); return b && (b.boundingBox === 'empty' || /_leaves$/.test(b.name)) && !/lava/.test(b.name) }) // one block wide: a pillar, not the ground
-    const pillar = b => s.stairs.stepBlocks.test(b.name) && free(b.position)
+    const pillar = b => !up && s.stairs.stepBlocks.test(b.name) && free(b.position)
     for (let i = 0, leaves = 0; leaves < s.treeDown.layers && i < s.treeDown.pillar; i++) {
       check(token)
       const under = bot.blockAt(bot.entity.position.offset(0, -0.5, 0))
@@ -780,7 +780,7 @@ function walking (ctx, stairs) {
     // in a hole or cave: dig a staircase out instead of piling up blocks
     const getOut = async () => {
       if (bot.entity.isInWater && !swam && (swam = await swimOut(token))) return true // once: its way may lead through that water
-      if (await downFromTree(token)) return true
+      if (await downFromTree(token, !!target && target.y > bot.entity.position.y + 1)) return true
       if (climbed || (target && target.y < bot.entity.position.y - 1) || !stairs.trapped()) return false
       climbed = true
       return stairs.climbOut(token)

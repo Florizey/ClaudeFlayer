@@ -40,27 +40,31 @@ const version = () => { try { const git = (...a) => execFileSync('git', a, { cwd
 class Bot {
   constructor (name, port, owner, root, dir) { Object.assign(this, { name, port, owner, root, dir, file: path.join(dir, `${name}.log`) }) }
   async start () {
+    this.over = false
     const out = fs.openSync(this.file, 'w')
     const env = { ...process.env, CLAUDEFLAYER_PORT: String(this.port), CLAUDEFLAYER_CACHE: path.join(this.dir, 'cache'), CLAUDEFLAYER_OWNERS: this.owner, TRAIN_TRACE: this.dir, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${JSON.stringify(path.join(__dirname, 'record.js'))}`.trim() }
     this.proc = spawn(process.execPath, [path.join(this.root, 'src', 'main.js'), '127.0.0.1', String(server.PORT), this.name], { cwd: this.root, env, stdio: ['ignore', out, out] })
     for (let i = 0; i < 150; i++) { await sleep(200); if (/\[spawn\] joined/.test(this.log())) return }
     throw new Error(`${this.name} did not join`)
   }
-  log (from = 0) { const fd = fs.openSync(this.file, 'r'); try { const size = fs.fstatSync(fd).size; const b = Buffer.alloc(Math.max(0, size - from)); fs.readSync(fd, b, 0, b.length, from); return b.toString('utf8') } finally { fs.closeSync(fd) } }
-  size () { return fs.statSync(this.file).size }
+  log (from = 0) { if (this.over) return ''; const fd = fs.openSync(this.file, 'r'); try { const size = fs.fstatSync(fd).size; const b = Buffer.alloc(Math.max(0, size - from)); fs.readSync(fd, b, 0, b.length, from); return b.toString('utf8') } finally { fs.closeSync(fd) } }
+  size () { if (this.over) return 0; return fs.statSync(this.file).size }
   cmd (cmd, args = {}, wait = 30) {
+    if (this.over) return Promise.resolve('error: this bot is gone') // its port belongs to a bot of the next run by now
     return new Promise(resolve => {
       const req = http.request({ host: '127.0.0.1', port: this.port, path: '/cmd', method: 'POST' }, res => { let o = ''; res.on('data', c => { o += c }); res.on('end', () => resolve(o)) })
       req.on('error', e => resolve(`error: ${e.message}`)); req.end(JSON.stringify({ cmd, args, wait }))
     })
   }
-  stop () { try { this.proc.kill() } catch {} }
+  // After a crash of the server its open orders are given up, but their code still runs: from here on it reaches nobody. Without this they
+  // ended minutes later, sent `stop` to the bot of a later run at the same port and broke off its order
+  stop () { this.over = true; try { this.proc.kill() } catch {} }
 }
 
 // ================================================================ a scene: everything goes through the console, like an admin would
 class Scene {
   constructor (con, player, worker, order, r) { Object.assign(this, { con, player_: player, worker, order, r, P: player.name, W: worker.name, tag: `t${worker.name}`, sleep, yard: null }) }
-  rc (text) { return this.con.cmd(text.trim()) }
+  rc (text) { if (this.worker.over) return Promise.reject(new Error('the run is over')); return this.con.cmd(text.trim()) }
   async passed (text) { return /passed/i.test(await this.rc(text)) }
   async until (f, ms) { for (const end = Date.now() + ms; Date.now() < end; await sleep(400)) if (await f()) return true; return false }
   async pos (who) { const m = /\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]/.exec(await this.rc(`data get entity ${who} Pos`)); return m ? m.slice(1).map(Number) : [1e6, 0, 1e6] }
@@ -188,7 +192,7 @@ async function runOrder (con, pair, order, slot, dir) {
     const during = k.during ? (async () => { while (k.say.length && !seen.log.includes('[order]')) await sleep(200); await k.during(s) })() : Promise.resolve()
     // the player: answers what it is asked, hands over the tool it is asked for; the agent: sends the plan the scene names
     const person = (async () => {
-      while (busy) {
+      while (busy && !worker.over) {
         await sleep(250); const text = worker.log(from); from += Buffer.byteLength(text); seen.log += text
         for (const m of text.matchAll(/\[order\] #(\d+) \S+: /g)) s.ids.push(Number(m[1]))
         for (const m of text.matchAll(/\[confirm\] asked \S+: (.*)/g)) setTimeout(() => player.cmd('say', { text: (k.answer || {})[m[1]] || (m[1] === 'protected' ? 'no' : 'yes') }), 900)
@@ -297,7 +301,7 @@ function summary (all) {
 const line = s => `${(s.success * 100).toFixed(1)}% of ${s.n} orders | deaths/100: ${s.deathsPer100.toFixed(1)} | players hurt: ${s.hurt} | builds broken: ${s.broken} | stuck/order: ${s.stuckPerOrder.toFixed(2)} | median ${s.medianSec} s, slowest ${s.slowestSec} s | agent calls/order: ${s.agentPerOrder.toFixed(2)} | leftovers: ${s.leftOver}${s.skipped ? ` | skipped: ${s.skipped}` : ''}`
 const read = label => fs.readFileSync(path.join(RESULTS, `${label}.jsonl`), 'utf8').trim().split('\n').map(l => JSON.parse(l))
 
-module.exports = { run, summary, line, read, copyCode, RESULTS, COPIES, ROOT, freeMB, median }
+module.exports = { Bot, run, summary, line, read, copyCode, RESULTS, COPIES, ROOT, freeMB, median }
 if (require.main === module) {
   const [label, ...rest] = process.argv.slice(2); const opt = Object.fromEntries(rest.map(a => a.replace(/^--/, '').split('=')))
   if (!label) { console.log('usage: run.js <label> [--set=train|score] [--kinds=] [--levels=] [--size= | --each=] [--seed=] [--runs=] [--pairs=] [--root=] [--fresh=no] [--again=<label>]'); process.exit(1) }

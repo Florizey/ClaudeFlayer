@@ -142,6 +142,16 @@ for (const [n, v] of Object.entries({ ...require('../dependencies/package.json')
   ok(!/score-1/.test(text([r('score-1', 'fell')], () => '')), 'the cause of a scoring failure is shown: nobody may tune on those')
 }
 
-for (const p of problems) console.log(`FAIL ${p}`)
-console.log(`${count - problems.length}/${count} checks passed`)
-process.exit(problems.length ? 1 : 0)
+// ================================================================ training: an order of a run that was given up reaches no bot of the next run
+const late = (async () => {
+  const { Bot } = require('./training/run'); let heard = 0
+  const next = require('http').createServer((q, r) => { heard++; r.end('ok') }); await new Promise(resolve => next.listen(0, '127.0.0.1', resolve))
+  const bot = new Bot('T1a', next.address().port, 'T1b', __dirname, '/nowhere'); await bot.cmd('state'); is(heard, 1, 'a command reaches the bot'); bot.stop()
+  is([/gone/.test(await bot.cmd('stop')), bot.log(5), bot.size(), heard], [true, '', 0, 1], 'an order that was given up still commands the bot of the next run'); next.close()
+})().catch(e => problems.push(`training: ${e.message}`))
+
+late.then(() => {
+  for (const p of problems) console.log(`FAIL ${p}`)
+  console.log(`${count - problems.length}/${count} checks passed`)
+  process.exit(problems.length ? 1 : 0)
+})

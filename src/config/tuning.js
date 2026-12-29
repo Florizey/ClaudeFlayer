@@ -33,7 +33,8 @@ module.exports = {
     rangedThreatRange: 20,
 
     hitRange: 3.5, // swing when the target is this close
-    wadeMs: 8000, // an animal in the water: hits it only after so long
+    wadeMs: 40000, // an animal in the water: waits so long on dry ground for it to come out, then goes in
+    wadeRange: 8, // ...once it is this close to it
     sweepGuard: 3, // a player this close to the target: no sword (its sweep would hit them too), an axe or the hand
     swingMs: 600, // time between swings
     chaseDistance: 2,

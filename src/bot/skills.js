@@ -436,7 +436,7 @@ function buildingCommands (ctx, actions) {
 // ================================================================ combat. Fighting back and defending players is automatic (reflexes.js)
 function combatCommands (ctx, actions, tasks) {
   const { goals, sleep, check, log } = ctx
-  const { B, S, explore, smartGoto } = actions
+  const { B, S, explore, smartGoto, dryFirst } = actions
 
   async function killOne (args, token) {
     const { target } = args
@@ -447,7 +447,9 @@ function combatCommands (ctx, actions, tasks) {
     if (c.avoid.mobs.test(target)) throw ctx.fail(`it keeps away from every ${target}`, { reply: { msg: 'cant' } })
     const right = e => ctx.isBaby(e) === !!args.baby || ctx.isHostile(e) // babies only when the player asked for one
     const skip = args.unreachable = args.unreachable || new Set() // ids of mobs it could not get to
-    const find = () => bot.nearestEntity(e => e !== bot.entity && e.type !== 'player' && e.name === target && right(e) && (args.only === undefined || e.id === args.only) && !skip.has(e.id) && ctx.dist(e) < (args.only === undefined ? c.attackSearchRange : 200))
+    const swims = e => !!c.meat[target] && !c.aquatic.test(target) && !ctx.swimAllowed() && ctx.isWater(bot.blockAt(e.position)) // killed there, its meat sinks and drifts off
+    const nearest = ok => bot.nearestEntity(e => e !== bot.entity && e.type !== 'player' && e.name === target && right(e) && (args.only === undefined || e.id === args.only) && !skip.has(e.id) && ctx.dist(e) < (args.only === undefined ? c.attackSearchRange : 200) && ok(e))
+    const find = () => nearest(e => !swims(e)) || nearest(() => true)
     let e = find()
     while (!e && args.only === undefined && await explore(args, target, token)) e = find()
     if (!e && skip.size) throw ctx.fail(`could not get to any ${target} (${skip.size} tried)`, { reply: { msg: 'cant' } })
@@ -455,7 +457,7 @@ function combatCommands (ctx, actions, tasks) {
     await ctx.equipWeapon()
     bot.pathfinder.setGoal(new goals.GoalFollow(e, c.chaseDistance), true)
     // gave up on when it gets no closer and lands no hit for a while: then the next one (it used to follow it until the order timed out)
-    let best = Infinity; let progressAt = Date.now(); let wetSince = 0; let walked = false
+    let best = Infinity; let progressAt = Date.now(); let wetSince = 0; let walked = false; let waits = false
     while (true) {
       check(token)
       const id = e.id
@@ -463,9 +465,13 @@ function combatCommands (ctx, actions, tasks) {
       if (!e || !e.isValid) return
       const d = ctx.dist(e)
       if (d < best - 1) { best = d; progressAt = Date.now() }
-      const wades = d < c.hitRange && c.meat[target] && ctx.isWater(bot.blockAt(e.position)) // its meat would drift off: waits for it to come out, for a while
-      if (wades) wetSince = wetSince || Date.now()
-      if (d < c.hitRange && !(wades && Date.now() - wetSince < c.wadeMs)) { await ctx.hit(e); progressAt = Date.now() } // no sword sweep next to a player
+      // An animal in the water comes out by itself: waits for it on dry ground, for a while
+      if (swims(e) && (waits || d < c.wadeRange || bot.entity.isInWater) && Date.now() - (wetSince = wetSince || Date.now()) < c.wadeMs) {
+        if (!waits) { waits = true; log('combat', `the ${target} is in the water, waiting for it to come out`); bot.pathfinder.setGoal(null) }
+        await dryFirst(token); progressAt = Date.now(); await sleep(c.swingMs); continue
+      }
+      if (waits) { waits = false; best = Infinity; progressAt = Date.now(); bot.pathfinder.setGoal(new goals.GoalFollow(e, c.chaseDistance), true) }
+      if (d < c.hitRange) { await ctx.hit(e); progressAt = Date.now() } // no sword sweep next to a player
       if (Date.now() - progressAt > c.chaseStuckSec * 1000 && !walked) { // following alone does not get it there (up a bank, through a gate): the way with all means
         walked = true; const p = e.position.floored()
         try { await smartGoto(new goals.GoalNear(p.x, p.y, p.z, 2), token) } catch (err) { check(token) }
@@ -590,7 +596,8 @@ function foodCommands (ctx, actions, tasks) {
         out.push({ kind: how.pick ? 'pick' : 'dig', pos: p, b, free: !(under && under.name === 'farmland') && !ctx.isProtected(p) })
       }
     }
-    return out.sort((a, b) => a.pos.distanceTo(me) - b.pos.distanceTo(me))
+    const swims = s => s.kind === 'animal' && ctx.isWater(bot.blockAt(s.pos)) // last: by then it is mostly on land again
+    return out.sort((a, b) => swims(a) - swims(b) || a.pos.distanceTo(me) - b.pos.distanceTo(me))
   }
 
   async function take (s, args, token) {

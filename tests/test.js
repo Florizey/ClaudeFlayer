@@ -1267,6 +1267,18 @@ CASES['swimming allowed, it is in the water and the fish fell onto the bank: cli
   t.world({ set: { pool: true, pos: [4.5, 63, 0.5], inWater: true, onGround: false, shore: [3.5, 64, 0.5] } }); t.chat('P', 'yes')
   await t.idle(); t.is(t.got, { salmon: 2 }) // every animal of this world drops two
 }
+CASES['an animal in the water: waits on dry ground until it comes out, the one on land first'] = async t => {
+  const water = []; for (let x = 8; x <= 16; x++) for (let z = -4; z <= 4; z++) water.push([x, 63, z, 'water'], [x, 64, z, 'water'])
+  t.world({ blocks: water, mobs: [['cow', 11, 'beef'], ['cow', 4, 'beef']] }); t.ask('kill 2 cows')
+  await t.until(async () => (await t.info()).inv.beef, 10000); await sleep(10000) // before, it hit the one in the water after 8 seconds
+  const now = await t.info(); t.is(now.inv.beef, 2); t.is(Number(now.at.split(',')[0]) < 8, true) // only the one on land is dead, the bot did not go in
+  t.world({ mobTo: ['cow', [5, 64, 0]] }); await t.idle(); t.is(t.got, { beef: 4 })
+}
+CASES['a fish never comes out of the water: is hit at once'] = async t => {
+  const water = []; for (let x = 4; x <= 10; x++) for (let z = -3; z <= 3; z++) water.push([x, 63, z, 'water'], [x, 64, z, 'water'])
+  t.world({ blocks: water, mobs: [['salmon', 5, 'salmon', false]] }); t.ask('kill 1 salmon'); await t.asked('swim')
+  const from = Date.now(); t.chat('P', 'yes'); await t.until(async () => (await t.info()).inv.salmon, 15000); t.is(Date.now() - from < 6000, true)
+}
 CASES['a drop in the water: takes it from the bank, leaves it when it floats further out'] = async t => {
   const pool = []; for (let x = 4; x <= 10; x++) for (let z = -3; z <= 3; z++) pool.push([x, 63, z, 'water'], [x, 62, z, 'water'])
   t.world({ blocks: [...pool, [3, 63, 0, 'stone'], [3, 63, 1, 'stone'], [3, 63, -1, 'stone']], item: ['bread', 1, [7.5, -0.5, 0.5]] }); t.has(await t.cmd('collect', { item: 'bread' }), '1 out of reach')

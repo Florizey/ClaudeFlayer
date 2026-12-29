@@ -146,6 +146,7 @@ function createBot () {
     if (m.blocks) for (const [x, y, z, n] of m.blocks) blocks.set(`${x},${y},${z}`, n)
     // blocks that change while the bot watches: [x, y, z, new name], in the order the server sends them
     if (m.change) for (const [x, y, z, n] of m.change) { const p = new Vec3(x, y, z); const old = bot.blockAt(p); blocks.set(K(p), n); bot.emit('blockUpdate', old, bot.blockAt(p)) }
+    if (m.mobTo) for (const e of Object.values(bot.entities)) if (e.name === m.mobTo[0]) e.position = new Vec3(...m.mobTo[1])
     if (m.mobs) for (const [n, x, drop, fenced, baby] of m.mobs) { const known = registry.entitiesByName[n]; const e = { id: ++ids, type: known.type, kind: known.category, name: n, position: new Vec3(x, 64, 0), height: 1, isValid: true, hp: 1, drop, fenced, metadata: { 15: !!baby, 16: !!baby } }; bot.entities[e.id] = e }
     if (m.chase) { const step = m.chase; const t = setInterval(() => { const e = Object.values(bot.entities).find(x => x.name === 'creeper'); if (!e) return clearInterval(t); const d = bot.entity.position.minus(e.position); if (d.norm() < 16 && d.norm() > 1) e.position = e.position.plus(d.normalize().scaled(step)) }, 100) } // the creeper follows, this many blocks each 100 ms
     if (m.gone && bot.vehicle && bot.vehicle.name === m.gone) { bot.vehicle = P.vehicle = null } // the boat broke

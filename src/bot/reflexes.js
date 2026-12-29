@@ -366,7 +366,7 @@ function createReflexes (ctx) {
     const pos = [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)]
     const pond = kind === 'water' && pondAround(pos)
     if (pond) {
-      ctx.memory.addDanger({ kind, pos: pond.pos, r: pond.r, minutes: d.minutes, cost: d.cost, wet: true })
+      ctx.memory.addDanger({ kind, pos: pond.pos, r: pond.r, minutes: d.minutes, cost: d.waterCost, wet: true })
       return log('danger', `${why}: avoiding the water around ${pond.pos.join(' ')} (radius ${pond.r}) for ${d.minutes} min`)
     }
     ctx.memory.addDanger({ kind, pos, r: d.radius, minutes: d.minutes, cost: d.cost })
@@ -393,13 +393,17 @@ function createReflexes (ctx) {
     return { pos: [Math.round(mx), y, Math.round(mz)], r }
   }
   // nearest dry standing spot: solid, not liquid, two free non-water blocks above, outside danger zones
-  function findDryLand (radius) {
-    const bot = B()
-    const spots = bot.findBlocks({ matching: b => b.boundingBox === 'block' && !/magma|cactus|lava|fire|ice/.test(b.name) && !isWater(b), maxDistance: radius, count: 400 })
+  // toward: a place it wants to get to, a bank on that side comes first; climb: only what it can climb onto from the water it is in: ground
+  // as high as the water, a block more is too high
+  function findDryLand (radius, { toward = null, climb = false } = {}) {
+    const bot = B(); const me = bot.entity.position; let top = Math.floor(me.y); while (climb && isWater(bot.blockAt(new ctx.Vec3(Math.floor(me.x), top + 1, Math.floor(me.z))))) top++
+    const far = p => p.distanceTo(me) + (toward ? 0.7 * p.distanceTo(toward) : 0)
+    const spots = bot.findBlocks({ matching: b => b.boundingBox === 'block' && !/magma|cactus|lava|fire|ice/.test(b.name) && !isWater(b), maxDistance: radius, count: climb ? 4000 : 400 }) // the nearest are the walls under water
     return spots
+      .filter(p => !climb || p.y <= top)
       .filter(p => [1, 2].every(dy => { const b = bot.blockAt(p.offset(0, dy, 0)); return b && b.boundingBox === 'empty' && !isWater(b) && !/lava|fire/.test(b.name) }))
       .filter(p => !ctx.memory.dangerCost(p.offset(0, 1, 0)))
-      .sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position))[0]
+      .sort((a, b) => far(a) - far(b))[0]
   }
   let surfacing = null // { t, y } when the surface reflex began
   async function getOutOfWater (why = 'fell into the water during a task') {
@@ -468,7 +472,7 @@ function createReflexes (ctx) {
     ctx.setMoves({})
     ctx.endReflex(bot.entity.isInWater ? 'could not reach dry land' : 'on dry land')
   }
-  let inWaterSince = 0
+  let inWaterSince = 0; let idleWaterAt = null
   let acrossByHand = false // movement.js is swimming to the other side: leave it alone while it has air
   function waterAndHoles () {
     const bot = B(); const d = M().dangers
@@ -485,7 +489,8 @@ function createReflexes (ctx) {
     // idle (no task, no order to swim) in the water for a while: an order ended there, or it was pushed in. Out, too
     // (a hop above the water while it swims does not count as out)
     if (bot.entity.isInWater && !t && !r && !ctx.swimAllowed()) {
-      inWaterSince = inWaterSince || Date.now()
+      // following a player across, and getting on: on purpose
+      if (!inWaterSince || (bot.pathfinder.isMoving() && onPurpose(p) && p.distanceTo(idleWaterAt) > 1)) { inWaterSince = Date.now(); idleWaterAt = p.clone() }
       if (Date.now() - inWaterSince < d.idleWaterMs) return false
       inWaterSince = 0; bg(getOutOfWater('in the water while idle')); return true
     }
@@ -641,6 +646,7 @@ function createIdle (ctx) {
   let patrolIndex = 0
   let still = null // following, but not getting anywhere since: { pos, t }
   let lost = null // no player in view: { target, movedAt, said }
+  let gone = null // could not be followed, went there with all means: { pos: where they stood, until: not again before, waitMs }
 
   // After an order the bot may be far away: go to where that player was last seen; not there: ask them to come
   // closer (once). The tick keeps looking, and reflexes keep defending the bot meanwhile.
@@ -722,9 +728,18 @@ function createIdle (ctx) {
           const p = ctx.nearestPlayer(a.range || cfg.followRange || 48)
           if (!p) { following = null; seekPlayer(bot); continue }
           lost = null
-          // fallen into a hole or cave: it cannot follow, so it digs a staircase up
+          // fallen into a hole or cave: it cannot follow, so it digs a staircase up. Otherwise (a river with steep banks, a wall of earth)
+          // it goes to them like for "come", with all it knows. In vain: again only once they moved on, or after a while, longer each time
           if (following !== p.id || ctx.dist(p) < (a.distance || 3) + 3 || !still || still.pos.distanceTo(bot.entity.position) > 1) still = { pos: bot.entity.position.clone(), t: Date.now() }
-          else if (Date.now() - still.t > (cfg.climbAfterSeconds || 8) * 1000) { still = null; following = null; if (ctx.trapped()) { ctx.startTask('climb'); return } }
+          else if (Date.now() - still.t > (cfg.reachAfterSeconds || 3) * 1000) {
+            const long = Date.now() - still.t > (cfg.climbAfterSeconds || 8) * 1000
+            if (ctx.trapped()) { if (long) { still = null; following = null; ctx.startTask('climb'); return } } else {
+            const same = gone && gone.pos.distanceTo(p.position) < (a.distance || 3)
+            if (p.username && !(same && Date.now() < gone.until)) {
+              const waitMs = same ? gone.waitMs * 2 : (cfg.reachAgainSeconds || 30) * 1000; gone = { pos: p.position.clone(), until: Date.now() + waitMs, waitMs }
+              log('idle', `cannot follow ${p.username} on foot, going there with all means`); still = null; following = null; ctx.startTask('come', { player: p.username, range: a.distance || 3 }); return
+            } }
+          }
           // its last way ended too far away (the pathfinder plans again only when they move): set off again
           if (following === p.id && ctx.dist(p) > (a.distance || 3) + 1.5 && Date.now() - still.t > 900 && Date.now() - setOff > 1500) following = null
           if (following !== p.id) { setOff = Date.now(); following = p.id; bot.pathfinder.setGoal(new goals.GoalFollow(p, a.distance || 3), true) }

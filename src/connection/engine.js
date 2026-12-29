@@ -64,6 +64,25 @@ function swimFix (bot) {
     }
   })
 }
+// Building with step blocks. The library shortens a new way to where the bot is, and then often began with "place one below yourself" while
+// the bot stood beside that column: the pillar grew next to it, it dug it away and began again. First into the column.
+// And after a block to the side it goes back to where it stood, height included: once on top of a pillar it never got there, rocked to
+// and fro and planned no way any more. Only the place on the map counts, and only while it is close.
+const TOWER = { inside: 0.35, back: 1.5 } // blocks from the middle that count as in the column; further away than this from where it stood: goes on from here
+function towerFix (bot) {
+  bot.on('path_update', ({ path }) => {
+    if (!path || !path.length) return
+    for (const n of path) for (const q of n.toPlace || []) {
+      if (!q.returnPos || q.returnPos.live) continue
+      const { x, z } = q.returnPos
+      const live = { live: true, clone: () => live, offset: (dx, dy, dz) => { const me = bot.entity.position; const far = Math.hypot(me.x - x - dx, me.z - z - dz) > TOWER.back; return far ? me.clone() : new Vec3(x + dx, me.y, z + dz) } }
+      q.returnPos = live
+    }
+    const first = path[0]; const up = (first.toPlace || []).find(q => q.jump); const me = bot.entity.position
+    if (!up || Math.max(Math.abs(me.x - up.x - 0.5), Math.abs(me.z - up.z - 0.5)) <= TOWER.inside) return
+    path.unshift(Object.assign(Object.create(Object.getPrototypeOf(first)), first, { x: up.x + 0.5, y: up.y + 1, z: up.z + 0.5, toBreak: [], toPlace: [] }))
+  })
+}
 // Riding: the server sends who sits in a boat now. The library only reads who got in, so the bot thought it still sat in a boat
 // it had left, or one that was gone. And it sends no position for who sits in one: they are where the boat is, not where they got in.
 function rideFix (bot) {
@@ -145,13 +164,30 @@ function digTimeFix (registry) {
     if (material) b.material = material
   }
 }
+// 1.20.6: the library knows only the first variant of every recipe, so sticks, tables and tools were possible with oak only. The recipes
+// are the same as in 1.20.4: taken from there by name, the numbers of the items differ
+function recipeFix (registry) {
+  if (registry.version.minecraftVersion !== '1.20.6') return
+  const full = require('minecraft-data')('1.20.4')
+  const own = id => { const item = full.items[id] && registry.itemsByName[full.items[id].name]; return item ? item.id : undefined }
+  let known = true
+  const part = x => { if (Array.isArray(x)) return x.map(part); if (x === null || x === undefined || x === -1) return x; const id = own(typeof x === 'object' ? x.id : x); if (id === undefined) known = false; return typeof x === 'object' ? { ...x, id } : id }
+  for (const [id, list] of Object.entries(full.recipes)) {
+    const item = own(id); if (item === undefined || list.length <= (registry.recipes[item] || []).length) continue
+    const mine = []
+    for (const recipe of list) { known = true; const r = Object.fromEntries(Object.entries(recipe).map(([k, x]) => [k, part(x)])); if (known) mine.push(r) }
+    if (mine.length > (registry.recipes[item] || []).length) registry.recipes[item] = mine
+  }
+}
 function createBot (options) {
   const bot = mineflayer.createBot(options)
   bot.loadPlugin(pathfinder)
   bot.loadPlugin(toolFix)
   bot.loadPlugin(bot => digTimeFix(bot.registry))
+  bot.loadPlugin(bot => recipeFix(bot.registry))
   bot.loadPlugin(goalFix)
   bot.loadPlugin(swimFix)
+  bot.loadPlugin(towerFix)
   bot.loadPlugin(rideFix)
   bot.loadPlugin(boatFloor)
   bot.loadPlugin(edgeFix)
@@ -189,4 +225,4 @@ async function detect ({ host, port }) {
   return choose(answer.version)
 }
 
-module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, goalFix, swimFix, rideFix, boatFloor, edgeFix, digTimeFix }
+module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, goalFix, swimFix, rideFix, boatFloor, edgeFix, digTimeFix, recipeFix, towerFix }

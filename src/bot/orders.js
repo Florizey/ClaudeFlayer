@@ -231,7 +231,7 @@ module.exports = function createOrders (ctx) {
           log('progress', `${name(o)} ${position(o)} ${short(step)} failed: ${why}`)
           if (o.short && !e.ends && !e.told) { o.partial = o.short; return { text: why } } // the rest cannot be had
           if (e.told || e.ends) { end(o, 'failed', why); return null } // the player knows
-          if (e.reply && ['need', 'needTool'].includes(e.reply.msg)) { if (await waitForItem(o, e.reply)) continue; return null }
+          if (e.reply && e.reply.msg === 'need') { if (await waitForItem(o, e.reply)) continue; return null }
           if (e.reply) { say(template(e.reply.msg, e.reply)); end(o, 'failed', why); return null }
           if (++tries >= ORD().stepTries || e.final) return { text: `step ${position(o)} ${short(step)}: ${why}` }
           await sleep(500)
@@ -329,7 +329,7 @@ module.exports = function createOrders (ctx) {
   let lastCommandAt = Date.now()
 
   // An error that already knows what to tell the player: reply = { msg, item }; told = the player knows; ends = the order is over
-  const fail = (text, { reply, told, ends } = {}) => Object.assign(new Error(text), { reply, told, ends })
+  const fail = (text, { reply, told, ends, noTool } = {}) => Object.assign(new Error(text), { reply, told, ends, noTool })
   function check (token) { if (token.cancelled) throw new Error(`cancelled (${token.reason})`) }
   function stopMotion () {
     const bot = ctx.bot

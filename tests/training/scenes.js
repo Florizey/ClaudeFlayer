@@ -437,7 +437,39 @@ const bare = (level, ore, item, sec, give = []) => ({ level, group: 'bare', sec,
 }, check: all(got(n, ...[].concat(item)), silent) } } })
 const BARE = { bareStone: bare(5, 'stone', ['cobblestone', 'stone'], 300), bareIron: bare(5, 'iron', 'raw_iron', 600), bareGold: bare(5, 'gold', 'raw_gold', 1200), bareDiamond: bare(5, 'diamond', 'diamond', 1200) }
 
+// ---- water between player and bot: swims when the way round takes longer, stays dry when it is about as quick
+const across = (say, build, { dry = false, within = 5, ...more } = {}) => ({ level: 3, group: 'swim', sec: 90, make: r => ({
+  say: say ? [say] : [], ...(say === 'come here' ? {} : { open: true }),
+  setup: async s => {
+    await s.arena(); await build(s, r); await s.put(s.P, s.at(-8, 0, 0)); await s.put(s.W, s.at(12, 0, 0))
+    for (const o of ['walk_on_water_one_cm', 'walk_under_water_one_cm', 'swim_one_cm']) { await s.rc(`scoreboard objectives add t${o} minecraft.custom:minecraft.${o}`); await s.rc(`scoreboard players set ${s.W} t${o} 0`) }
+  },
+  check: Object.assign(async s => {
+    let bad = await near(within)(s); for (const end = Date.now() + (say === 'come here' ? 0 : 40000); bad && Date.now() < end; bad = await near(within)(s)) await s.sleep(1000)
+    let wet = 0; for (const o of ['walk_on_water_one_cm', 'walk_under_water_one_cm', 'swim_one_cm']) wet += (await s.score(s.W, `t${o}`) || 0) / 100
+    return bad || (dry && wet > 0.5 ? `${wet.toFixed(1)} blocks through the water, the way round was as short` : null)
+  }, { stays: true })
+}), ...more })
+const side = r => r.pick([-1, 1])
+const SWIM = {
+  swimFar: across('come here', (s, r) => s.channel('water', side(r) * r.int(24, 34), { x: 0, wide: r.int(3, 5) })),
+  swimWide: across('come here', (s, r) => s.channel('water', null, { x: -4, wide: r.int(8, 12) })),
+  swimNear: across('come here', (s, r) => s.channel('water', r.int(-2, 1), { x: 0, wide: r.int(3, 6) }), { dry: true }),
+  swimGorge: across('come here', (s, r) => s.channel('water', null, { x: 0, wide: r.int(3, 5), low: r.int(2, 5) })),
+  swimFollow: across('follow me', (s, r) => s.channel('water', null, { x: 0, wide: r.int(3, 6), low: r.int(2, 8) }), { within: 10 }),
+  swimIdle: across(null, (s, r) => s.channel('water', null, { x: 0, wide: r.int(3, 6), low: r.int(2, 8) }), { within: 10 })
+}
+
+// it swims in a pool or river, the bank is so many blocks above the water: gets out by itself, steps or not
+const bank = (lows, wall) => ({ level: 3, group: 'swim', sec: 90, make: r => { const low = r.pick(lows); return {
+  say: ['come here'], setup: async s => {
+    await s.arena(); await s.channel('water', null, { x: 0, wide: r.int(4, 6), low }); if (wall !== 'dirt') for (const x of [-1, -2]) await s.fill(s.at(x, -4 - low, -16), s.at(x, -1, 16), wall)
+    if (r() < 0.5) await s.give(s.W, 'stone_pickaxe'); await s.put(s.P, s.at(-8, 0, 0)); await s.put(s.W, s.at(2, -2 - low, r.int(-6, 6)))
+  }, check: near(5) } } })
+Object.assign(SWIM, { bankLow: bank([0, 1], 'dirt'), bankHigh: bank([2, 3, 5], 'dirt'), bankStone: bank([1, 2, 4], 'stone') })
+
 const KINDS = {
+  ...SWIM,
   ...BULK, ...BARE, woodSearch,
   ...FOOD,
   ...SLEEP,

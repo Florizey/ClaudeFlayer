@@ -116,6 +116,8 @@ module.exports = {
   idle: {
     startAfterSeconds: 5,
     climbAfterSeconds: 8, // cannot follow and is in a hole or cave: dig a staircase up
+    reachAfterSeconds: 3, // cannot follow, but is in no hole: goes there with all means
+    reachAgainSeconds: 30, // went to a player it cannot follow, in vain: again after so long, twice as long every time
     followRange: 48, // followNearestPlayer looks this far (an action's own range wins)
     actions: [
       { type: 'followNearestPlayer', distance: 7 }
@@ -153,7 +155,8 @@ module.exports = {
       parts: /_planks$|^stick$/, // made on the way when missing
       gather: /^(?!stripped_)\w+_log$/, // cut by itself when missing
       common: /^cobblestone$/, // of parts that do the same: this one, found everywhere, not the one from deep down
-      gatherRounds: 3
+      smelt: { iron_ingot: 'iron_ore', gold_ingot: 'gold_ore', copper_ingot: 'copper_ore' }, // missing: digs the ore and melts it
+      gatherRounds: 6 // so often it goes for something that is missing
     },
     craftRetries: 3, craftSettleMs: 150, // a run that made nothing (ingredients left in the grid) is done again, this many times
   },
@@ -164,7 +167,10 @@ module.exports = {
   // Mining and gathering: the defaults for every block. A task with `blocks` (wood) overrides them for its blocks.
   mining: {
     searchRadius: 32, // look for blocks this far away (max= on the command overrides)
-    makeTools: ['wooden', 'stone'], // what drops nothing by hand (stone, ores): it makes itself the first of these that will do
+    // Many blocks: makes a better tool first when that saves time. makeSec: what one takes to make when it has everything, and when it
+    // has to get that first; uses: how many blocks it lasts; gain: only when it is done in this share of the time; every: looks again after so many
+    better: { from: 24, every: 32, gain: 0.8, makeSec: { have: 8, wooden: 30, stone: 60, iron: 420 }, uses: { wooden: 59, stone: 131, iron: 250, diamond: 1561 } },
+    makeTools: ['wooden', 'stone', 'iron', 'diamond'], // what drops nothing by hand (stone, ores): it makes itself the first of these that will do
     groups: { // one word, several blocks: the nearest one of any kind
       wood: /^(?!stripped_)\w+_log$/, leaves: /_leaves$/,
       coal_ore: /^(deepslate_)?coal_ore$/, iron_ore: /^(deepslate_)?iron_ore$/, copper_ore: /^(deepslate_)?copper_ore$/,

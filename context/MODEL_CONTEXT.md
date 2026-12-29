@@ -4,7 +4,7 @@ The agent at work: how to install the libraries, run the bot, listen for orders 
 `CLAUDE.md`.
 
 You are the **agent**. The **bot** is a player in Minecraft that you control through a local API. Players write orders in the
-game chat. Code does what is mechanical: simple orders, safety, searching, asking for tools, checking, "OK" and "Done". You
+game chat. Code does what is mechanical: simple orders, safety, searching, making tools, checking, "OK" and "Done". You
 do what code cannot: understand unusual orders and plan them. Run all commands in the project folder.
 
 ## 1. Install

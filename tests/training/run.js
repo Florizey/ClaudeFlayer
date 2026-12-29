@@ -127,10 +127,12 @@ class Scene {
   pool (dx, dz) { return this.fill(this.at(dx, -4, dz), this.at(dx + 8, -1, dz + 8), 'water') }
   async pondUnder (who) { const p = (await this.pos(who)).map(Math.floor); await this.fill([p[0] - 2, p[1] - 4, p[2] - 2], [p[0] + 2, p[1] - 1, p[2] + 2], 'water') }
   // across the yard between player and worker; bridge: where it can be crossed, null: nowhere
-  async channel (liquid, bridge) {
-    await this.fill(this.at(5, -3, -40), this.at(7, 6, 40), 'air'); await this.fill(this.at(4, -4, -40), this.at(8, -4, 40), 'stone'); await this.fill(this.at(5, -3, -40), this.at(7, -1, 40), liquid)
-    for (const x of [4, 8]) await this.fill(this.at(x, -3, -40), this.at(x, -1, 40), 'stone')
-    if (bridge !== null) await this.fill(this.at(5, -1, bridge), this.at(7, -1, bridge + 1), 'stone')
+  // x: where it begins; wide: blocks across; low: its surface lies so far below the ground, between steep banks
+  async channel (liquid, bridge, { x = 5, wide = 3, low = 0 } = {}) {
+    const end = x + wide - 1; const top = -1 - low
+    await this.fill(this.at(x, top - 2, -40), this.at(end, 6, 40), 'air'); await this.fill(this.at(x - 1, top - 3, -40), this.at(end + 1, top - 3, 40), 'stone'); await this.fill(this.at(x, top - 2, -40), this.at(end, top, 40), liquid)
+    for (const side of [x - 1, end + 1]) await this.fill(this.at(side, top - 2, -40), this.at(side, -1, 40), low ? 'dirt' : 'stone')
+    if (bridge !== null) await this.fill(this.at(x, -1, bridge), this.at(end, -1, bridge + 1), 'stone')
   }
   // a house of a player: must stand unchanged at the end; a copy hangs high above to compare with
   async hut (dx, dz) {

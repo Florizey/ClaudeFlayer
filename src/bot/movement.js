@@ -46,10 +46,14 @@ const settings = {
   gotoRange: 1, // goto x y z stops this close (player= uses comeRange)
   reachTries: 4, // go after a player who keeps walking this many times
   // nothing found within the search range: walk this far away from players and builds and look again, `steps` times
-  explore: { steps: 5, blocks: 10, walkTimeoutMs: 12000, lookMs: 700 },
+  // far: for blocks on the surface (wood, sand ...): straight on until it finds some. Calculated on 2100 places without a tree in sight:
+  // straight on finds one the soonest (95 % within 350 blocks), a new direction every time by far the latest; 50 blocks do for half of them
+  explore: { steps: 5, blocks: 10, walkTimeoutMs: 12000, lookMs: 700, far: { steps: 100, blocks: 16, lookMs: 300 } },
   giveRange: 2, // distance to a player when handing items over
   // ---- water, lava, holes. Lava and fire are never walked through (pathfinder blocksToAvoid).
-  waterCost: 40, // extra cost of each water step: routes go around water when they can
+  // extra cost of each water step, in steps on land: swimming takes about twice as long. So it stays dry when the way round is about as
+  // quick, and swims when the way round takes longer
+  waterCost: 2,
   swimMs: 7000, // swimming somewhere by hand (a floating item, the bank) takes no longer than this
   waterCostSwim: 1, // ...once the player said yes to the swimming question (swim)
   maxDropDown: 3, // highest drop it walks down on purpose; also no long drops into water
@@ -61,6 +65,7 @@ const settings = {
     radius: 2, // blocks around the spot
     minutes: 30, // how long a zone lasts
     cost: 60, // extra path cost of every step inside a zone (avoided when possible, not forbidden)
+    waterCost: 3, // the same for water it fell into: a little further away from it, still across when that is quicker
     fallBlocks: 4, // a fall this deep during a task marks the edge it fell from
     landRadius: 16, // how far it looks for dry land after falling into water
     getOutMs: 20000, digOutMs: 60000, // gives up swimming out after this long; while it digs steps out of the water, after this long
@@ -79,6 +84,7 @@ const settings = {
     quick: true, // digs on without waiting for the server's answer to every block, and while it walks
     putBack: 4, doubtMs: 15000, // put back so often by the server on one step: digs the blocks there again, and waits for its answers for so long
     lavaCost: 60, // a step right beside lava
+    digAfloat: 5, // digging while it swims takes so many times as long: rather swims on to a bank of earth than through stone by hand
     depth: 3, // always at least this many blocks down, whatever it digs
     places: 8, // no safe staircase here (water): go to dry ground nearby and try again, this many times (2 each)
     maxNodes: 40000, // how long to think about one route
@@ -345,7 +351,8 @@ function staircases (ctx) {
           if (!wade && !floorAt(m.floor)) continue
           if (wade) { m.swim = true; m.clear = m.clear.filter(q => !q.equals(m.to)) }
           let c = wade ? 2.5 : 1; const digs = []
-          for (const q of m.clear) { const x = costOf(q); if (x) { c += x; digs.push(q) } if (c === Infinity) break }
+          const slow = swims(node.p) ? C().digAfloat : 1 // it has no ground under its feet
+          for (const q of m.clear) { const x = costOf(q); if (x) { c += x * slow; digs.push(q) } if (c === Infinity) break }
           if (c === Infinity) continue
           // nor onto a block this plan has dug away before
           let gone = false
@@ -779,7 +786,12 @@ function walking (ctx, stairs) {
     if (stairs.underground() && !(target && target.y < stairs.route().entry[1] - 1)) await stairs.climbOut(token)
     // in a hole or cave: dig a staircase out instead of piling up blocks
     const getOut = async () => {
-      if (bot.entity.isInWater && !swam && (swam = await swimOut(token))) return true // once: its way may lead through that water
+      if (bot.entity.isInWater && !swam) { // once: its way may lead through that water
+        swam = true
+        if (await swimOut(token, target)) return true
+        // every bank is too high to climb: digs steps, on the side where it wants to go
+        if (target && !dug && !base.dig && !base.scaffold && bot.entity.isInWater) { dug = true; if (await stairs.digTo(goal, target, token)) return true }
+      }
       if (await downFromTree(token, !!target && target.y > bot.entity.position.y + 1)) return true
       if (climbed || (target && target.y < bot.entity.position.y - 1) || !stairs.trapped()) return false
       climbed = true
@@ -859,8 +871,9 @@ function walking (ctx, stairs) {
     } finally { bot.clearControlStates() }
   }
   let triedOut = 0 // it did not get out here: not over and over at the same bank
-  async function swimOut (token) {
-    const bot = B(); const land = Date.now() - triedOut > 15000 && ctx.dryLand(S('movement').dangers.landRadius)
+  // toward: where it wants to go, that side comes first
+  async function swimOut (token, toward = null) {
+    const bot = B(); const land = Date.now() - triedOut > 15000 && ctx.dryLand(S('movement').dangers.landRadius, { toward, climb: true })
     if (!land) return false
     triedOut = 0
     log('move', `in the water, swimming to dry land at ${key(land)}`)
@@ -990,11 +1003,13 @@ function walking (ctx, stairs) {
     return false
   }
   // in: args of a task that found nothing → out: true after moving on (look again), false when all steps are used.
-  // First to a place where it saw some before; else it walks away from players, their places, their builds and where it already looked; without any, in a random direction. The step count is
+  // First to a place where it saw some before; else it walks away from players, their places, their builds and where it already looked; without any, in a random direction.
+  // Blocks on the surface: straight on in that direction, much further. The step count is
   // kept in args, so a task restarted after a reflex goes on counting.
   async function explore (args, what, token) {
     const bot = B()
-    const s = S('movement').explore
+    const far = !!args.block && !/_ore$|^ancient_debris$/.test(args.block) // ores: a tunnel comes next, see prospect
+    const s = { ...S('movement').explore, ...(far ? S('movement').explore.far : {}) }
     if (await recall(args, token)) return true
     args.exploreStep = args.exploreStep || 0
     if (args.exploreStep >= s.steps) return false
@@ -1013,15 +1028,20 @@ function walking (ctx, stairs) {
     let ax = 0; let az = 0 // sum of the pushes away from each of them, the nearest pushes most
     for (const p of avoid) { const dx = from.x - p.x; const dz = from.z - p.z; const d2 = Math.max(1, dx * dx + dz * dz); ax += dx / d2; az += dz / d2 }
     const known = Math.hypot(ax, az) > 1e-6
-    for (let i = 1; i <= 3; i++) { // blocked: try again, less strict about the direction each time
-      const angle = known ? Math.atan2(az, ax) + (Math.random() - 0.5) * (Math.PI * 2 / 3) * i : Math.random() * Math.PI * 2
-      const goal = new goals.GoalNearXZ(Math.floor(from.x + Math.cos(angle) * s.blocks), Math.floor(from.z + Math.sin(angle) * s.blocks), 1)
-      const walk = bot.pathfinder.goto(goal).catch(() => {})
+    const away = known ? Math.atan2(az, ax) + (Math.random() - 0.5) * (Math.PI * 2 / 3) : Math.random() * Math.PI * 2
+    if (far && args.heading === undefined) args.heading = away
+    const wetAt = (x, z) => { for (let y = Math.floor(from.y) + 20; y > from.y - 30; y--) { const b = bot.blockAt(v(x, y, z)); if (b && ctx.isWater(b)) return true; if (b && b.boundingBox === 'block') return false } return false }
+    for (let i = 0, walks = 0; i < 8 && walks < 3; i++) { // blocked, or a lake: turns a little more to one side, then to the other, and keeps that direction
+      const angle = far ? args.heading + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 4 : i ? away + (Math.random() - 0.5) * (Math.PI * 2 / 3) * i : away
+      const [x, z] = [Math.floor(from.x + Math.cos(angle) * s.blocks), Math.floor(from.z + Math.sin(angle) * s.blocks)]
+      if (far && i < 7 && wetAt(x, z)) continue
+      walks++
+      const walk = bot.pathfinder.goto(new goals.GoalNearXZ(x, z, 1)).catch(() => {})
       let timer
       await Promise.race([walk, new Promise(resolve => { timer = setTimeout(resolve, s.walkTimeoutMs) })])
       clearTimeout(timer)
       check(token)
-      if (bot.entity.position.distanceTo(from) >= s.blocks / 2) break
+      if (bot.entity.position.distanceTo(from) >= s.blocks / 2) { if (far) args.heading = angle; break }
       ctx.stopMotion()
     }
     await sleep(s.lookMs) // the server sends the new surroundings

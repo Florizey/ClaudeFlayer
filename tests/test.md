@@ -288,9 +288,25 @@ the day wait for each other.
 the nearest is taken, and with a bed inside a house. By day, without a bed or with all of them taken it says why it can't. It gets up in the
 morning, for an order and when it is in danger.
 
+### 21. Water
+
+Status: open (2026-12-29), nearly done; the scoring orders are missing. Training, before → after: wide water 31 → 12 s; three stone banks it
+never got out of 0 → 3 of 3; follows across gorges of 2 to 8 blocks, without an order 6 → 12 of 12, with one 11 → 11 of 12. No deaths.
+
+In the owner's words: "The bot can go through the water when going alternatively will take longer. The rule 'avoid water' is used to
+excessively avoid falling into water when it can be avoided and is not necessary." "right now the bot can't follow me because of the
+water that separates us." "teach the bot how to move in the water and get out of it."
+
+- Swims when the way round takes longer, stays dry when it is about as short.
+- Comes and follows across rivers, lakes and gorges, also when it follows by itself without an order.
+- Gets out of the water at low, high and stone banks, with and without tools.
+
+Scenes: `--kinds=swim`. **Success:** 95 % of the scoring orders, no deaths, and never wet where the way round is as short.
+
 ### 15. Tools without a question
 
-Status: open (2026-12-29). Order of work: 15, 16, 17, 18, 19, 20. This one comes first because all the others need it.
+Status: open (2026-12-29), the scoring orders are missing. Training, before → after: with nothing in the inventory 8 → 16 of 16, wood
+out of sight 13 → 16 of 16, 60 other orders 96.7 → 98.3 %. Order of work: 15, 16, 17, 18, 19, 20. This one comes first because all the others need it.
 
 Remove the "ask for an instrument before gathering items". The bot crafts an instrument if it needs one, without any confirmation and
 without flooding the chat.
@@ -306,6 +322,10 @@ with no question and no message between "OK" and "Done".
 ### 16. Large quantities
 
 Status: open (2026-12-29).
+
+Known (2026-12-29): on a step block built out to the side, high up, the bot dug its pillar away and could not come down (tall trees, 1 of
+48). It now goes back onto the pillar first. No case in `tests/test.js`: the made-up world lets it walk on air. Watch `tall` and `wood*s`.
+Logs it cannot reach are tried again and again, up to 37 times in an order of 2 stacks.
 
 Train the bot on large quantity orders: 10 to 20 stacks of one item. Start with stone and wood. What is learned with those two should
 help afterwards with large quantities of items that are more difficult to gather, like iron.

@@ -40,7 +40,8 @@ function examine ({ log, trace, deaths = 0 }) {
       last = p; lastAt = t
     } else if (/^MOVED/.test(text)) {
       const p = place(text); if (last && p && Math.hypot(...p.map((v, i) => v - last[i])) <= LIMITS.near) { if (!pulls++) firstPull = t } else { ground = null; last = p }
-    } else if (/^DUG/.test(text)) { if (t - busy[busy.length - 1] <= LIMITS.digGap * 1000) digging.add(t); busy.push(t); dug.push(t) } else if (/^PLACED/.test(text)) busy.push(t)
+    } else if (/^DIGS/.test(text)) busy.push(t)
+    else if (/^DUG/.test(text)) { if (t - busy[busy.length - 1] <= LIMITS.digGap * 1000) digging.add(t); busy.push(t); dug.push(t) } else if (/^PLACED/.test(text)) busy.push(t)
     else if (/^HURT me/.test(text)) hurtBy = (/ by (?:minecraft:)?(\S+)(?: from (\S+))?/.exec(text) || []).slice(1).filter(x => x && x !== 'nobody').join(' from ')
     else if (/^HEALTH .* -> 0,/.test(text)) { deadBy.push(hurtBy || 'unknown'); ground = null }
   }

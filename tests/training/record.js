@@ -54,7 +54,8 @@ function watch (bot) {
   bot.on('path_reset', why => w(`WAY dropped: ${why}`))
   bot.on('goal_updated', g => w(`GOAL ${g ? `${g.constructor.name} ${[g.x, g.y, g.z].filter(n => n !== undefined).join(',')}` : 'none'}`))
   bot.on('forcedMove', () => w(`MOVED by the server to ${at(bot.entity.position)}`))
-  bot.on('diggingCompleted', b => w(`DUG ${b.name} at ${at(b.position)}`))
+  // the call itself: the event of the library often does not come, and then the work looked like standing still
+  const dig = bot.dig; bot.dig = async function (b, ...a) { const [what, where] = [b.name, at(b.position)]; w(`DIGS ${what} at ${where}`); const r = await dig.call(this, b, ...a); w(`DUG ${what} at ${where}`); return r }
   bot.on('blockPlaced', (a, b) => w(`PLACED ${b && b.name} at ${at(b && b.position)}`))
   bot._client.on('collect', p => { const what = bot.entities[p.collectedEntityId]; const it = what && what.getDroppedItem && what.getDroppedItem(); w(`PICKED UP by ${name(bot.entities[p.collectorEntityId])}: ${p.pickupItemCount} ${it ? it.name : '?'} at ${at(what && what.position)}`) })
   let throwing = false // tossStack may use toss

@@ -165,6 +165,10 @@ function hands (ctx, { goals, key, walkOrGiveUp, swimTo, v, B }) {
     const clock = {}
     if (ctx.swimAllowed() && d.isValid && ctx.isWater(B().blockAt(d.position)) && await swimTo(() => d.position, () => !d.isValid, token)) return true
     if (!ctx.swimAllowed() && d.isValid && ctx.isWater(B().blockAt(d.position))) return fromBank(d, token, onMs, clock)
+    if (ctx.swimAllowed() && d.isValid && B().entity.isInWater) { // it lies on the bank, and no way is found out of the water: up there by hand
+      const me = () => B().entity
+      await swimTo(() => d.position, () => !d.isValid || (!me().isInWater && me().onGround), token)
+    }
     for (const [near, waitMs] of [[1, nearMs], [0, onMs]]) {
       check(token)
       if (!d.isValid) return true

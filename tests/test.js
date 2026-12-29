@@ -1211,6 +1211,12 @@ CASES['the boat broke: forgets with whom it sat there, and stays in the next one
   t.world({ boat: [6, 'P'] }); for (let i = 0; i < 40 && !(await t.info()).riding; i++) await sleep(100)
   t.world({ gone: 'oak_boat' }); await sleep(700); t.world({ boat: [6, null, true] }); await sleep(1500); t.is((await t.info()).riding, true)
 }
+CASES['swimming allowed, it is in the water and the fish fell onto the bank: climbs out by hand, no way is found from there'] = async t => {
+  const water = []; for (let x = 4; x <= 10; x++) for (let z = -3; z <= 3; z++) water.push([x, 63, z, 'water'], [x, 62, z, 'water'])
+  t.world({ blocks: water, mobs: [['salmon', 2, 'salmon', 'water_creature']] }); t.ask('kill 1 salmon'); await t.asked('swim')
+  t.world({ set: { pool: true, pos: [4.5, 63, 0.5], inWater: true, onGround: false, shore: [3.5, 64, 0.5] } }); t.chat('P', 'yes')
+  await t.idle(); t.is(t.got, { salmon: 2 }) // every animal of this world drops two
+}
 CASES['a drop in the water: takes it from the bank, leaves it when it floats further out'] = async t => {
   const pool = []; for (let x = 4; x <= 10; x++) for (let z = -3; z <= 3; z++) pool.push([x, 63, z, 'water'], [x, 62, z, 'water'])
   t.world({ blocks: [...pool, [3, 63, 0, 'stone'], [3, 63, 1, 'stone'], [3, 63, -1, 'stone']], item: ['bread', 1, [7.5, -0.5, 0.5]] }); t.has(await t.cmd('collect', { item: 'bread' }), '1 out of reach')

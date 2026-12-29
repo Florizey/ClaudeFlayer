@@ -185,6 +185,7 @@ async function runOrder (con, pair, order, slot, dir) {
   const limit = (kind.sec || LIMITS.sec) * 1000
   try {
     await player.cmd('stop'); await worker.cmd('stop'); await player.cmd('idle', { on: false }); await worker.cmd('idle', { on: true }); await s.clean(); await s.choose(slot); await s.rc(`spawnpoint ${s.W} ${s.o.join(' ')}`); await k.setup(s)
+    if (await s.broken()) throw new Error('the scene itself changed the build before the order') // a tree that grew into it: not the bot
     await sleep(2500) // the chunks reach the bots
     const before = { deaths: await s.score(s.W, 'tdeath'), hurt: await s.score(s.P, 'thurt') + await s.score(s.P, 'tres'), had: await s.carries(s.W) }
     let from = worker.size(); const start = Date.now(); let busy = true

@@ -425,9 +425,9 @@ for (const n of [2, 5, 10, 20]) {
   BULK[`stone${n}s`] = bulk('stone', ['cobblestone', 'stone', 'cobbled_deepslate'], n, [['iron_pickaxe'], ['stone_pickaxe'], []], 1.5)
   BULK[`wood${n}s`] = bulk('wood', [LOG], n, [['iron_axe'], ['stone_axe'], []], 4)
 }
-// not a tree within about 50 blocks: it has to search for one
-const woodSearch = { level: 5, group: 'search', sec: 400, make: r => { const n = r.int(3, 8); return { tool: false, say: [`bring me ${n} wood`], setup: async s => {
-  await s.wild(); const [x, y, z] = s.o; const R = 48
+// not a tree within 96 blocks, that is as far as the server sends the land: it has to walk and search for one
+const woodSearch = { level: 5, group: 'search', sec: 600, make: r => { const n = r.int(3, 8); return { tool: false, say: [`bring me ${n} wood`], setup: async s => {
+  await s.wild(); const [x, y, z] = s.o; const R = 96
   for (let a = -R; a < R; a += 32) for (let b = -R; b < R; b += 32) for (const what of ['#minecraft:logs', '#minecraft:leaves']) await s.sure(`fill ${x + a} ${y - 12} ${z + b} ${x + a + 31} ${y + 19} ${z + b + 31} air replace ${what}`)
 }, check: all(got(n, LOG), silent) } } }
 // tools without a question (topic 15): nothing in the inventory, something that needs a pickaxe

@@ -38,11 +38,25 @@ const knobsFor = kind => { const area = Object.keys(AREA).find(a => AREA[a].test
 const FILES = { movement: 'src/bot/movement.js', tuning: 'src/config/tuning.js' }
 
 // ================================================================ what it remembers over a stop: written after every run
-const fresh = () => ({ seed: 100, n: 0, level: 1, good: 0, runs: 0, tried: [], kept: [], tasks: '', stats: {}, sweep: null })
+const fresh = () => ({ seed: 100, n: 0, level: 1, good: 0, runs: 0, tried: [], kept: [], tasks: '', stats: {}, skipped: {}, sweep: null })
 let state = fresh()
 const save = () => { fs.writeFileSync(STATE + '.new', JSON.stringify(state)); fs.renameSync(STATE + '.new', STATE) }
 const nextSeed = () => ++state.seed
+// Orders the training itself could not set up count for nothing. A kind that is left out again and again is not measured at all:
+// it is reported, and no level is done meanwhile
+const NEVER = 3 // left out so often one after the other
+const unmeasured = () => Object.keys(state.skipped).filter(k => state.skipped[k] >= NEVER)
+function countSkipped (out) { // → the orders with which a kind reached that number
+  const news = []
+  for (const r of out) if (KINDS[r.kind]) {
+    if (!r.broke) { delete state.skipped[r.kind]; continue }
+    state.skipped[r.kind] = (state.skipped[r.kind] || 0) + 1
+    if (state.skipped[r.kind] === NEVER) news.push(r)
+  }
+  return news
+}
 function remember (out) {
+  for (const r of countSkipped(out)) { const text = `${r.kind}: left out ${NEVER} times in a row, it is not measured: ${r.why}`; log(`  NOT MEASURED ${text}`); note('todo.md', `- training: ${text} (${r.id})`) }
   for (const r of out) if (!r.broke && KINDS[r.kind]) { const l = state.stats[r.kind] = state.stats[r.kind] || []; l.push({ ok: r.ok, hurt: r.hurt, deaths: r.deaths, sec: r.sec }); while (l.length > REMEMBER) l.shift() }
   fs.writeFileSync(path.join(RESULTS, 'ranking.md'), `Every kind of order, the weakest first: its last results, at most ${REMEMBER}.\n\n${table(rank(state.stats))}\n`); save()
 }
@@ -122,7 +136,7 @@ async function sweep () {
 function levelOrders (level, seed, random = Math.random) {
   const kinds = Object.keys(KINDS).filter(k => KINDS[k].level === level); const weight = k => 0.05 + (1 - strength(state.stats[k] || []))
   const total = kinds.reduce((n, k) => n + weight(k), 0); const draw = () => { let x = random() * total; return kinds.find(k => (x -= weight(k)) <= 0) || kinds[0] }
-  return [...kinds, ...kinds.map(draw)].map((kind, i) => ({ id: `random-${seed}-${i + 1}`, kind, seed: OFFSET.random + seed * 1000 + i }))
+  return [...kinds, ...kinds.map(draw)].map((kind, i) => ({ id: `random-${seed}-${i + 1}`, kind, seed: OFFSET.random + seed % (OFFSET.score / 1000) * 1000 + i })) // never up to the scenes that are only for scoring
 }
 // The rate of a level, every kind counts the same: else the weak ones that come more often would lower it
 function balanced (out) { const by = {}; for (const r of out) if (!r.broke) (by[r.kind] = by[r.kind] || []).push(r.ok ? 1 : 0); const l = Object.values(by).map(a => a.reduce((x, y) => x + y, 0) / a.length); return l.length ? l.reduce((x, y) => x + y, 0) / l.length : 0 }
@@ -160,7 +174,7 @@ async function main () {
   while (!stopped()) {
     while (state.good < IN_A_ROW && state.runs < 12) {
       const r = await go(`level${state.level}`, levelOrders(state.level, nextSeed())); if (stopped()) { remember(r.out); return }
-      const s = summary(r.out); const rate = balanced(r.out); state.good = rate >= GOAL && !s.broken && !s.hurt ? state.good + 1 : 0; state.runs++; remember(r.out)
+      const s = summary(r.out); const rate = balanced(r.out); state.good = rate >= GOAL && !s.broken && !s.hurt && !unmeasured().length ? state.good + 1 : 0; state.runs++; remember(r.out)
       log(`level ${state.level}, ${state.good}/${IN_A_ROW} in a row, ${(rate * 100).toFixed(1)}% with every kind counted the same: ${line(s)}`); report(r.out)
       const worst = failures(r.out).find(([k, l]) => !state.tried.includes(k) && l.length > 1)
       if (worst) { state.tried.push(worst[0]); await topic(worst[0]); save(); if (stopped()) return }
@@ -169,5 +183,5 @@ async function main () {
     log(`SCORE after level ${state.level}: ${line(summary(s.out))}`); Object.assign(state, { level: state.level % 4 + 1, good: 0, runs: 0, tried: [] }); save()
   }
 }
-module.exports = { verdict, makeCandidate, levelOrders, balanced, pack, KNOBS, FILES }
+module.exports = { countSkipped, unmeasured, verdict, makeCandidate, levelOrders, balanced, pack, KNOBS, FILES }
 if (require.main === module) main().then(async () => { log('stopped'); log(await server.stop()); process.exit(0) }).catch(async e => { log(`ended: ${e.stack}`); await server.stop().catch(() => {}); process.exit(1) })

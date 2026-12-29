@@ -114,12 +114,15 @@ for (const [n, v] of Object.entries({ ...require('../dependencies/package.json')
 
 // ================================================================ training: fixed orders stay the same when kinds are added, both sets differ
 {
-  const { KINDS, makeSet } = require('./training/scenes'); const { levelOrders, balanced } = require('./training/loop'); const { compare } = require('./training/report')
+  const { KINDS, makeSet } = require('./training/scenes'); const { levelOrders, balanced, countSkipped, unmeasured } = require('./training/loop'); const { compare } = require('./training/report')
   const before = makeSet('train', { each: 2 }); KINDS.someNewKind = { level: 1, make: () => ({}) }; const after = new Map(makeSet('train', { each: 2 }).map(o => [o.id, JSON.stringify(o)])); delete KINDS.someNewKind
   ok(before.every(o => after.get(o.id) === JSON.stringify(o)), 'a new kind of order changes the old fixed orders')
   const score = new Set(makeSet('score').map(o => o.seed)); is([score.size, before.some(o => score.has(o.seed))], [Object.keys(KINDS).length, false], 'scoring orders: every kind, none of the training orders')
   const lvl = Object.keys(KINDS).filter(k => KINDS[k].level === 1); ok(lvl.every(k => levelOrders(1, 5).some(o => o.kind === k)), 'a run of a level leaves a kind out')
   is(balanced([{ kind: 'a', ok: true }, { kind: 'b', ok: false }, { kind: 'b', ok: false }, { kind: 'b', broke: true }]), 0.5, 'every kind counts the same')
+  const { OFFSET } = require('./training/scenes'); ok([499, 500, 731].every(n => levelOrders(3, n).every(o => o.seed < OFFSET.score)), 'the loop trains on scenes that are only for scoring')
+  let refusedSeed = ''; try { makeSet('train', { size: 5, seed: 530 }) } catch (e) { refusedSeed = e.message } ok(/only for scoring/.test(refusedSeed), 'a run by hand trains on scenes that are only for scoring'); is(makeSet('train', { size: 5, seed: 430 }).length, 5, 'a seed for training')
+  const skip = { kind: 'wood', broke: true }; is([countSkipped([skip, skip]).length, unmeasured(), countSkipped([skip]).length, unmeasured(), countSkipped([skip, { kind: 'wood', ok: false }]).length, unmeasured()], [0, [], 1, ['wood'], 0, []], 'a kind that is left out again and again is reported')
   const c = compare([{ id: 'x', run: 1, ok: true }, { id: 'y', run: 1, ok: false }], [{ id: 'x', run: 1, ok: true }, { id: 'y', run: 1, ok: true }, { id: 'z', run: 1, ok: false }]); is([c.n, c.up.length, c.down.length], [2, 1, 0], 'comparing two runs')
 }
 

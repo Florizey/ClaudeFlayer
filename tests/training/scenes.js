@@ -219,7 +219,7 @@ const inHouse = what => ({ level: 3, group: 'houses', sec: 90, make: (r, seed) =
     say: [say],
     setup: async s => {
       await s.arena(); h = await HOUSES[name](s); s.house = name
-      await s.keep(...h.size); await s.chest(h.chest[0], h.chest[2], what === 'fetch' ? { bread: n + 3 } : {}, h.chest[1])
+      await s.chest(h.chest[0], h.chest[2], what === 'fetch' ? { bread: n + 3 } : {}, h.chest[1]); await s.keep(...h.size) // the chest first: it belongs to the copy
       const [a, b] = [h.rooms[mine], outside ? r.pick(h.out) : h.rooms[theirs]]; const [w, p] = what === 'come' && flip ? [a, b] : [b, a]
       await s.put(s.P, s.at(...p)); await s.put(s.W, s.at(...w)); if (what === 'store') await s.give(s.W, 'dirt', n + 4)
     },
@@ -520,6 +520,7 @@ function makeSet (name, { kinds, levels, size, each, seed } = {}) {
   const names = Object.keys(KINDS).filter(k => (!kinds || kinds.includes(k) || kinds.includes(KINDS[k].group)) && (!levels || levels.includes(KINDS[k].level)))
   if (!names.length) throw new Error('no such kind of order')
   if (seed === undefined) return fixedSet(name, { size, each }, names)
+  if (name !== 'score' && seed * 1000 + (size || names.length) > OFFSET.score) throw new Error(`--seed=${seed}: from ${OFFSET.score / 1000} on these are scenes that are only for scoring`)
   return Array.from({ length: size || names.length }, (_, i) => ({ id: `${name}-${seed}-${i + 1}`, kind: names[i % names.length], seed: OFFSET[name] + seed * 1000 + i }))
 }
 module.exports = { KINDS, makeSet, OFFSET, rng, fromTask }

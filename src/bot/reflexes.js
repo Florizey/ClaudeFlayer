@@ -247,11 +247,20 @@ function createReflexes (ctx) {
   const inHazard = () => B().entity.isInLava || hazardAt(B().entity.position)
   function findSafeSpot (radius) {
     const bot = B()
-    const spots = bot.findBlocks({ matching: b => b.boundingBox === 'block' && !/magma|cactus|lava|fire/.test(b.name), useExtraInfo: true, maxDistance: radius, count: 200 })
+    const spots = bot.findBlocks({ matching: b => b.boundingBox === 'block' && !/magma|cactus|lava|fire/.test(b.name), useExtraInfo: true, maxDistance: radius, count: 1000 }) // in a cave most of them lie inside the rock
     return spots
       .filter(p => [1, 2].every(dy => { const b = bot.blockAt(p.offset(0, dy, 0)); return b && b.boundingBox === 'empty' && !/lava|fire/.test(b.name) }))
-      .sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position))[0]
+      .map(p => ({ p, far: p.distanceTo(bot.entity.position) + C().lavaCost * lavaTo(p) })).sort((a, b) => a.far - b.far).map(s => s.p)[0]
   }
+  // how much lava is on the straight way to stand on block p, and right beside it
+  function lavaTo (p) {
+    const me = B().entity.position; const to = p.offset(0.5, 1, 0.5); const n = Math.ceil(me.distanceTo(to) * 2); const cells = new Set()
+    for (let i = 1; i <= n; i++) { const q = me.plus(to.minus(me).scaled(i / n)).floored(); for (const y of [0, -1]) cells.add(String(q.offset(0, y, 0))) }
+    for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const y of [0, 1]) cells.add(String(p.offset(x, y, z)))
+    return [...cells].filter(c => { const b = B().blockAt(new ctx.Vec3(...c.slice(1, -1).split(',').map(Number))); return !!b && /lava/.test(b.name) }).length
+  }
+  // out of it: with firm ground under its feet. Bobbing up above the lava is not out
+  const outOfHazard = () => !inHazard() && B().entity.onGround && !hazardAt(B().entity.position.offset(0, -0.5, 0))
   async function escapeHazard () {
     const bot = B()
     const id = ctx.beginReflex('escape', 'in lava/fire, getting out')
@@ -259,7 +268,7 @@ function createReflexes (ctx) {
     const started = Date.now()
     while (active(id)) {
       const elapsed = Date.now() - started
-      if (!inHazard() && elapsed > 400) { bot.clearControlStates(); return ctx.endReflex('safe') }
+      if (outOfHazard() && elapsed > 400) { bot.clearControlStates(); return ctx.endReflex('safe') }
       if (elapsed > 10000) { bot.clearControlStates(); return ctx.endReflex('no way out found') }
       if (spot) await bot.lookAt(spot.offset(0.5, 1.6, 0.5), true)
       for (const k of ['forward', 'jump', 'sprint']) bot.setControlState(k, true)

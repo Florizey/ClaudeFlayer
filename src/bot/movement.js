@@ -140,6 +140,19 @@ function throwGoal (goals, pos, ground, distance, dry = () => true) { // dry: (c
   return goal
 }
 
+// Running jumps over lava: at most one block of it, a longer one falls short too often. in: the Movements, (x, y, z) → is lava there?
+function noLavaJumps (m, lava) {
+  const jump = m.getMoveParkourForward; if (!jump) return
+  m.getMoveParkourForward = function (node, dir, neighbors) {
+    const all = []; jump.call(this, node, dir, all)
+    for (const to of all) {
+      const far = Math.max(Math.abs(to.x - node.x), Math.abs(to.z - node.z)); let over = false
+      for (let d = 1; d < far && !over; d++) for (let y = 0; y <= 4 && !over; y++) over = lava(node.x + dir.x * d, node.y - y, node.z + dir.z * d)
+      if (!over || far <= 2) neighbors.push(to)
+    }
+  }
+}
+
 // ================================================================ profiles: what the pathfinder may do and which ways it avoids.
 // Default: never breaks or places blocks while walking. Mining: may dig and scaffold, never at or near protected blocks
 function profiles (ctx) {
@@ -149,6 +162,7 @@ function profiles (ctx) {
     const m = new ctx.Movements(bot)
     m.allowSprinting = s.sprint
     m.allowParkour = s.parkour
+    noLavaJumps(m, (x, y, z) => /lava/.test((bot.blockAt(new ctx.Vec3(x, y, z), false) || {}).name || ''))
     m.canOpenDoors = false // the pathfinder's own door logic is unreliable: passDoor does it
     m.canDig = dig || leaves
     const bush = B().registry.blocksByName.sweet_berry_bush; if (bush) m.blocksToAvoid.add(bush.id) // it hurts
@@ -1406,4 +1420,4 @@ function createMovement (ctx) {
   return { ...walk, boats, commands: movementCommands(ctx, walk, boats) }
 }
 
-module.exports = { settings, profiles, createMovement, buildings, digGoal, followGoal, throwGoal }
+module.exports = { settings, profiles, createMovement, buildings, digGoal, followGoal, throwGoal, noLavaJumps }

@@ -13,6 +13,23 @@ if (process.env.TRAIN_TRACE && /main\.js$/.test(process.argv[1] || '')) {
     if (name === 'mineflayer' && !done && m.createBot) { done = true; const create = m.createBot; m.createBot = o => { const bot = create(o); bot.once('spawn', () => { try { watch(bot) } catch (e) { console.log(`[training] not recorded: ${e.message}`) } }); return bot } }
     return m
   }
+  // who sent a `stop`? Some orders were stopped in the middle and nobody knew by whom
+  const http = require('http'); const make = http.createServer
+  http.createServer = (...a) => {
+    const api = make(...a)
+    api.prependListener('request', req => { const from = req.socket.remotePort; let body = ''; req.on('data', c => { body += c }); req.on('end', () => { if (/"cmd":"stop"/.test(body)) try { fs.appendFileSync(`${process.env.TRAIN_TRACE}/${process.argv[4]}.trace`, `${Date.now()} STOP sent by ${sender(from)}\n`) } catch {} }) })
+    return api
+  }
+}
+// the program that has this local port open
+function sender (port) {
+  if (!fs.existsSync('/proc/net/tcp')) return `port ${port}`
+  const hex = port.toString(16).toUpperCase().padStart(4, '0')
+  const row = ['/proc/net/tcp', '/proc/net/tcp6'].flatMap(f => { try { return fs.readFileSync(f, 'utf8').split('\n') } catch { return [] } }).map(l => l.trim().split(/\s+/)).find(c => c[1] && c[1].endsWith(`:${hex}`))
+  if (!row) return `port ${port}`
+  const pids = [String(process.ppid), ...fs.readdirSync('/proc').filter(n => /^\d+$/.test(n))] // the runner first: nearly always it
+  for (const pid of pids) try { for (const fd of fs.readdirSync(`/proc/${pid}/fd`)) if (fs.readlinkSync(`/proc/${pid}/fd/${fd}`) === `socket:[${row[9]}]`) return pid === String(process.ppid) ? 'the runner' : `${pid} ${fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ')}` } catch {}
+  return `port ${port}`
 }
 function watch (bot) {
   const file = `${process.env.TRAIN_TRACE}/${process.argv[4]}.trace`; let lines = []

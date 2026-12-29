@@ -1038,6 +1038,17 @@ CASES['on top of its own pillar with no way down: takes it down under its feet, 
   t.order('go over there'); t.world({ reset: true, blocks: tower.map(([x, y, z, n]) => [x + 40, y, z, n]), at: [40.5, 73, 0.5], set }); await t.cmd('goto', { x: 52, y: 64, z: 0 })
   for (const [, y] of tower) t.is((await t.info([40, y, 0])).block, 'cobblestone')
 }
+CASES['no running jump over more than one block of lava'] = async t => {
+  const { noLavaJumps } = require('../src/bot/movement'); const to = [2, 3, 4].map(x => ({ x, y: 64, z: 0 })); const jumps = lava => { const m = { getMoveParkourForward: (n, d, list) => list.push(...to) }; noLavaJumps(m, lava); const out = []; m.getMoveParkourForward({ x: 0, y: 64, z: 0 }, { x: 1, z: 0 }, out); return out.map(p => p.x) }
+  t.is([jumps(() => false), jumps((x, y) => x > 0 && y === 63), jumps((x, y) => x > 0 && y === 61)], [[2, 3, 4], [2], [2]])
+}
+CASES['out of the lava on the side without more of it, and only firm ground is out'] = async t => {
+  const lake = []; for (let x = 1; x <= 6; x++) for (let z = -9; z <= 9; z++) lake.push([x, 63, z, x < 6 ? 'lava' : 'stone'])
+  lake.push([4, 64, 0, 'lava'], [3, 64, 0, 'lava'], [2, 63, 0, 'stone']) // two blocks away, but through the lava
+  t.world({ blocks: lake, set: { pos: [4, 64, 0], onGround: false, seeks: true } }); await sleep(900)
+  const log = () => t.cmd('events', { n: 20 }); t.is([(await log()).includes('in lava/fire'), (await log()).includes('escape ended')], [true, false]); t.is((await t.info()).looked[0] > 4, true)
+  t.world({ set: { pos: [7, 64, 0], onGround: true } }); await t.until(async () => (await log()).includes('escape ended: safe'))
+}
 CASES['a dug way keeps away from lava: it flows'] = async t => {
   t.world({ blocks: [[6, 64, 1, 'lava'], [6, 64, -1, 'lava']], set: { failWalks: 9 } }); t.order('go over there'); await t.cmd('goto', { x: 12, y: 64, z: 0 })
   const { path, at } = await t.info(); t.is([Number(at.split(',')[0]) >= 10, path.filter(k => { const [x, , z] = k.split(',').map(Number); return [[6, 1], [6, -1]].some(([a, b]) => Math.abs(x - a) + Math.abs(z - b) <= 1) })], [true, []])

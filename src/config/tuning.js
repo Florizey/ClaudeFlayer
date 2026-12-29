@@ -47,6 +47,7 @@ module.exports = {
     dropDelayMs: 500, // drops appear a moment after the kill
     dryKills: 6, // hunt for one item: this many kills without any of it, then it gives up
     neverAttack: /^(player|players|me|him|her|them)$/i, // target words that mean a player
+    lavaCost: 6, // getting out of lava or fire: every block of lava on the way to dry ground counts like this many blocks more
     // mobs it runs away from, whatever it is doing, and never fights
     avoid: {
       mobs: /^creeper$/,

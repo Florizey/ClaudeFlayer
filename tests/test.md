@@ -325,7 +325,9 @@ Status: open (2026-12-29).
 
 Known (2026-12-29): on a step block built out to the side, high up, the bot dug its pillar away and could not come down (tall trees, 1 of
 48). It now goes back onto the pillar first. No case in `tests/test.js`: the made-up world lets it walk on air. Watch `tall` and `wood*s`.
-Logs it cannot reach are tried again and again, up to 37 times in an order of 2 stacks.
+Logs it cannot reach are tried again and again, up to 37 times in an order of 2 stacks; that costs only 3 % of the time.
+5 stacks of stone and wood: 12 of 12, stone 6 to 8 minutes, wood 13 to 19. Iron and coal: kinds `ore1`, `ore3`, `ore6`. To look at there:
+the tunnel (`prospect.blocks`) is at most 320 blocks long, however much was ordered.
 
 Train the bot on large quantity orders: 10 to 20 stacks of one item. Start with stone and wood. What is learned with those two should
 help afterwards with large quantities of items that are more difficult to gather, like iron.

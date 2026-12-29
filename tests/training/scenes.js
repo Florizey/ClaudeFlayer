@@ -414,9 +414,9 @@ const SLEEP = {
 // A job this long needs new tools on the way; nobody hands any over, and it may not ask for one (silent)
 const ASKS_HELP = /\[said\] (I need .*|Can't find .*|I'm a little lost.*)/
 const silent = async s => { const m = ASKS_HELP.exec(s.log || ''); return m && `it asked for help: "${m[1]}"` }
-const bulk = (block, items, stacks, kits, perBlock) => ({
-  level: 5, group: `bulk${stacks}`, sec: Math.round(400 + stacks * 64 * perBlock), make: r => { const kit = r.pick(kits); return {
-    tool: false, say: [`bring me ${stacks} stacks of ${block}`], setup: async s => { await s.wild(); if (!kit.length) await s.trees(3); for (const i of kit) await s.give(s.W, i) },
+const bulk = (block, items, stacks, kits, perBlock, group = 'bulk') => ({
+  level: 5, group: `${group}${stacks}`, sec: Math.round(400 + stacks * 64 * perBlock), make: r => { const kit = r.pick(kits); return {
+    tool: false, say: [`bring me ${stacks} stack${stacks > 1 ? 's' : ''} of ${block}`], setup: async s => { await s.wild(); if (!kit.length) await s.trees(3); for (const i of kit) await s.give(s.W, i) },
     check: all(got(stacks * 64, ...items), silent)
   } }
 })
@@ -424,6 +424,10 @@ const BULK = {}
 for (const n of [2, 5, 10, 20]) {
   BULK[`stone${n}s`] = bulk('stone', ['cobblestone', 'stone', 'cobbled_deepslate'], n, [['iron_pickaxe'], ['stone_pickaxe'], []], 1.5)
   BULK[`wood${n}s`] = bulk('wood', [LOG], n, [['iron_axe'], ['stone_axe'], []], 4)
+}
+for (const n of [1, 3, 6]) {
+  BULK[`coal${n}s`] = bulk('coal', ['coal'], n, [['iron_pickaxe'], ['stone_pickaxe'], []], 8, 'ore')
+  BULK[`iron${n}s`] = bulk('iron', ['raw_iron', 'iron_ingot'], n, [['iron_pickaxe'], ['stone_pickaxe'], []], 12, 'ore')
 }
 // not a tree within 96 blocks, that is as far as the server sends the land: it has to walk and search for one
 const woodSearch = { level: 5, group: 'search', sec: 600, make: r => { const n = r.int(3, 8); return { tool: false, say: [`bring me ${n} wood`], setup: async s => {

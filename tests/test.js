@@ -915,6 +915,16 @@ CASES['its own step block is no build, what it builds and what players place is'
   ctx.memory.playerBlocks.add('5,64,5'); t.has(p.isProtected(at), 'player-placed'); ctx.memory.playerBlocks.clear()
   p.markPlacing(); put(); t.has(p.isProtected(at), 'near cobblestone')
 }
+CASES['a step block that the server first refused and then put there all the same: its own, or it is locked in by it'] = async t => {
+  const { Vec3 } = require('vec3'); const at = new Vec3(5, 64, 5); const block = (p, name) => ({ name, type: name === 'air' ? 0 : name.length, boundingBox: name === 'air' ? 'empty' : 'block', position: p }); let name = 'cobblestone'
+  const player = { username: 'P', entity: { position: new Vec3(6, 64, 5) } }
+  const ctx = { Vec3, memory: { zoneAt: () => null, playerBlocks: new Set(), save () {} }, opt: n => ({ ...require('../src/config/tuning')[n] }), creeperFrom: () => 99, bot: { username: 'Bot', entity: { position: new Vec3(9, 64, 5) }, players: { P: player }, blockAt: p => block(p, p.equals(at) ? name : 'air') } }
+  const p = require('../src/bot/protection').createProtection(ctx); const appears = () => p.onBlockUpdate(block(at, 'air'), block(at, name))
+  p.placing(at, 'cobblestone'); appears(); t.is(p.isProtected(at), null)
+  appears(); t.has(p.isProtected(at), 'player-placed'); ctx.memory.playerBlocks.clear() // used up: the same block once more is the player's
+  name = 'oak_planks'; p.placing(at, 'cobblestone'); appears(); t.has(p.isProtected(at), 'player-placed'); ctx.memory.playerBlocks.clear() // another block: the player's too
+  name = 'cobblestone'; p.markPlacing(); p.placing(at, name); appears(); t.has(p.isProtected(at), 'near cobblestone') // of a build
+}
 CASES['engine: ores are dug as fast as their pickaxe allows, in every version'] = async t => {
   const { digTimeFix } = require('../src/connection/engine')
   for (const version of ['1.16.5', '1.18.2', '1.20.6', '1.21.4', '1.21.11']) {

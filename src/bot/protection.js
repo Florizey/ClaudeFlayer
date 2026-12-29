@@ -165,12 +165,28 @@ function createProtection (ctx) {
   // The bot itself put a block down: for a build it says so before (markPlacing), else it is a step block of its way, which it may
   // take away again. Protected like a build, it would lock the bot in.
   function markWall (p) { if (ownWall.size > 200) ownWall.delete(ownWall.values().next().value); ownWall.add(`${p.x},${p.y},${p.z}`); cache.clear() }
+  // Where it tries to put which step block. The server sometimes answers "still empty" and puts it there all the same: then no
+  // blockPlaced comes, and it would count as a build right under its feet
+  const ownPuts = new Map() // key → { name, t }
+  function placing (p, name) {
+    const k = `${p.x},${p.y},${p.z}`; ownPuts.delete(k)
+    if (Date.now() < botPlacingUntil) return // of a build
+    for (const [o, d] of ownPuts) if (Date.now() - d.t > S().ownPutMs) ownPuts.delete(o)
+    ownPuts.set(k, { name, t: Date.now() })
+  }
+  function ownPut (b) {
+    const k = `${b.position.x},${b.position.y},${b.position.z}`; const d = ownPuts.get(k)
+    if (!d || d.name !== b.name || Date.now() - d.t > S().ownPutMs) return false
+    return ownPuts.delete(k)
+  }
   function onPlaced (oldB, newB) {
     if (!newB || !newB.position) return
     if (Date.now() < botPlacingUntil) ownWall.delete(`${newB.position.x},${newB.position.y},${newB.position.z}`); else markWall(newB.position)
   }
   function onBlockUpdate (oldB, newB) {
-    if (!newB || !oldB || oldB.type === newB.type || Date.now() < botPlacingUntil) return
+    if (!newB || !oldB || oldB.type === newB.type) return
+    if (ownPut(newB)) return markWall(newB.position)
+    if (Date.now() < botPlacingUntil) return
     if (treeGrowth(oldB, newB) || putBack(newB)) return
     const pp = S().playerPlaced
     if (newB.boundingBox === 'empty' || pp.ignore.test(newB.name)) return
@@ -199,6 +215,7 @@ function createProtection (ctx) {
     treeOf: tree.treeOf,
     digging,
     markWall,
+    placing,
     onPlaced,
     markPlacing: (ms = 2000) => { botPlacingUntil = Date.now() + ms }
   }

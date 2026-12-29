@@ -74,6 +74,8 @@ module.exports = function createConnection (ctx, { server, serverName, username,
   }
   function onFirstSpawn () {
     spawned = true; reconnectDelay = 5000; reconnectAttempts = 0
+    const place = bot.placeBlock // also the pathfinder's
+    bot.placeBlock = (ref, face) => { if (ref && bot.heldItem) ctx.placing(ref.position.plus(face), bot.heldItem.name); return place(ref, face) }
     applyServerSettings()
     ctx.memo.clear() // another Minecraft version may have other recipes
     ctx.orders.setMoves()

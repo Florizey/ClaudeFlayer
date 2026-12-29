@@ -191,7 +191,7 @@ function createReflexes (ctx) {
       const item = bot.inventory.items().find(i => C().avoid.wall.blocks.test(i.name)); if (!item) return put
       const [dx, dy, dz] = [[0, -1, 0], [side.x - me.x, 0, side.z - me.z], [0, 1, 0], [side.z - me.z, 0, side.x - me.x], [me.z - side.z, 0, me.x - side.x]].find(([x, y, z]) => !empty(p.offset(x, y, z))) || []
       if (dx === undefined) continue
-      for (let go = 1; go <= 2 && empty(p) && active(id); go++) try { if (go > 1) await centre(); ctx.markPlacing(); await bot.equip(item, 'hand'); await bot.placeBlock(bot.blockAt(p.offset(dx, dy, dz)), new ctx.Vec3(-dx, -dy, -dz)); put.push(p); ctx.markWall(p); ctx.wallBlocks = (ctx.wallBlocks || 0) + 1 } catch (e) { log('reflex', `could not wall itself off: ${e.message}`) }
+      for (let go = 1; go <= 2 && empty(p) && active(id); go++) try { if (go > 1) await centre(); await bot.equip(item, 'hand'); await bot.placeBlock(bot.blockAt(p.offset(dx, dy, dz)), new ctx.Vec3(-dx, -dy, -dz)); put.push(p); ctx.markWall(p); ctx.wallBlocks = (ctx.wallBlocks || 0) + 1 } catch (e) { log('reflex', `could not wall itself off: ${e.message}`) }
     }
     return put
   }

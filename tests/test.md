@@ -167,6 +167,9 @@ Status: stopped (2026-12-28, after 8 rounds; the goal of 95 % is not reached). S
 81/84/72 % after; one death in 96 orders (none before). It walls itself in where there is no way out, works away from creepers, runs
 until they give up. Weak: several creepers at once and creepers beside water, orders then often take longer than 150 s; a creeper
 that comes around a corner of a tunnel.
+Tried again on 2026-12-29, each on 95 to 120 orders, old and new code: ways 17 instead of 9 blocks around a creeper it ran from (3 better,
+8 worse), the skipped step when it jumps out of a hole (3 better, 4 worse), noticing after half a second that it stands still (9
+better, 15 worse). All undone. One pair of runs differs by several orders by luck alone: only a clear gain counts here.
 
 When the bot sees a creeper closer than 8 blocks, it runs away until the creeper stops following it, no matter what order it is
 working on. Then it goes on with the order.

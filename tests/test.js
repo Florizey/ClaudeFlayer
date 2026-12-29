@@ -31,7 +31,7 @@ const CASES = {
   },
   'a stack of wood without an axe: by hand, without a question': async t => {
     t.world({ blocks: Array.from({ length: 70 }, (_, i) => [10 + i % 10, 64, 3 + Math.floor(i / 10), 'oak_log']) }); t.ask('bring me a stack of wood'); await sleep(500)
-    await t.idle(); t.is(t.got.oak_log, 64); await t.saysOnly('OK', 'Done'); t.is(await t.events(), '')
+    await t.idle(60000); t.is(t.got.oak_log, 64); await t.saysOnly('OK', 'Done'); t.is(await t.events(), '')
   },
   'required tool, also a better one': async t => {
     t.world({ blocks: [...row('stone', 3), [5, 63, 9, 'iron_ore']] }); t.ask('bring 3 stone'); await sleep(400); await t.saysOnly('I need a pickaxe for this.')

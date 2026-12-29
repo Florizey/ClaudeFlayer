@@ -54,7 +54,8 @@ function running () {
   } catch { return 0 }
 }
 const gone = async sec => { for (let i = 0; i < sec * 4 && running(); i++) await sleep(250); return !running() }
-async function start (heap = process.env.TRAIN_HEAP || '4G') {
+// 4G was too little with 40 bots: out of memory while it loaded land, then it waited for that forever
+async function start (heap = process.env.TRAIN_HEAP || '6G') {
   if (await up()) return 'already running'
   if (!await gone(30)) throw new Error(`the last server (pid ${running()}) does not end`)
   const logFile = path.join(DIR, 'server.log'); const out = fs.openSync(logFile, 'w')

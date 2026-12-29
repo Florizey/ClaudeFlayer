@@ -30,6 +30,21 @@ The training does these first, three times each. One per line:
 Bigger things to improve. `/training` works on them one after the other, before it makes up its own scenarios. They need changes
 in the code, so the agent does them, not `loop.js`. Status: `open`, `done` or `stopped`, with the numbers.
 
+### The aim behind all topics
+
+Reference for how to train, given by the owner on 2026-12-29: **the bot is autonomous and prepares itself for every situation it can
+handle itself.** When a topic or a failure leaves a choice, take the way in which the bot helps itself:
+
+- Something is missing (a tool, wood, food, fuel, armor): it gets or makes it, without a question and without a word in the chat.
+- It can't find something: it goes on searching, away from players and what they built, until it has it. It does not stand still and
+  does not ask for help.
+- A long or dangerous job: it prepares first (topic 18), and looks after its health and food on the way.
+- It asks only what is the player's to decide: their builds, their animals, their food, water, the questions of `filter.md`. Those
+  questions, the protection of builds and the safety of players stay as they are.
+- What was learned with easy items (stone, wood) is used for the harder ones (iron, then diamonds), not worked out again.
+
+Measure it: besides the success of an order, count its questions and requests for help. Fewer is better, zero is the goal.
+
 ### 1. Getting out of difficult places
 
 Status: done, 2026-12-28. Difficult places 75 % with 5 deaths → 100 / 100 / 100 % of 40 scoring orders each, no deaths, no request for help.
@@ -269,3 +284,113 @@ the day wait for each other.
 **Success:** in 95 % of the scoring orders, three times in a row, it lies in the closest empty bed: with one bed, with several of which
 the nearest is taken, and with a bed inside a house. By day, without a bed or with all of them taken it says why it can't. It gets up in the
 morning, for an order and when it is in danger.
+
+### 15. Tools without a question
+
+Status: open (2026-12-29). Order of work: 15, 16, 17, 18, 19, 20. This one comes first because all the others need it.
+
+Remove the "ask for an instrument before gathering items". The bot crafts an instrument if it needs one, without any confirmation and
+without flooding the chat.
+
+Replaces the last part of topic 10 ("asks only if it cannot"). Today it makes a tool of wood, stone or iron if that is easy, and else says "I need
+a pickaxe for this." (`needTool` in `src/bot/skills.js`). To do: it gets everything the tool takes, over all stages (wood → table → stone →
+iron → furnace → diamond), searches for it as in topic 16, and makes a new one before the old one breaks. Change `filter.md` and
+the cases of `tests/test.js` with it. A valuable item that a player orders by name ("make me a diamond sword") still needs their yes.
+
+**Success:** orders for stone, iron, gold and diamonds with nothing in its inventory: the right tool is made in 95 % of the scoring orders,
+with no question and no message between "OK" and "Done".
+
+### 16. Large quantities
+
+Status: open (2026-12-29).
+
+Train the bot on large quantity orders: 10 to 20 stacks of one item. Start with stone and wood. What is learned with those two should
+help afterwards with large quantities of items that are more difficult to gather, like iron.
+
+Find an optimal pattern to search for items that can't be found nearby. The bot shouldn't get stuck and ask players for help if it can't
+find wood around. For example: it moves 10 blocks forward in a random direction, preferably away from the player and the player's
+structures, until it finds what it needs.
+
+To work out by trying:
+
+- The pattern of the search (`explore` in `src/bot/movement.js`; today 10 blocks, five times, then it gives up): how far at a time, straight on or with
+  turns, what it can see from where. In blocks walked until found, and in seconds.
+- Stone: which shape to dig (tunnel, room, layers) for the most blocks per minute with the fewest steps, and never under itself.
+- Wood: which tree next, how to stay in the forest, saplings are not needed.
+- Tools for the whole job, made at one time; space in the inventory; what it does with what it does not need (it throws nothing away by
+  itself); drops vanish after 5 minutes.
+- Handing over 10 to 20 stacks: the player has 36 slots, too. What does not fit is told, not thrown at them again and again.
+- An interruption (creeper, night, hunger, death) does not make it start over.
+
+Order of the steps: 2 stacks, 5, 10, 20, then the same with iron and coal (1, 3, 6 stacks).
+
+**Success:** 10 to 20 stacks of stone and of wood in 95 % of the scoring orders, three times in a row, without a request for help, no build
+broken, no deaths. Blocks per minute: at least as many as in small orders. With no tree within 100 blocks it still finds wood in 95 %.
+
+### 17. Other minerals
+
+Status: open (2026-12-29).
+
+Train the bot to gather the other minerals: diamonds, gold, emeralds, redstone, lapis lazuli. It searches through the caves and
+underground for them by itself.
+
+Builds on topic 12 (height of each ore: `height` in `src/config/tuning.js`; emeralds are missing there, they are found only in mountains) and
+on topic 16. To work out: when a cave is faster than a tunnel and when it is too dangerous, lava near the height of diamonds, ore across
+a gap, the iron pickaxe for all but lapis (stone), light.
+
+**Success:** a few of each ("bring me 3 diamonds"), nothing of it in sight and only stone tools or none, in 90 % of the scoring orders,
+three times in a row; emeralds only where mountains are within 500 blocks. No deaths by lava, no help asked for.
+
+### 18. @arm
+
+Status: open (2026-12-29).
+
+Create a command for the bot: `@arm`. When a player types it, the bot crafts itself iron armor, iron instruments and a shield.
+
+When asked for a complex task that requires searching through the mines and has over 6 stacks of resources to mine, the bot does the same as
+`@arm` before going any further.
+
+How it fits: written like `@cancel`, and also understood as "@claude arm yourself". It has an ID, a check (all of it is worn or carried) and
+goes into the queue like every order. Four pieces of armor (24 iron), a shield (1), pickaxe (3), axe (3), shovel (1), sword (2), hoe (2, last): about 36 iron
+with fuel. What it already has is not made again. The shield is in the off hand. The message at the start is "OK", nothing more. Needs
+topic 12, 15 and 16.
+
+**Success:** `@arm` with an empty inventory and with half of the things: complete in 95 % of the scoring orders, three times in a row, no
+deaths, no questions. Before a mining order of more than 6 stacks it happens by itself, before a smaller one it does not.
+
+### 19. Fighting many mobs
+
+Status: open (2026-12-29).
+
+Train the bot to fight a large quantity of mobs: it goes back if its health falls under a dangerous minimum, heals itself by eating if
+needed, and so on. Train it to use the shield, which is a very powerful tool in fighting.
+
+To work out by trying: the health at which it goes back and at which it returns, where it goes back to (a place with one way in, a block
+in the doorway, a pillar, the player only when no mob follows it to them), the shield up between two hits and against arrows, which mob
+first, the back to a wall, what it eats when. Creepers stay as in topic 8: it runs from them, also in a crowd. Players are never
+attacked and never hit by its sweep; it never leads mobs to them.
+
+Situations: 3, 5, 10 and more zombies, skeletons, spiders, mixed; by night in the open, in a cave, beside water; with nothing, with
+stone tools, with everything of topic 18; alone and next to a player.
+
+**Success:** with the equipment of topic 18 it survives 10 mixed mobs in 95 % of the scoring runs, three times in a row, and then goes on with
+its order; with stone tools and no armor it survives 5. No player hurt.
+
+### 20. Feeding itself
+
+Status: open (2026-12-29).
+
+The bot learns to feed itself if there is any type of food nearby, before it asks the players for food, when it is 200 blocks or more away
+from every player and every building of a player. It kills animals, cooks them and prepares food for itself: not only one cow if there
+are many, but all of them, and it keeps the food for the future.
+
+This is limited strictly to places at least 200 blocks away from the player's house, and the bot never touches animals that players have
+adopted.
+
+How it fits: closer than 200 blocks it asks as today; food it carries, or that a player drops for it, it eats everywhere. Adopted means:
+tamed, with a name, on a lead, saddled, in a pen, or in a boat or minecart. When in doubt, it is adopted. No baby animals (topic 9).
+Houses and bases of players come from its memory (`bases`, `zones`, blocks players placed); one that it sees for the first time counts at once.
+It keeps its own food apart from what an order gathers for a player. Before a long job it takes food with it.
+
+**Success:** hungry, 200 blocks or more away, with animals around: it eats and has cooked food for later in 95 % of the scoring orders,
+three times in a row, without a question. Closer than 200 blocks, and for adopted animals: not one animal killed in 100 % of the runs.

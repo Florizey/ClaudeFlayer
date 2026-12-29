@@ -180,6 +180,7 @@ module.exports = {
     candidatesMax: 600, // when all of those are protected: look at this many before giving up
     maxUnreachable: 15, // give up after this many blocks in a row it could not get to
     group: 6, // breaks this many blocks, then picks all of them up, then goes on
+    collectBefore: 8, // the next tree is further away than this: picks up first what still lies at the last one
     pickupRadius: 5, // collect drops within this distance of the dug block
     dropSettleMs: 400, // a drop needs this long to appear and land
     pickupWaitMs: 700, // wait this long for a fresh drop to be picked up (the game allows it after 500)

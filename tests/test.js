@@ -692,6 +692,40 @@ CASES['physics: never walks into a block it is pressed against'] = async t => {
   }
   const free = new AABB(5, 0, 0, 6, 1, 1).computeOffsetX(new AABB(4, 0, 0, 4.6, 1, 1), 0.1); t.is([bad, free], [[], 0.1])
 }
+// On a block 20 above the ground: it leans out over the edge to put a block there, then the goal changes. The real physics library
+const leanOut = async (fix, then) => {
+  const registry = require('prismarine-registry')('1.21.11'); const { Vec3 } = require('vec3'); const { Physics, PlayerState } = require('prismarine-physics'); const { edgeFix } = require('../src/connection/engine')
+  const stone = registry.blocksByName.stone; const air = registry.blocksByName.air
+  const blockAt = p => { const q = p.floored(); const full = q.y < 44 || (q.y === 63 && q.x === 0 && (q.z === 0 || q.z === 1)); return { ...(full ? stone : air), type: (full ? stone : air).id, position: q, shapes: full ? [[0, 0, 0, 1, 1, 1]] : [], boundingBox: full ? 'block' : 'empty', getProperties: () => ({}) } }
+  const world = { getBlock: blockAt }; const goals = []; const goal = { name: 'goal' }
+  const bot = { registry, blockAt, physics: Physics(registry, world), pathfinder: { goal, setGoal: (g, dynamic) => goals.push([g.name, dynamic]) }, entity: { position: new Vec3(0.5, 64, 0.5), velocity: new Vec3(0, 0, 0), yaw: 0, pitch: 0, onGround: true, effects: {}, attributes: {}, height: 1.8 }, version: '1.21.11', inventory: { slots: [] }, jumpTicks: 0, jumpQueued: false, fireworkRocketDuration: 0, game: { gameMode: 'survival' } }
+  if (fix) edgeFix(bot)
+  const walk = async (keys, ticks) => { for (let i = 0; i < ticks; i++) { await new Promise(resolve => setImmediate(resolve)); if (goals.length) keys = {}; bot.physics.simulatePlayer(new PlayerState(bot, { forward: false, back: false, left: false, right: false, jump: false, sprint: false, sneak: false, ...keys }), world).apply(bot) } } // a goal that is set again: the old way is dropped
+  await walk({ forward: true, sneak: true }, 60); const out = bot.entity.position.z; await walk(then, 40) // yaw 0: towards smaller z
+  return { leaned: out < 0, y: Math.round(bot.entity.position.y), firm: bot.entity.position.z > 0, yaw: bot.entity.yaw, goals }
+}
+CASES['leaning out over a deep edge it does not let go of the sneak key: back onto its block, and a new way from there'] = async t => {
+  t.is((await leanOut(false, { forward: true })).y < 60, true) // without the fix it falls
+  for (const then of [{ forward: true }, {}, { forward: true, sprint: true }]) { const r = await leanOut(true, then); t.is([r.leaned, r.y, r.firm, r.goals], [true, 64, true, [['goal', false]]]) }
+  t.is(await leanOut(true, { forward: true, sneak: true }), { leaned: true, y: 64, firm: false, yaw: 0, goals: [] }) // still putting the block: nobody interferes
+}
+CASES['sneaking holds it at an edge, also with a wall beside it: the library took that for ground, and it fell'] = async t => {
+  const registry = require('prismarine-registry')('1.21.11'); const { Vec3 } = require('vec3'); const { Physics, PlayerState } = require('prismarine-physics'); const { edgeFix } = require('../src/connection/engine')
+  const stone = registry.blocksByName.stone; const air = registry.blocksByName.air; const wall = ['1,64,0', '1,64,-1', '1,64,-2'] // along its side and on over the edge, with nothing below
+  const blockAt = p => { const q = p.floored(); const b = q.y < 44 || `${q.x},${q.y},${q.z}` === '0,63,0' || wall.includes(`${q.x},${q.y},${q.z}`) ? stone : air; return { ...b, type: b.id, position: q, shapes: b === stone ? [[0, 0, 0, 1, 1, 1]] : [], getProperties: () => ({}) } }
+  const falls = fix => { // sneaks around at random, 200 times 15 seconds; the same steps every time
+    let n = 0; let seed = 7; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647; const world = { getBlock: blockAt }
+    for (let run = 0; run < 200; run++) {
+      const bot = { registry, blockAt, physics: Physics(registry, world), pathfinder: { goal: null, setGoal () {} }, entity: { position: new Vec3(0.5, 64, 0.5), velocity: new Vec3(0, 0, 0), yaw: 0, pitch: 0, onGround: true, effects: {}, attributes: {}, height: 1.8 }, version: '1.21.11', inventory: { slots: [] }, jumpTicks: 0, jumpQueued: false, fireworkRocketDuration: 0, game: { gameMode: 'survival' } }
+      if (fix) edgeFix(bot)
+      let forward = true
+      for (let i = 0; i < 300 && bot.entity.position.y > 63.9; i++) { if (i % 12 === 0) { bot.entity.yaw = random() * 6.28; forward = random() < 0.5 } bot.physics.simulatePlayer(new PlayerState(bot, { forward, back: !forward, left: false, right: false, jump: false, sprint: false, sneak: true }), world).apply(bot) }
+      if (bot.entity.position.y <= 63.9) n++
+    }
+    return n
+  }
+  t.is(falls(false) > 20, true); t.is(falls(true), 0)
+}
 CASES['never digs next to lava or into a build'] = async t => {
   t.world({ at: [0.5, 64, 0.5], blocks: [[5, 60, 0, 'stone'], [6, 60, 0, 'lava'], [-9, 60, 0, 'stone'], [-9, 60, 2, 'oak_planks'], [0, 60, 14, 'stone']], inv: { stone_pickaxe: 1 } }); t.order('get 1 stone')
   t.is(await t.cmd('mine', { block: 'stone', count: 1 }), 'mined 1/1 stone'); t.is([(await t.info([5, 60, 0])).block, (await t.info([-9, 60, 0])).block, (await t.info([0, 60, 14])).block], ['stone', 'stone', 'air'])
@@ -789,6 +823,12 @@ CASES['sideways logs that are no tree stay protected'] = async t => {
 CASES['one tree at a time, also when another log is nearer'] = async t => {
   t.world({ blocks: [...trees('oak', 6, 6), [6, 64, 5, 'oak_log'], [8, 66, 3, 'oak_log'], [8, 65, 3, 'oak_log'], [8, 64, 3, 'oak_log']] }); t.order('get wood')
   t.is(await t.cmd('mine', { block: 'wood', count: 6 }), 'mined 6/6 oak_log'); t.is((await t.cmd('findblock', { block: 'oak_log', count: 9 })).split(' ').sort(), ['6,64,5', '8,64,3', '8,65,3', '8,66,3'])
+}
+CASES['before it leaves for another tree it picks up what lies at this one: it walked all the way back for it'] = async t => {
+  t.world({ blocks: [...trees('oak', 2, 6), [6, 66, 4, 'oak_log'], [6, 66, 5, 'oak_log'], [6, 66, 6, 'oak_log'], ...trees('oak', 3, 28)], set: { realDrops: true } }); t.order('get wood') // the logs of a branch fall down away from it
+  const done = t.cmd('mine', { block: 'wood', count: 7 }); let had = null; const x = i => Number(i.at.split(',')[0])
+  await t.until(async () => { const i = await t.info(); if (x(i) >= 17) had = i.inv.oak_log || 0; return had !== null }); t.is(had, 5)
+  t.is(await done, 'mined 7/7 oak_log'); t.is((await t.info()).inv, { oak_log: 7 })
 }
 CASES['a log out of reach is tried again, and does not end the job'] = async t => {
   t.world({ blocks: trees('birch', 5), set: { failWalks: 2 } }); t.order('get wood') // the first two logs cannot be reached at first

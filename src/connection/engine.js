@@ -96,6 +96,44 @@ function boatFloor (bot) {
     return result
   }
 }
+// To put a block over an edge the bot leans out, sneaking, with nothing under its middle. When its goal changed right then, the library let
+// go of the sneak key and planned the next way from the air below it: one step, and it fell 24 blocks to its death. Now it keeps
+// sneaking, steps back onto the block it came from and plans again from there.
+// And sneaking did not hold it: the library takes a wall or a trunk beside the bot for something to stand on. A step that ends with
+// nothing under its feet is not made.
+const EDGE = { deep: 4, leanTicks: 10, backTicks: 40 } // blocks of nothing below that count as deep; how long ago it leaned out; how long it tries to get back
+function edgeFix (bot) {
+  if (!bot.physics || !bot.physics.simulatePlayer) return
+  const simulate = bot.physics.simulatePlayer; const setGoal = bot.pathfinder.setGoal; let dynamic = false; let leaned = 0; let back = 0
+  bot.pathfinder.setGoal = (goal, moves = false) => { dynamic = moves; return setGoal.call(bot.pathfinder, goal, moves) }
+  const at = (x, y, z) => bot.blockAt(new Vec3(Math.floor(x), Math.floor(y), Math.floor(z)))
+  const hangs = p => { for (let i = 0; i < EDGE.deep; i++) { const b = at(p.x, p.y - 0.01 - i, p.z); if (!b || b.boundingBox !== 'empty' || /water|lava|ladder|vine|scaffolding/.test(b.name)) return false } return true }
+  const firm = p => { // the middle of the nearest block it can stand on
+    const all = []; for (const x of [-1, 0, 1]) for (const z of [-1, 0, 1]) { const b = at(p.x + x, p.y - 0.01, p.z + z); if (b && b.boundingBox === 'block') all.push([Math.floor(p.x + x) + 0.5 - p.x, Math.floor(p.z + z) + 0.5 - p.z]) }
+    return all.sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0]
+  }
+  const inside = p => Math.max(Math.abs(p.x - Math.floor(p.x) - 0.5), Math.abs(p.z - Math.floor(p.z) - 0.5)) < 0.3 // well on its block, not just past the edge
+  const stands = p => { for (const x of [-0.299, 0.299]) for (const z of [-0.299, 0.299]) for (const y of [0.01, 0.51]) { const b = at(p.x + x, p.y - y, p.z + z); if (!b || b.boundingBox === 'block') return true } return false }
+  const step = function (state, ...rest) {
+    const { x, y, z } = state.pos; const holds = state.control.sneak && !state.control.jump && state.onGround && stands(state.pos)
+    const result = simulate.call(this, state, ...rest)
+    if (holds && state.pos.y > y - 0.1 && !stands(state.pos)) { state.pos.x = x; state.pos.z = z; state.vel.x = 0; state.vel.z = 0 }
+    return result
+  }
+  bot.physics.simulatePlayer = function (state, ...rest) {
+    const c = state.control; leaned--
+    if (!state.onGround || c.jump || !(c.sneak || leaned > 0 || back) || !(hangs(state.pos) || (back && back <= EDGE.backTicks && !inside(state.pos)))) {
+      if (back && state.onGround && !c.jump) { const goal = bot.pathfinder.goal; if (goal) setImmediate(() => { if (bot.pathfinder.goal === goal) bot.pathfinder.setGoal(goal, dynamic) }) } // its way began in the air
+      if (back) leaned = EDGE.leanTicks
+      back = 0; return step.call(this, state, ...rest)
+    }
+    if (c.sneak) { leaned = EDGE.leanTicks; back = 0; return step.call(this, state, ...rest) }
+    const to = firm(state.pos)
+    if (!to || ++back > EDGE.backTicks) { state.control = { ...c, sneak: true, forward: false, back: false, left: false, right: false, sprint: false }; return step.call(this, state, ...rest) } // stays where it is
+    const yaw = state.yaw; state.yaw = Math.atan2(-to[0], -to[1]); state.control = { ...c, sneak: true, forward: true, back: false, left: false, right: false, sprint: false }
+    const result = step.call(this, state, ...rest); state.yaw = yaw; return result
+  }
+}
 // Ores and metal blocks: since 1.20.5 the library lists them under what a wooden tool is too weak for, not under the tool they are dug
 // with. It then counts the time of a bare hand, and the bot hit every iron ore for 4.5 seconds that a stone pickaxe breaks in 1.2.
 const OLD_MATERIALS = { pickaxe: 'rock', axe: 'wood', shovel: 'dirt' } // 1.16
@@ -116,6 +154,7 @@ function createBot (options) {
   bot.loadPlugin(swimFix)
   bot.loadPlugin(rideFix)
   bot.loadPlugin(boatFloor)
+  bot.loadPlugin(edgeFix)
   return bot
 }
 
@@ -150,4 +189,4 @@ async function detect ({ host, port }) {
   return choose(answer.version)
 }
 
-module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, goalFix, swimFix, rideFix, boatFloor, digTimeFix }
+module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, goalFix, swimFix, rideFix, boatFloor, edgeFix, digTimeFix }

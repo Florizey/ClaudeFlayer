@@ -1871,6 +1871,10 @@ function miningCommands (ctx, actions, tasks) {
                 continue
               }
               if (s.nextNearLast && await giantTree(args, b, dugOne, token)) { if (args.done) oneKind(b); await collect(); continue }
+              // off to another tree: first what lies here, else it comes all the way back for it. What lies by a creeper stays
+              if (s.nextNearLast && args.last && args.spots.size && flat(b.position, args.last) > S('mining').collectBefore && !(args.tree && args.tree.logs.some(p => p.equals(b.position)))) {
+                const lay = args.spots.size; await collect(); if (args.spots.size < lay) continue
+              }
               if (s.nextNearLast) b = startTree(args, b, [].concat(id))
               const near = s.nextNearLast && bot.entity.position.distanceTo(b.position) < 10 // at the tree: no way within a second means out of reach
               try { await digAt(b, token, answers.get(args) === true, near ? S('mining').treeThinkMs : 0) } catch (e) {

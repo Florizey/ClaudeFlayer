@@ -362,6 +362,10 @@ broken, no deaths. Blocks per minute: at least as many as in small orders. With 
 
 Status: open (2026-12-29).
 
+Known (2026-12-30), training, nothing of it within 34 blocks, a stone pickaxe or no tool, no deaths: diamonds 7 of 7, gold 4 of 4, lapis 4 of 4 (2 to 8
+minutes). Redstone 0 of 7: its ore counted as built by players; fixed, then 9 of 9. Emeralds 5 of 5 close to mountains, 0 of 12 with mountains
+250 to 500 blocks away: it now searches far and toward high land, not measured yet. The scoring orders are missing. Kinds: `minerals`, `emeralds`.
+
 Train the bot to gather the other minerals: diamonds, gold, emeralds, redstone, lapis lazuli. It searches through the caves and
 underground for them by itself.
 
@@ -375,6 +379,8 @@ three times in a row; emeralds only where mountains are within 500 blocks. No de
 ### 18. @arm
 
 Status: open (2026-12-29).
+
+Built (2026-12-30), cases in `tests/test.js`; not measured on the training server yet. Kinds: `arm`, `coal7s`.
 
 Create a command for the bot: `@arm`. When a player types it, the bot crafts itself iron armor, iron instruments and a shield.
 

@@ -332,7 +332,8 @@ the tunnel (`prospect.blocks`) is at most 320 blocks long, however much was orde
 Iron and coal (2026-12-30): 1 and 3 stacks 13 of 13 at new places, 1 death (cave spiders, topic 19); 6 stacks 7 of 8 before the last fixes. What
 stopped them: crafting with a full bag (what is made falls on the ground), picking up again what it had just dropped, looking for wood while shut
 in underground, an open ravine taken for the surface, stalagmites (their shape is moved a little by the server) and lily pads on its way, a
-flooded hole with a ceiling. Orders that start with no spare wood fail most. Still open: `train-472-7` (coal3s) and `train-473-8` (iron6s).
+flooded hole with a ceiling. Orders that start with no spare wood fail most. With those fixed: 6 stacks 8 of 8
+(coal 19 to 22 minutes, iron 36 to 53), both orders that had failed four times too, no deaths. The scoring orders are missing.
 
 Train the bot on large quantity orders: 10 to 20 stacks of one item. Start with stone and wood. What is learned with those two should
 help afterwards with large quantities of items that are more difficult to gather, like iron.

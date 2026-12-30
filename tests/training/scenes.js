@@ -441,6 +441,10 @@ const bare = (level, ore, item, sec, give = []) => ({ level, group: 'bare', sec,
 }, check: all(got(n, ...[].concat(item)), silent) } } })
 const BARE = { bareStone: bare(5, 'stone', ['cobblestone', 'stone'], 300), bareIron: bare(5, 'iron', 'raw_iron', 600), bareGold: bare(5, 'gold', 'raw_gold', 1200), bareDiamond: bare(5, 'diamond', 'diamond', 1200) }
 
+// ---- other minerals (topic 17): nothing of it within 34 blocks, a stone pickaxe or nothing. All but lapis need an iron pickaxe first
+const mineral = (ore, item) => ({ level: 5, group: 'minerals', sec: 1800, make: r => { const o = ores(ore, item, { far: true, kit: r.pick([['stone_pickaxe'], []]) }).make(r); return { ...o, check: all(o.check, silent) } } })
+const MINERALS = { diamondFar: mineral('diamond', 'diamond'), goldFar: mineral('gold', 'raw_gold'), redstoneFar: mineral('redstone', 'redstone'), lapisFar: mineral('lapis', 'lapis_lazuli') }
+
 // ---- water between player and bot: swims when the way round takes longer, stays dry when it is about as quick
 const across = (say, build, { dry = false, within = 5, ...more } = {}) => ({ level: 3, group: 'swim', sec: 90, make: r => ({
   say: say ? [say] : [], ...(say === 'come here' ? {} : { open: true }),
@@ -474,7 +478,7 @@ Object.assign(SWIM, { bankLow: bank([0, 1], 'dirt'), bankHigh: bank([2, 3, 5], '
 
 const KINDS = {
   ...SWIM,
-  ...BULK, ...BARE, woodSearch,
+  ...BULK, ...BARE, ...MINERALS, woodSearch,
   ...FOOD,
   ...SLEEP,
   mineIron: ores('iron', 'raw_iron'), mineCoal: ores('coal', 'coal'),

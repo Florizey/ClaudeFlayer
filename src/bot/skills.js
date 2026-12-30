@@ -198,31 +198,36 @@ function hands (ctx, { goals, key, walkOrGiveUp, swimTo, v, B }) {
     return true
   }
   // items that appear right after it threw something are its own
-  async function markOwn (before) {
+  async function markOwn (before, name) { // name: only this item, the block it digs meanwhile is not its own
     thrownAt = Date.now()
-    for (let i = 0; i < 10; i++) { await sleep(100); for (const e of Object.values(B().entities)) if (e.name === 'item' && !before.has(e.id) && e.position && e.position.distanceTo(B().entity.position) < 7) own.add(nameOf(e)) }
+    for (let i = 0; i < 10; i++) { await sleep(100); for (const e of Object.values(B().entities)) if (e.name === 'item' && !before.has(e.id) && e.position && e.position.distanceTo(B().entity.position) < 7 && (!name || ((e.getDroppedItem && e.getDroppedItem()) || {}).name === name)) own.add(nameOf(e)) }
     while (own.size > 500) own.delete(own.values().next().value)
   }
   // what it has more of than `before`, of items that fit the pattern → [{ item, count }]
   const gained = (before, pattern) => { const f = ctx.fits(pattern); return Object.entries(ctx.carried()).map(([item, n]) => ({ item, count: n - (before[item] || 0) })).filter(p => p.count > 0 && f(p.item)) }
   // Room for what an order gets (name or pattern)? A full bag picks nothing up: the player says whether some earth or stone may go.
   // Once per order (args.room), then one stack each time it is full again.
-  async function makeRoom (item, args, token, toward = null) { // toward: where it goes next; what it drops lands behind it, else it walks over it and has it again
+  // toward: where it goes next; what it drops lands behind it, else it walks over it and has it again. keep: names of which one stack
+  // has to stay. slots: so many free ones when it has to drop something
+  async function makeRoom (item, args, token, { toward = null, keep = [], slots = 1 } = {}) {
     const bot = B(); const fits = ctx.fits(item); const stacks = () => bot.inventory.items()
     const room = () => bot.inventory.emptySlotCount() > 0 || stacks().some(i => fits(i.name) && i.count < (i.stackSize || 64))
     if (room()) return
-    const [junk] = stacks().filter(i => ctx.opt('items').junk.test(i.name) && !fits(i.name)).sort((a, b) => a.count - b.count)
+    const drop = () => stacks().filter(i => ctx.opt('items').junk.test(i.name) && !fits(i.name) && !(keep.includes(i.name) && stacks().filter(o => o.name === i.name).length < 2)).sort((a, b) => a.count - b.count)[0]
     const no = () => ctx.fail('the bag is full', { reply: { msg: 'bagFullNo' } })
-    if (!junk || !ctx.hasOrder()) throw no()
+    if (!drop() || !ctx.hasOrder()) throw no()
     if (!args.room && !(args.room = await ctx.ask('bagFull', token))) throw no()
     if (room()) return // meanwhile somebody took something
-    log('items', `the bag is full: drops ${junk.count} ${junk.name}`)
-    ctx.markOwn(new Set(Object.values(bot.entities).map(e => e.id))).catch(() => {})
-    if (toward) { const me = bot.entity.position; await bot.lookAt(me.offset(me.x - toward.x, 1.6, me.z - toward.z)).catch(() => {}) }
-    await bot.tossStack(junk); await sleep(300)
+    for (let junk = drop(); junk && bot.inventory.emptySlotCount() < slots; junk = drop()) {
+      log('items', `the bag is full: drops ${junk.count} ${junk.name}`)
+      ctx.markOwn(new Set(Object.values(bot.entities).map(e => e.id)), junk.name).catch(() => {})
+      if (toward) { const me = bot.entity.position; await bot.lookAt(me.offset(me.x - toward.x, 1.6, me.z - toward.z)).catch(() => {}) }
+      await bot.tossStack(junk); await sleep(300)
+    }
   }
   return {
     makeRoom,
+    isOwn: e => own.has(nameOf(e)),
     fetchDrop,
     gained,
     takeCloseBy,
@@ -920,13 +925,16 @@ function itemCommands (ctx, actions, tasks) {
   }
   // one run at a time: on a busy server a run can leave its ingredients in the 2x2 grid with nothing made. Closing
   // the inventory gives them back (a table's window is closed by mineflayer itself); then that run is done again
-  async function craftStep ({ name, recipe, runs: todo }, table, token) {
+  async function craftStep ({ name, recipe, runs: todo }, table, args, keep, token) {
     const bot = B()
+    // with no slot left for it the engine throws what was made on the ground; a stack the craft uses up leaves its slot
+    const leaves = () => recipe.delta.some(d => d.count < 0 && bot.inventory.items().some(i => i.type === d.id && i.count <= -d.count))
     let tries = S('items').craftRetries
     while (todo > 0) {
       check(token)
+      if (!leaves()) await ctx.makeRoom(name, args, token, { keep, slots: 2 }) // one more: some of what it dropped may come back
       const before = ctx.countItem(name)
-      try { await bot.craft(recipe, 1, table) } catch (e) { check(token); ctx.log('task', `crafting ${name}: ${String(e.message).split('\n')[0]}`); if (bot.currentWindow) bot.closeWindow(bot.currentWindow) } // the server did not answer: counted below, then again
+      try { await bot.craft(recipe, 1, table) } catch (e) { check(token); ctx.log('task', `crafting ${name}: ${String(e.message).split('\n')[0]}`); if (bot.currentWindow) bot.closeWindow(bot.currentWindow); await bot.resync().catch(() => {}) } // the server did not answer: counted below, then again
       if (!table) bot.closeWindow(bot.inventory)
       await sleep(S('items').craftSettleMs)
       if (ctx.countItem(name) > before) { todo--; continue }
@@ -1141,7 +1149,8 @@ function itemCommands (ctx, actions, tasks) {
             await nested(args, token, 'wood', () => ({ block: own ? name : 'wood', count: lacks.filter(([k]) => isLog(k)).reduce((n, [, c]) => n + c, 0), looked: true, near: args.near }), job => tasks.mine(job, token))
             continue
           }
-          for (const step of plan.byHand) await craftStep(step, null, token)
+          const keep = [...plan.byHand, ...plan.atTable].flatMap(s => s.recipe.delta.filter(d => d.count < 0).map(d => B().registry.items[d.id].name))
+          for (const step of plan.byHand) await craftStep(step, null, args, keep, token)
           if (!plan.atTable.length) continue
           let table = tableNear()
           if (!table) { args.table = await placeTable(token); table = B().blockAt(args.table) }
@@ -1149,7 +1158,7 @@ function itemCommands (ctx, actions, tasks) {
             check(token); if (args.table || badTables.size > 200) throw e
             ctx.log('items', `no way to the crafting table at ${key(table.position)}, not that one`); badTables.set(key(table.position), Date.now()); round--; continue // the next one, or its own
           }
-          for (const step of plan.atTable) await craftStep(step, table, token)
+          for (const step of plan.atTable) await craftStep(step, table, args, keep, token)
         }
         if (args.table) await takeTable(args.table, token)
         return `crafted ${item}; have ${ctx.countItem(item)}`
@@ -1422,7 +1431,7 @@ function miningCommands (ctx, actions, tasks) {
   const wet = p => [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([x, y, z]) => { const n = B().blockAt(p.offset(x, y, z)); return ctx.isWater(n) })
   const leftLying = new WeakMap() // drops it could not get → where: not tried again there, only once they fell down (leaves vanish)
   const givenUp = e => leftLying.has(e) && leftLying.get(e).distanceTo(e.position) < 1
-  const itemsNow = () => Object.values(B().entities).filter(e => e.name === 'item' && e.position && !givenUp(e))
+  const itemsNow = () => Object.values(B().entities).filter(e => e.name === 'item' && e.position && !givenUp(e) && !ctx.isOwn(e))
   const grab = async (d, token, firstWaitMs) => { if (!await fetchDrop(d, token, firstWaitMs, S('mining').pickupWaitMs)) for (const e of itemsNow().filter(e => e === d || e.position.distanceTo(d.position) < 1.5)) leftLying.set(e, e.position.clone()) } // the ones beside it are no easier
   // right away, around one block
   async function pickUpDrops (around, token, radius = S('mining').pickupRadius) {
@@ -1889,7 +1898,7 @@ function miningCommands (ctx, actions, tasks) {
                 ctx.setMoves({ dig: true, scaffold: true }, token); args.maxFeet = null; continue
               }
               if (args.before === undefined) { args.item = args.item || (/^(wood|leaves)$/.test(args.block) ? ctx.itemOf(args.block) : ctx.itemOf(b.name)); args.before = ctx.countItem(args.item) }
-              await ctx.makeRoom(args.item, args, token, b.position)
+              await ctx.makeRoom(args.item, args, token, { toward: b.position })
               if (answers.get(args) !== true && needsStairs(b)) {
                 const beside = Object.values(bot.players).map(p => p.entity).find(e => e && e !== bot.entity && e.position.distanceTo(bot.entity.position) < s.besidePlayer)
                 if (beside && !args.aside && !stairs.underground() && look(s.candidatesMax).some(p => flat(p, beside.position) > s.besidePlayer + 3)) { // once: they may come along
@@ -1963,7 +1972,7 @@ function miningCommands (ctx, actions, tasks) {
         let note = ''; let refused = null
         if (!args.giveArgs && args.mineArgs.count > 0) {
           try { await tasks.mine(args.mineArgs, token) } catch (e) {
-            if (token.cancelled || e.noTool) throw e
+            if (token.cancelled || (e.noTool && !ctx.countItem(args.item || ctx.itemOf(block)))) throw e // no tool for the rest: hands over what it has
             if (e.ends || (e.reply && e.reply.msg === 'bagFullNo')) refused = e
             note = `; mining stopped early: ${e.message}`
           }
@@ -2047,7 +2056,7 @@ const BLOCKS = [buildingCommands, combatCommands, itemCommands, foodCommands, sl
 function loadSkills (ctx, movement) {
   const all = { tasks: {}, instant: {} }
   const hand = hands(ctx, { ...movement, goals: ctx.goals })
-  Object.assign(ctx, { gained: hand.gained, takeCloseBy: hand.takeCloseBy, markOwn: hand.markOwn, makeRoom: hand.makeRoom })
+  Object.assign(ctx, { gained: hand.gained, takeCloseBy: hand.takeCloseBy, markOwn: hand.markOwn, makeRoom: hand.makeRoom, isOwn: hand.isOwn })
   const actions = { ...movement, fetchDrop: hand.fetchDrop }
   ctx.trapped = movement.stairs.trapped
   for (const c of [movement.commands, hand, ...BLOCKS.map(block => block(ctx, actions, all.tasks))]) {

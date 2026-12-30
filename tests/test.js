@@ -619,6 +619,21 @@ CASES['the pickaxe breaks underground, with wood and stone in the bag: a new one
   t.world({ at: [0.5, 64, 0.5], blocks: Array.from({ length: 72 }, (_, i) => [4 + i % 8, 59 + Math.floor(i / 8) % 3, 1 + Math.floor(i / 24), 'stone']), inv: { stone_pickaxe: 1, oak_log: 3, cobblestone: 6 }, set: { breakAfter: 14, deafCraft: 1 } }); t.order('get 20 stone')
   t.is(await t.cmd('mine', { block: 'stone', count: 20 }), 'mined 20/20 stone'); const log = await t.cmd('events', { n: 40 }); t.has(log, 'making a stone_pickaxe'); t.has(log, 'did not fire'); t.is(log.split('going back up').length, 2)
 }
+CASES['the pickaxe breaks above where it went in: makes the new one at the table beside it, does not climb out first'] = async t => {
+  const cave = []; for (let x = 0; x <= 2; x++) for (let z = 0; z <= 2; z++) for (let y = 40; y <= 42; y++) cave.push([x, y, z, 'air'])
+  t.world({ at: [1.5, 40, 1.5], blocks: [...cave, ...Array.from({ length: 24 }, (_, i) => [9 + i % 4, 46 + Math.floor(i / 12), Math.floor(i / 4) % 3, 'stone'])], inv: { stone_pickaxe: 1, oak_log: 3, cobblestone: 6 }, set: { breakAfter: 8 } }); t.order('get 16 stone')
+  t.is(await t.cmd('mine', { block: 'stone', count: 16 }), 'mined 16/16 stone'); const log = await t.cmd('events', { n: 60 }); t.has(log, 'making a stone_pickaxe'); t.is(log.split('going back up').length, 2)
+}
+CASES['no tool for the rest and no wood anywhere: the player gets what it has'] = async t => {
+  t.world({ at: [0.5, 64, 0.5], blocks: Array.from({ length: 24 }, (_, i) => [4 + i % 8, 64, 1 + Math.floor(i / 8), 'stone']), inv: { stone_pickaxe: 1 }, set: { breakAfter: 5 } }); t.ask('bring me 20 stone'); await t.idle(30000)
+  const log = await t.cmd('events', { n: 60 }); t.has(log, 'needs a'); t.is(/gave [1-9]\d* cobblestone of 20 asked/.test(log), true)
+}
+CASES['hungry: food it cannot get is tried once, then it asks; once it lies somewhere else, it is fetched'] = async t => {
+  t.world({ set: { noFollow: true, food: 3 }, item: ['bread', 1, [6, 0, 0]] }); t.is(await t.until(() => t.said.includes(MSG.askFood)), true); await sleep(1500)
+  t.is((await t.cmd('events', { n: 40 })).split('picking up food').length, 2)
+  t.world({ set: { noFollow: false }, mobTo: ['item', [4.5, 64, 0.5]] }); t.is(await t.until(async () => (await t.cmd('events', { n: 40 })).includes('ate bread')), true)
+}
+CASES['hungry: food it cannot get is tried once, then it asks; once it lies somewhere else, it is fetched'].tuning = [['fetchTimeoutMs: 8000', 'fetchTimeoutMs: 600']]
 CASES['a staircase never stands on pointed dripstone'] = async t => {
   const tips = []; for (let x = -12; x <= 12; x++) for (let z = -12; z <= 12; z++) if (z !== 2) tips.push([x, 61, z, 'pointed_dripstone'])
   t.world({ at: [0.5, 64, 0.5], blocks: [...tips, ...Array.from({ length: 4 }, (_, i) => [6 + i, 58, 2, 'stone'])], inv: { stone_pickaxe: 1 } }); t.order('get 2 stone')
@@ -781,6 +796,13 @@ CASES['in a pool with a high edge: digs a step out of it, does not swim at the w
   const log = await t.cmd('events', { n: 60 }); t.has(log, 'digging steps out of it'); t.has(log, 'get out ended: on dry land'); t.is(log.includes('by hand'), false)
   const sides = []; for (const [x, z] of [[21, 20], [19, 20], [20, 21], [20, 19]]) sides.push((await t.info([x, 63, z])).block)
   t.is(sides.filter(b => b === 'air').length, 1); t.has(await r, 'gave 4 dirt')
+}
+CASES['under water with a ceiling above: starts from where it is, not from inside the ceiling'] = async t => {
+  t.world({ reset: true, blocks: [...row('dirt', 6), [20, 59, 20, 'water'], [20, 60, 20, 'water']], set: { digMs: 2000 } }); t.order('bring me 4 dirt')
+  const r = t.cmd('bring', { player: 'P', block: 'dirt', count: 4, last: true }); await t.digging()
+  t.world({ set: { pool: true, digMs: 5, pos: [20.5, 59, 20.5], inWater: true, onGround: false } })
+  await t.until(async () => (await t.cmd('events', { n: 80 })).includes('get out ended'), 20000)
+  const log = await t.cmd('events', { n: 80 }); t.has(log, 'digging steps out of it'); t.is(/could not step to 2[01],6[2-4],/.test(log), false); t.has(await r, 'gave 4 dirt')
 }
 CASES['in a hole with water behind every wall: digs out all the same'] = async t => {
   const behind = [[22, 20], [18, 20], [20, 22], [20, 18]].map(([x, z]) => [x, 63, z, 'water'])
@@ -1297,6 +1319,53 @@ CASES['no tree in sight: walks straight on away from the player until it finds o
   const p = [at[0] + 40, 64, at[2]]; t.world({ blocks: [0, 1, 2].map(y => [p[0], 64 + y, p[2], 'oak_log']) }); await t.idle(20000); t.is(t.got, { oak_log: 2 })
 }
 CASES['no tree in sight: walks straight on away from the player until it finds one, does not ask for help'].tuning = [['far: { steps: 5', 'far: { steps: 100']]
+CASES['looking for a tree, shut in deep down: up to the surface first, does not search on the spot'] = async t => {
+  const cave = []; for (let x = 0; x <= 2; x++) for (let z = 0; z <= 2; z++) for (let y = 50; y <= 51; y++) cave.push([x, y, z, 'air'])
+  t.world({ at: [1.5, 50, 1.5], blocks: cave, inv: { stone_pickaxe: 1 } }); t.ask('get 2 wood')
+  await t.until(async () => (await t.cmd('events', { n: 60 })).includes('looking further (3/'), 20000); t.has(await t.cmd('events', { n: 60 }), 'digging a staircase up')
+  t.is(Number((await t.info()).at.split(',')[1]) >= 64, true)
+}
+CASES['a tree behind a lake: around it and on in the old direction, not in circles'] = async t => {
+  const lake = []; for (let z = -60; z <= 60; z++) for (let x = -60; x <= -40; x++) lake.push([x, 63, z, 'water'])
+  t.world({ pat: [6, 64, 0], blocks: lake }); t.ask('bring me 2 wood')
+  const step = async n => { await t.until(async () => (await t.cmd('events', { n: 80 })).includes(`looking further (${n}/`), 25000); const [x, , z] = (await t.info()).at.split(',').map(Number); return [x, z] }
+  const from = await step(1); const a = await step(2); const c = await step(11); const d = await step(12); const turn = ([x, z], [p, q]) => Math.atan2(q - z, p - x)
+  t.is(Math.abs(Math.sin((turn(from, a) - turn(c, d)) / 2)) < 0.15, true)
+}
+CASES['looking for a tree, shut in deep down: up to the surface first, does not search on the spot'].tuning = CASES['a tree behind a lake: around it and on in the old direction, not in circles'].tuning = [['far: { steps: 5', 'far: { steps: 100']]
+CASES['the bag is full: makes room before it crafts, else what it makes lies on the ground'] = async t => {
+  t.world({ inv: { oak_log: 3, cobblestone: 64, diorite: 64, dirt: 64, tuff: 64, raw_iron: 64 }, set: { slots: 6 } }); t.ask('make me a stone pickaxe'); await t.asked('bagFull'); t.chat('P', 'yes')
+  await t.idle(20000); t.is([t.got.stone_pickaxe, t.said.at(-1), (await t.info()).inv.raw_iron], [1, 'Done', 64])
+}
+CASES['what it dropped to make room: not fetched again as a drop of its work'] = async t => {
+  const trunk = [64, 65, 66].map(y => [4, y, 0, 'oak_log'])
+  t.world({ pat: [5, 64, 0], blocks: trunk, inv: { cobblestone: 64, raw_iron: 64, raw_gold: 64, diorite: 10 }, set: { slots: 4, realDrops: true, takes: false } }); t.order('get 3 wood')
+  const r = t.cmd('mine', { block: 'wood', count: 3 }); await t.asked('bagFull'); t.world({ put: [[5, 64, 1, 'dirt']] }); t.chat('P', 'yes') // a step block of its own: what lies around it is collected. The diorite falls at 5,64,2
+  t.has(await r, 'mined 3/3'); const log = await t.cmd('events', { n: 40 }); t.has(log, 'step blocks down again'); t.is([log.includes('could not get the drop at 5,64,2'), (await t.info()).inv.diorite], [false, undefined])
+}
+CASES['looking for a tree, a lake ahead and to both sides: swims across it'] = async t => {
+  const lake = []; for (let z = -40; z <= 40; z++) for (let x = -40; x <= 40; x++) { const d = Math.hypot(x, z); if (d >= 12 && d <= 30) lake.push([x, 63, z, 'water']) }
+  t.world({ pat: [6, 64, 0], blocks: lake }); t.ask('bring me 2 wood'); await t.until(async () => (await t.cmd('events', { n: 80 })).includes('looking further (4/'), 25000)
+  const log = await t.cmd('events', { n: 80 }); t.has(log, 'swimming across')
+}
+CASES['at the bottom of an open ravine: that is not the surface, it goes up to the land above'] = async t => {
+  const ravine = []; for (let x = -4; x <= 4; x++) for (let z = -12; z <= 12; z++) for (let y = 48; y <= 63; y++) ravine.push([x, y, z, 'air'])
+  for (let x = 5; x <= 8; x++) for (let z = -8; z <= -4; z++) for (let y = 48; y <= 63; y++) ravine.push([x, y, z, 'air']) // a side arm: nine blocks away three sides are still in it
+  t.world({ at: [0.5, 48, 0.5], blocks: ravine, inv: { stone_pickaxe: 1 } }); t.ask('get 2 wood')
+  await t.until(async () => (await t.cmd('events', { n: 60 })).includes('looking further (2/'), 25000); t.has(await t.cmd('events', { n: 60 }), 'digging a staircase up')
+  t.is(Number((await t.info()).at.split(',')[1]) >= 63, true)
+}
+CASES['ways: not down through a lily pad, not on top of a stalagmite'] = async t => {
+  // the made-up world has no real way finder: the real one is asked here
+  const { Movements } = require('mineflayer-pathfinder'); const { Vec3 } = require('vec3'); const registry = require('prismarine-registry')('1.21.11'); const Block = require('prismarine-block')(registry)
+  let name; const m = new Movements({ registry, blockAt: p => { const b = Block.fromStateId(registry.blocksByName[name].defaultState, 0); b.position = p; return b } })
+  require('../src/bot/movement').oddBlocks(m, registry)
+  const look = n => { name = n; const b = m.getBlock(new Vec3(0, 64, 0), 0, 0, 0); return [b.safe, b.physical] }
+  t.is([look('lily_pad'), look('pointed_dripstone'), look('white_carpet'), look('stone')], [[false, true], [false, false], [true, true], [false, true]])
+}
+CASES['the inventory is out of step with the server: asks for all of it again, then the craft works'] = async t => {
+  t.world({ inv: { oak_log: 3 }, set: { outOfStep: true } }); t.has(await t.cmd('craft', { item: 'stick', count: 4 }), 'crafted stick')
+}
 CASES['an animal in the water: waits on dry ground until it comes out, the one on land first'] = async t => {
   const water = []; for (let x = 8; x <= 16; x++) for (let z = -4; z <= 4; z++) water.push([x, 63, z, 'water'], [x, 64, z, 'water'])
   t.world({ blocks: water, mobs: [['cow', 11, 'beef'], ['cow', 4, 'beef']] }); t.ask('kill 2 cows')

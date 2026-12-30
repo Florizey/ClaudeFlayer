@@ -505,11 +505,12 @@ function createReflexes (ctx) {
   // ---- food
   let eating = false
   let lastFoodAsk = 0
+  const outOfReach = new WeakMap() // food on the ground it could not get → where it lay: not again as long as it lies there
   async function fetchFood (drop) {
     const id = ctx.beginReflex('fetch food', 'hungry, picking up food')
     B().pathfinder.setGoal(new goals.GoalNear(drop.position.x, drop.position.y, drop.position.z, 0))
     for (const end = Date.now() + F().fetchTimeoutMs; active(id) && Date.now() < end && B().entities[drop.id];) await sleep(100)
-    if (active(id)) ctx.endReflex(B().entities[drop.id] ? 'could not reach it' : 'got it')
+    if (active(id)) { const lies = B().entities[drop.id]; if (lies) outOfReach.set(drop, drop.position.clone()); ctx.endReflex(lies ? 'could not reach it' : 'got it') }
   }
   async function maybeEat () {
     const bot = B()
@@ -524,7 +525,7 @@ function createReflexes (ctx) {
       if (bot.food < f.askFoodBelow && !r) { // food a player dropped for it; never what it is handing to a player itself
         const mine = new Set(ctx.memory.dropped.map(d => d.item))
         const drop = bot.nearestEntity(e => {
-          const it = e.name === 'item' && dist(e) <= f.fetchRadius && e.getDroppedItem && e.getDroppedItem()
+          const it = e.name === 'item' && dist(e) <= f.fetchRadius && !(outOfReach.has(e) && outOfReach.get(e).distanceTo(e.position) < 1) && e.getDroppedItem && e.getDroppedItem()
           return !!it && !!foods[it.name] && !never.has(it.name) && !mine.has(it.name)
         })
         if (drop) return fetchFood(drop)

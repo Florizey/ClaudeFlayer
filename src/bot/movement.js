@@ -91,6 +91,7 @@ const settings = {
     stepTimeoutMs: 2500, // walking one step takes longer than this: plan again
     stepBlocks: /^(dirt|cobblestone|cobbled_deepslate|stone|deepslate|andesite|diorite|granite|tuff|netherrack)$/, // what it builds up with to get out
     digTo: 64, // no way on foot to a goal at most this far: a way with digging and swimming, planned by the staircases
+    wide: 16, wideRise: 8, // the bottom of a ravine is not the surface: this far away the land is at most so much higher, on three sides
     trappedCells: 1200 // looks this far for a way out on foot before it digs one
   },
 
@@ -146,6 +147,12 @@ function throwGoal (goals, pos, ground, distance, dry = () => true) { // dry: (c
   return goal
 }
 
+// Blocks the pathfinder takes for something they are not
+function oddBlocks (m, registry) {
+  const id = name => (registry.blocksByName[name] || {}).id
+  if (m.carpets) m.carpets.delete(id('lily_pad')) // flat like a carpet, but it lies on the water: no way leads down through it
+  if (m.fences) m.fences.add(id('pointed_dripstone')) // never on top of one: the server moves each a little aside, the engine does not know where to, and the bot is put back again and again
+}
 // Running jumps over lava: at most one block of it, a longer one falls short too often. in: the Movements, (x, y, z) → is lava there?
 function noLavaJumps (m, lava) {
   const jump = m.getMoveParkourForward; if (!jump) return
@@ -172,6 +179,7 @@ function profiles (ctx) {
     m.canOpenDoors = false // the pathfinder's own door logic is unreliable: passDoor does it
     m.canDig = dig || leaves
     const bush = B().registry.blocksByName.sweet_berry_bush; if (bush) m.blocksToAvoid.add(bush.id) // it hurts
+    oddBlocks(m, bot.registry)
     if (leaves && !dig) { // a way blocked by leaves that grew there: only those may be broken
       const safe = m.safeToBreak.bind(m)
       m.safeToBreak = b => /_leaves$/.test(b.name) && String((b.getProperties && b.getProperties().persistent) ?? false) !== 'true' && !ctx.protectedCached(b.position) && safe(b)
@@ -283,10 +291,12 @@ function staircases (ctx) {
   function atSurface (p) {
     if (!skyAbove(p)) return false
     // near and further away: in the corner of a wide pit the near ones are still in the pit
-    return [4, 9].every(r => {
-      const c = Math.round(r * 0.7)
-      return [[r, 0], [-r, 0], [0, r], [0, -r], [c, c], [-c, c], [c, -c], [-c, -c]].filter(([x, z]) => surfaceY(p.x + x, p.z + z, p.y) <= p.y + 1).length >= 3
-    })
+    return [[4, 1], [9, 1], [C().wide, C().wideRise]].every(([r, rise]) => landAround(p, r) <= p.y + rise)
+  }
+  // the height that at least three of eight sides do not go over, r blocks away
+  function landAround (p, r) {
+    const c = Math.round(r * 0.7)
+    return [[r, 0], [-r, 0], [0, r], [0, -r], [c, c], [-c, c], [c, -c], [-c, -c]].map(([x, z]) => surfaceY(p.x + x, p.z + z, p.y)).sort((a, b) => a - b)[2]
   }
 
   // Where to start a staircase when it does not work here (in or next to water): the nearest open ground with no water
@@ -458,7 +468,7 @@ function staircases (ctx) {
     for (let i = 0, legs = 0; i < 6 && legs < 30; legs++) {
       check(token)
       let start = feet()
-      if (opts.swim) for (let up = 0; up < 3 && !surface(start) && wet(at(start) || {}); up++) start = start.offset(0, 1, 0) // bobbing: it is a block below the surface now and then
+      if (opts.swim && !surface(start) && wet(at(start) || {})) start = [1, 2, 3].map(up => start.offset(0, up, 0)).find((q, i, all) => surface(q) && all.slice(0, i).every(u => wet(at(u) || {}))) || start // bobbing: it is a block below the surface now and then. Not with a ceiling above
       if (isGoal(start) || (opts.enough && opts.enough())) return true
       const path = await plan(start, isGoal, guess, token, { keep: keepSet(), ...opts })
       if (!path) return false
@@ -594,7 +604,7 @@ function staircases (ctx) {
       forget()
     }
     if (!trapped()) return true
-    const from = feet(); const top = surfaceY(from.x, from.z, from.y)
+    const from = feet(); const top = Math.max(surfaceY(from.x, from.z, from.y), landAround(from, C().wide) - C().wideRise)
     log('stairs', `no way out at ${key(from)}, digging a staircase up`)
     const ok = await go(atSurface, p => Math.max(0, top - p.y) * STEP * 1.6, token, { maxNodes: C().maxNodes * 2 })
     log('stairs', ok ? `out at ${key(feet())}` : 'found no safe way up')
@@ -733,7 +743,7 @@ function walking (ctx, stairs) {
   // allowing it to step up on blocks it carries (still never next to builds), e.g. to leave a hole.
   // Water on the way that the pathfinder cannot plan across (it does not see how to climb out at the other side): looks for the
   // other side toward the target and swims there, at the surface. → whether it is across
-  async function crossWater (target, token) {
+  async function crossWater (target, token, reach = 6) { // reach: how far away the water may begin
     const bot = B(); const me = bot.entity.position.floored(); const max = S('movement').swimAcross
     const dir = Math.atan2(target.z - me.z, target.x - me.x); const left = p => Math.hypot(target.x - p.x, target.z - p.z)
     for (const turn of [0, 0.4, -0.4, 0.8, -0.8]) {
@@ -748,7 +758,7 @@ function walking (ctx, stairs) {
         if (!wet) shore = found.land; else landing = found.land
       }
       if (!landing || wet < 2 || left(landing) > left(me) - 3) continue
-      if (shore.distanceTo(me) > 6) continue // not at the water yet: the way there is the pathfinder's
+      if (shore.distanceTo(me) > reach) continue // not at the water yet: the way there is the pathfinder's
       if (shore !== me) try { await walkUnlessStalled(new goals.GoalNear(shore.x, shore.y, shore.z, 1), token) } catch (e) { check(token) }
       log('move', `swimming across ${wet} blocks of water to ${key(landing)}`)
       ctx.crossingWater(true)
@@ -783,7 +793,7 @@ function walking (ctx, stairs) {
     let stalls = 0; let climbed = false; let stages = 0; let lakes = 0; let dug = false; let swam = false
     // still down where it mined: first back up the way it came, unless the goal is down there too
     const target = goalTarget(goal)
-    if (stairs.underground() && !(target && target.y < stairs.route().entry[1] - 1)) await stairs.climbOut(token)
+    if (stairs.underground() && !goal.isEnd(bot.entity.position.floored()) && !(target && target.y < stairs.route().entry[1] - 1)) await stairs.climbOut(token)
     // in a hole or cave: dig a staircase out instead of piling up blocks
     const getOut = async () => {
       if (bot.entity.isInWater && !swam) { // once: its way may lead through that water
@@ -1013,6 +1023,7 @@ function walking (ctx, stairs) {
     if (await recall(args, token)) return true
     args.exploreStep = args.exploreStep || 0
     if (args.exploreStep >= s.steps) return false
+    if (far && stairs.trapped()) await stairs.climbOut(token) // shut in down there it would search on the spot
     args.exploreStep++
     log('search', `no ${what} here, looking further (${args.exploreStep}/${s.steps})`)
     const from = bot.entity.position.clone()
@@ -1031,17 +1042,21 @@ function walking (ctx, stairs) {
     const away = known ? Math.atan2(az, ax) + (Math.random() - 0.5) * (Math.PI * 2 / 3) : Math.random() * Math.PI * 2
     if (far && args.heading === undefined) args.heading = away
     const wetAt = (x, z) => { for (let y = Math.floor(from.y) + 20; y > from.y - 30; y--) { const b = bot.blockAt(v(x, y, z)); if (b && ctx.isWater(b)) return true; if (b && b.boundingBox === 'block') return false } return false }
-    for (let i = 0, walks = 0; i < 8 && walks < 3; i++) { // blocked, or a lake: turns a little more to one side, then to the other, and keeps that direction
-      const angle = far ? args.heading + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 4 : i ? away + (Math.random() - 0.5) * (Math.PI * 2 / 3) * i : away
-      const [x, z] = [Math.floor(from.x + Math.cos(angle) * s.blocks), Math.floor(from.z + Math.sin(angle) * s.blocks)]
-      if (far && i < 7 && wetAt(x, z)) continue
+    const seen = (x, z) => visited.some(q => q !== from && Math.hypot(q.x - x, q.z - z) < s.blocks * 0.75)
+    // a lake ahead and to both sides of it: swims across when its other side is not too far, else it turns back and searches the same land again
+    const point = i => { const a = args.heading + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 4; return [Math.floor(from.x + Math.cos(a) * s.blocks), Math.floor(from.z + Math.sin(a) * s.blocks)] }
+    if (far && [0, 1, 2].every(i => wetAt(...point(i)) || seen(...point(i))) && await crossWater(from.offset(Math.cos(args.heading) * 100, 0, Math.sin(args.heading) * 100), token, s.blocks)) return true
+    for (let i = 0, walks = 0; i < 8 && walks < 3; i++) { // blocked, or a lake: turns a little more to one side, then to the other. The next step begins with the old direction again, else it goes in circles
+      const angle = away + (Math.random() - 0.5) * (Math.PI * 2 / 3) * i
+      const [x, z] = far ? point(i) : [Math.floor(from.x + Math.cos(angle) * s.blocks), Math.floor(from.z + Math.sin(angle) * s.blocks)]
+      if (far && i < 7 && (wetAt(x, z) || seen(x, z))) continue
       walks++
       const walk = bot.pathfinder.goto(new goals.GoalNearXZ(x, z, 1)).catch(() => {})
       let timer
       await Promise.race([walk, new Promise(resolve => { timer = setTimeout(resolve, s.walkTimeoutMs) })])
       clearTimeout(timer)
       check(token)
-      if (bot.entity.position.distanceTo(from) >= s.blocks / 2) { if (far) args.heading = angle; break }
+      if (bot.entity.position.distanceTo(from) >= s.blocks / 2) break
       ctx.stopMotion()
     }
     await sleep(s.lookMs) // the server sends the new surroundings
@@ -1440,4 +1455,4 @@ function createMovement (ctx) {
   return { ...walk, boats, commands: movementCommands(ctx, walk, boats) }
 }
 
-module.exports = { settings, profiles, createMovement, buildings, digGoal, followGoal, throwGoal, noLavaJumps }
+module.exports = { settings, profiles, createMovement, buildings, digGoal, followGoal, throwGoal, noLavaJumps, oddBlocks }

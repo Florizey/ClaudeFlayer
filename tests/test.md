@@ -329,6 +329,10 @@ Logs it cannot reach are tried again and again, up to 37 times in an order of 2 
 Stone and wood, training, no deaths: 5 stacks 12 of 12 (stone 6 to 8 minutes, wood 13 to 19), 10 stacks 6 of 6 (11 to 14, 26 to 32), 20 stacks
 6 of 6 (23 to 26, 48 to 78). The scoring orders are missing. Iron and coal: kinds `ore1`, `ore3`, `ore6`. To look at there:
 the tunnel (`prospect.blocks`) is at most 320 blocks long, however much was ordered.
+Iron and coal (2026-12-30): 1 and 3 stacks 13 of 13 at new places, 1 death (cave spiders, topic 19); 6 stacks 7 of 8 before the last fixes. What
+stopped them: crafting with a full bag (what is made falls on the ground), picking up again what it had just dropped, looking for wood while shut
+in underground, an open ravine taken for the surface, stalagmites (their shape is moved a little by the server) and lily pads on its way, a
+flooded hole with a ceiling. Orders that start with no spare wood fail most. Still open: `train-472-7` (coal3s) and `train-473-8` (iron6s).
 
 Train the bot on large quantity orders: 10 to 20 stacks of one item. Start with stone and wood. What is learned with those two should
 help afterwards with large quantities of items that are more difficult to gather, like iron.

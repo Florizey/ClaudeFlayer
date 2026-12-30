@@ -179,6 +179,10 @@ function recipeFix (registry) {
     if (mine.length > (registry.recipes[item] || []).length) registry.recipes[item] = mine
   }
 }
+// Asks the server for the whole inventory again. After an answer that got lost the library believes things lie where they do not, and
+// every click after that goes wrong, also when it is done again
+function resyncFix (bot) { bot.resync = () => bot._syncWindow(bot.inventory) }
+
 function createBot (options) {
   const bot = mineflayer.createBot(options)
   bot.loadPlugin(pathfinder)
@@ -188,6 +192,7 @@ function createBot (options) {
   bot.loadPlugin(goalFix)
   bot.loadPlugin(swimFix)
   bot.loadPlugin(towerFix)
+  bot.loadPlugin(resyncFix)
   bot.loadPlugin(rideFix)
   bot.loadPlugin(boatFloor)
   bot.loadPlugin(edgeFix)
@@ -225,4 +230,4 @@ async function detect ({ host, port }) {
   return choose(answer.version)
 }
 
-module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, goalFix, swimFix, rideFix, boatFloor, edgeFix, digTimeFix, recipeFix, towerFix }
+module.exports = { createBot, Movements, goals, Vec3, detect, choose, OLDEST, NEWEST, fixPhysics, goalFix, swimFix, rideFix, boatFloor, edgeFix, digTimeFix, recipeFix, towerFix, resyncFix }

@@ -78,6 +78,10 @@ module.exports = {
     armorTiers: ['netherite', 'diamond', 'iron', 'chainmail', 'turtle', 'golden', 'leather'], // best first
     weaponTiers: ['netherite', 'diamond', 'iron', 'stone', 'golden', 'wooden'], // best first
     weapons: /_sword$|_axe$/, // a sword beats an axe of the same tier
+    // @arm: what it makes for itself, in this order, and the iron each takes. The same of a better kind counts as well.
+    kit: { iron_pickaxe: 3, shield: 1, iron_chestplate: 8, iron_leggings: 7, iron_helmet: 5, iron_boots: 4, iron_sword: 2, iron_axe: 3, iron_shovel: 1, iron_hoe: 2 },
+    kitWood: 6, // logs for the handles, the shield and a table
+    armAbove: 6 * 64, // an order of more ore than this: does it by itself before it starts
     swapDelayMs: 800 // wait after picking something up before re-checking armor
   },
 

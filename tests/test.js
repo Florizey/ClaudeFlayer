@@ -1338,6 +1338,24 @@ CASES['redstone ore in the rock is no build; a redstone lamp, block, torch and d
   const { artificial, natural } = require('../src/config/tuning.js').protection; const built = n => artificial.test(n) && !natural.test(n)
   t.is(['redstone_ore', 'deepslate_redstone_ore', 'diamond_ore', 'redstone_lamp', 'redstone_block', 'redstone_wire', 'redstone_torch'].map(built), [false, false, false, true, true, true, true])
 }
+CASES['@arm: makes its iron armor, tools and shield and puts them on; what it has is not made again'] = async t => {
+  const kit = ['iron_axe', 'iron_hoe', 'iron_pickaxe', 'iron_shovel', 'iron_sword']; const worn = 'wearing iron_helmet,wearing iron_chestplate,wearing iron_leggings,wearing iron_boots,shield in the off hand'.split(',')
+  t.world({ inv: { iron_ingot: 36, oak_log: 6 } }); t.chat('P', '@arm'); await t.idle(30000); t.is(t.said, ['OK', 'Done'])
+  const log = await t.cmd('events', { n: 80 }); for (const w of worn) t.has(log, w); t.is(Object.keys((await t.info()).inv).filter(i => /^iron_/.test(i)).sort(), kit)
+  t.world({ reset: true, inv: { iron_ingot: 9, oak_log: 6, diamond_pickaxe: 1, iron_sword: 1, iron_axe: 1, iron_shovel: 1, iron_hoe: 1, iron_leggings: 1, iron_helmet: 1, iron_boots: 1 } })
+  t.ask('arm yourself'); await t.idle(30000); const { inv } = await t.info(); t.is([t.said.at(-1), inv.iron_pickaxe, inv.iron_ingot], ['Done', undefined, undefined]) // 8 for the chestplate, 1 for the shield
+}
+CASES['more than 6 stacks of ore: arms itself first, not for 6; goes on when it cannot'] = async t => {
+  t.world({ blocks: row('coal_ore', 3), inv: { stone_pickaxe: 1 } }); t.ask('bring me 7 stacks of coal'); await t.until(async () => (await t.cmd('events', { n: 80 })).includes('[plan] #1'), 5000)
+  t.has(await t.cmd('events', { n: 80 }), 'arm(before=true) → bring(block=coal_ore count=448) | check: handed'); await t.until(async () => (await t.cmd('events', { n: 80 })).includes('goes on without iron_pickaxe'), 30000)
+  t.chat('P', '@claude stop'); await t.idle(); t.ask('bring me 6 stacks of coal'); await t.until(async () => (await t.cmd('events', { n: 80 })).includes('[plan] #2'), 5000); t.is((await t.cmd('events', { n: 80 })).includes('#2 by code: arm'), false)
+}
+CASES['emeralds: a long search, toward the high land in view'] = async t => {
+  const hill = []; for (let x = -64; x <= -48; x++) for (let z = -8; z <= 8; z++) hill.push([x, 100, z, 'stone'])
+  t.world({ pat: [-6, 64, 0], blocks: hill, inv: { iron_pickaxe: 1 } }); t.ask('bring me 1 emerald') // the player stands on that side: without the hill it would go the other way
+  await t.until(async () => (await t.cmd('events', { n: 60 })).includes('looking further (3/'), 20000); t.is(Number((await t.info()).at.split(',')[0]) < -20, true)
+}
+CASES['emeralds: a long search, toward the high land in view'].tuning = [['far: { steps: 5', 'far: { steps: 100']]
 CASES['the bag is full: makes room before it crafts, else what it makes lies on the ground'] = async t => {
   t.world({ inv: { oak_log: 3, cobblestone: 64, diorite: 64, dirt: 64, tuff: 64, raw_iron: 64 }, set: { slots: 6 } }); t.ask('make me a stone pickaxe'); await t.asked('bagFull'); t.chat('P', 'yes')
   await t.idle(20000); t.is([t.got.stone_pickaxe, t.said.at(-1), (await t.info()).inv.raw_iron], [1, 'Done', 64])

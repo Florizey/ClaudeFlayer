@@ -100,6 +100,8 @@ const KINDS = {
   forgotten: { needs: ['name'], test: (c, ctx) => ctx.memory.places[c.name] || ctx.memory.zones.some(z => z.name === c.name) ? { text: `${c.name} is still saved` } : null },
   noted: { needs: ['text'], test: (c, ctx) => ctx.memory.notes.some(n => n.endsWith(c.text)) ? null : { text: 'the note is not saved' } },
   worn: { needs: ['item'], test: (c, ctx) => [ctx.bot.heldItem, ...[5, 6, 7, 8, 45].map(i => ctx.bot.inventory.slots[i])].some(i => i && i.name === c.item) ? null : { text: `${c.item} is not in place` } },
+  // iron armor on, shield in the off hand, the tools with it
+  armed: { needs: [], test: (c, ctx) => { const no = ctx.unarmed(); if (no.length) return { text: `no ${no.join(', ')}`, redo: [{ cmd: 'arm', args: {} }] }; const s = ctx.bot.inventory.slots; return [5, 6, 7, 8].every(i => s[i]) && s[45] && s[45].name === 'shield' ? null : { text: 'not everything is worn', redo: [{ cmd: 'arm', args: {} }] } } },
   dropped: { needs: ['item'], begin: (c, ctx) => ({ had: c.item === 'all' ? 0 : ctx.countItem(c.item) }), test: (c, ctx, b) => (c.item === 'all' ? ctx.bot.inventory.items().length === 0 : ctx.countItem(c.item) <= b.had - (c.count || b.had)) ? null : { text: `still carries ${c.item}` } },
   riding: { needs: ['yes'], test: (c, ctx) => !!ctx.bot.vehicle === c.yes ? null : { text: c.yes ? 'not in a boat' : 'still in the boat' } },
   outside: { needs: [], test: (c, ctx) => ctx.trapped() ? { text: 'still down there' } : null },
@@ -125,6 +127,7 @@ const CHECKS = {
   deposit: a => ({ is: 'stored', item: a.item, count: a.count && num(a.count) }),
   drop: a => ({ is: 'dropped', item: a.item, count: a.count && num(a.count) }),
   equip: a => ({ is: 'worn', item: a.item }),
+  arm: a => a.before ? { is: 'nothing' } : { is: 'armed' }, // before a large order: its pickaxe may be worn out by the end
   come: a => ({ is: 'near', player: a.player, within: 5 }),
   goto: (a, ctx) => ({ is: 'near', within: (a.range || 1) + 3, ...(a.place && /\b(base|home)\b/i.test(a.place) && !ctx.memory.places[a.place] ? { base: a.player || ctx.orderPlayer(), within: 10 } : a.place ? { place: a.place } : a.player ? { player: a.player, within: 7 } : { x: num(a.x), y: a.y === undefined ? undefined : num(a.y), z: num(a.z) }) }),
   place: a => ({ is: 'blocks', blocks: [[num(a.x), num(a.y), num(a.z), a.item]] }),

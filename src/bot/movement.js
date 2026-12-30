@@ -48,7 +48,8 @@ const settings = {
   // nothing found within the search range: walk this far away from players and builds and look again, `steps` times
   // far: for blocks on the surface (wood, sand ...): straight on until it finds some. Calculated on 2100 places without a tree in sight:
   // straight on finds one the soonest (95 % within 350 blocks), a new direction every time by far the latest; 50 blocks do for half of them
-  explore: { steps: 5, blocks: 10, walkTimeoutMs: 12000, lookMs: 700, far: { steps: 100, blocks: 16, lookMs: 300 } },
+  explore: { steps: 5, blocks: 10, walkTimeoutMs: 12000, lookMs: 700, far: { steps: 100, blocks: 16, lookMs: 300 },
+    uphill: { blocks: /emerald_ore$/, from: 90, higher: 12, look: [32, 56, 80], fresh: 40 } }, // found only in mountains: searched far away, toward land this high and so much higher than here, not where it was already
   giveRange: 2, // distance to a player when handing items over
   // ---- water, lava, holes. Lava and fire are never walked through (pathfinder blocksToAvoid).
   // extra cost of each water step, in steps on land: swimming takes about twice as long. So it stays dry when the way round is about as
@@ -1018,7 +1019,8 @@ function walking (ctx, stairs) {
   // kept in args, so a task restarted after a reflex goes on counting.
   async function explore (args, what, token) {
     const bot = B()
-    const far = !!args.block && !/_ore$|^ancient_debris$/.test(args.block) // ores: a tunnel comes next, see prospect
+    const hill = S('movement').explore.uphill; const high = !!args.block && hill.blocks.test(args.block)
+    const far = !!args.block && (high || !/_ore$|^ancient_debris$/.test(args.block)) // ores: a tunnel comes next, see prospect
     const s = { ...S('movement').explore, ...(far ? S('movement').explore.far : {}) }
     if (await recall(args, token)) return true
     args.exploreStep = args.exploreStep || 0
@@ -1041,6 +1043,17 @@ function walking (ctx, stairs) {
     const known = Math.hypot(ax, az) > 1e-6
     const away = known ? Math.atan2(az, ax) + (Math.random() - 0.5) * (Math.PI * 2 / 3) : Math.random() * Math.PI * 2
     if (far && args.heading === undefined) args.heading = away
+    if (high) { // the highest land in view
+      let best = null
+      for (const r of hill.look) for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) {
+        const [x, z] = [Math.floor(from.x + Math.cos(a) * r), Math.floor(from.z + Math.sin(a) * r)]
+        if (visited.some(q => q !== from && Math.hypot(q.x - x, q.z - z) < hill.fresh)) continue
+        const low = Math.floor(Math.max(hill.from, from.y + hill.higher)); let y = Math.floor(from.y) + 110
+        while (y > low) { const b = bot.blockAt(v(x, y, z)); if (b && b.boundingBox === 'block' && !/_leaves$|_log$/.test(b.name)) break; y-- }
+        if (y > low && (!best || y > best.y)) best = { y, a }
+      }
+      if (best) args.heading = best.a
+    }
     const wetAt = (x, z) => { for (let y = Math.floor(from.y) + 20; y > from.y - 30; y--) { const b = bot.blockAt(v(x, y, z)); if (b && ctx.isWater(b)) return true; if (b && b.boundingBox === 'block') return false } return false }
     const seen = (x, z) => visited.some(q => q !== from && Math.hypot(q.x - x, q.z - z) < s.blocks * 0.75)
     // a lake ahead and to both sides of it: swims across when its other side is not too far, else it turns back and searches the same land again

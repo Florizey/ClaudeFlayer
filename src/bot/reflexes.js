@@ -598,9 +598,10 @@ function createReflexes (ctx) {
     clearTimeout(armorTimer)
     armorTimer = setTimeout(() => bg(equipBestArmor()), E().swapDelayMs)
   }
-  async function equipBestArmor () {
+  // now: also in the middle of an order, for the order that made it
+  async function equipBestArmor (now = false) {
     const bot = B()
-    if (!ctx.spawned() || ctx.reflex() || ctx.task()) return
+    if (!ctx.spawned() || (!now && (ctx.reflex() || ctx.task()))) return
     const tiers = E().armorTiers
     const tier = n => { const i = tiers.findIndex(t => n.startsWith(t)); return i < 0 ? 99 : i }
     for (const [dest, [slot, re]] of Object.entries(ARMOR_SLOTS)) {
@@ -608,6 +609,8 @@ function createReflexes (ctx) {
       const best = bot.inventory.items().filter(i => re.test(i.name)).sort((a, b) => tier(a.name) - tier(b.name))[0]
       if (best && (!worn || tier(best.name) < tier(worn.name))) { await bot.equip(best, dest); log('armor', `wearing ${best.name}`) }
     }
+    const shield = bot.inventory.items().find(i => i.name === 'shield'); const held = bot.inventory.slots[45]
+    if (shield && !(held && held.name === 'shield')) { await bot.equip(shield, 'off-hand'); log('armor', 'shield in the off hand') }
   }
   // One swing at a mob. A sword hit also sweeps everything next to the target, players too (rule 3): with a player that
   // close, or a baby animal while hunting, hit with an axe or the bare hand instead; otherwise the best weapon.
@@ -632,7 +635,7 @@ function createReflexes (ctx) {
     if (w) await B().equip(w, 'hand').catch(() => {})
   }
 
-  return { crossingWater: on => { acrossByHand = on }, onHurt, dangerTick, dryLand: findDryLand, scheduleArmor, equipWeapon, hit, onPath, isEating: () => eating }
+  return { crossingWater: on => { acrossByHand = on }, onHurt, dangerTick, dryLand: findDryLand, scheduleArmor, wearBest: equipBestArmor, equipWeapon, hit, onPath, isEating: () => eating }
 }
 
 // ================================================================ idle: what it does with no order. A player's stop pauses it until the next order, `idle on=false` turns it off

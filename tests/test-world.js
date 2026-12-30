@@ -109,7 +109,7 @@ function createBot () {
     closeWindow: w => { if (w === bot.inventory) { for (const [n, c] of grid) add(n, c); grid = [] } }, // closing the inventory gives the grid back
   })
   bot.entities = { 1: bot.entity, 2: P, 3: Q }
-  bot.equip = async i => { world.held = i.name; bot.heldItem = i; serverHeld = inv[i.name] && (uses[i.name] === undefined || uses[i.name] > 0) ? i.name : null } // broken a moment ago: the server has nothing to put in the hand
+  bot.equip = async (i, dest = 'hand') => { const slot = { head: 5, torso: 6, legs: 7, feet: 8, 'off-hand': 45 }[dest]; if (slot) { const was = bot.inventory.slots[slot]; if (was) add(was.name, 1); add(i.name, -1); bot.inventory.slots[slot] = { ...i, count: 1 }; return } world.held = i.name; bot.heldItem = i; serverHeld = inv[i.name] && (uses[i.name] === undefined || uses[i.name] > 0) ? i.name : null } // broken a moment ago: the server has nothing to put in the hand
   bot.toss = async (type, m, n) => {
     throws.push(!looked ? 'not aimed' : Date.now() - looked.t < 100 ? 'too soon' : looked.p.distanceTo(P.position.offset(0, 1.62, 0)) < 0.1 ? 'face from ' + Math.round(bot.entity.position.distanceTo(P.position)) : looked.p.y > P.position.y + 1.7 ? 'above the face' : 'elsewhere'); looked = null
     const e = spawnItem(registry.items[type].name, n, P.position.offset(0, 0, 2)); add(registry.items[type].name, -n)
@@ -142,7 +142,7 @@ function createBot () {
     if (failWalks > 0) { failWalks--; throw new Error('No path to the goal!') } if (hangAt !== null && g.x === hangAt && hangs-- > 0) { await new Promise(resolve => { unhang = resolve }); throw new Error('goal changed') } if (!await moveTo(g)) throw new Error('The goal was changed before it could be completed!') } // hangAt: a walk to this x never ends
   }
   process.on('message', m => {
-    if (m.reset) { silent = 0; noFollow = false; seeks = false; shore = null; pool = false; grabs = 0; fell = 0; slots = 36; chests = {}; fullChests = new Set(); world.hits = []; world.held = null; bot.heldItem = null; blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 0; loseDrops = 0; realDrops = false; detour = 0; hangAt = null; hangs = Infinity; climbCost = 0; path = []; kept.clear(); walks++; serverHeld = null; for (const k of Object.keys(uses)) delete uses[k]; under = 0; trace = []; throws = []; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
+    if (m.reset) { bot.inventory.slots.length = 0; silent = 0; noFollow = false; seeks = false; shore = null; pool = false; grabs = 0; fell = 0; slots = 36; chests = {}; fullChests = new Set(); world.hits = []; world.held = null; bot.heldItem = null; blocks.clear(); inv = {}; takes = true; failWalks = 0; digMs = 0; loseDrops = 0; realDrops = false; detour = 0; hangAt = null; hangs = Infinity; climbCost = 0; path = []; kept.clear(); walks++; serverHeld = null; for (const k of Object.keys(uses)) delete uses[k]; under = 0; trace = []; throws = []; bot.food = 20; bot.health = 20; bot.entity.position = new Vec3(0, 64, 0); for (const e of Object.values(bot.entities)) if (e.id > 3) remove(e) }
     if (m.chat) bot.emit('chat', m.chat[0], m.chat[1])
     if (m.inv) inv = { ...m.inv }
     if (m.blocks) for (const [x, y, z, n] of m.blocks) blocks.set(`${x},${y},${z}`, n)

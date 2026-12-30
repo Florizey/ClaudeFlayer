@@ -54,8 +54,11 @@ const TASKS = {
   },
   equipment: {
     about: 'armor, weapons, held items (best ones are used automatically)',
-    help: { equip: ['item= [dest=hand|head|torso|legs|feet]', 'hold or wear it'] },
-    triggers: /\b(armor|armour|helmet|chestplate|leggings|boots|sword|weapon|equip|wear|hold)\b/i
+    help: {
+      equip: ['item= [dest=hand|head|torso|legs|feet]', 'hold or wear it'],
+      arm: ['', 'iron armor, iron tools and a shield for itself: gets the iron and wood for what is missing, makes it, puts it on. A player writes @arm. By itself before an order of more than 6 stacks of ore']
+    },
+    triggers: /\b(arm|armor|armour|helmet|chestplate|leggings|boots|sword|weapon|equip|wear|hold)\b/i
   },
   food: {
     about: 'gathering food, cooking. Eating is automatic; when hungry it asks for food and picks up what is dropped for it',
@@ -259,6 +262,7 @@ const SIMPLE = [
     if (/^(everything|all|it all|items|stuff|inventory)$/.test(m[3])) return { cmd: 'drop', args: { item: 'all' } }
     const item = itemOf(m[3], e.registry); return item && e.have(item) ? { cmd: 'drop', args: { item, ...(m[1] ? { count: n(m[1], m[2]) } : {}) } } : null
   }],
+  [/^(?:arm(?: yourself| up)?|gear (?:yourself )?up)$/, () => ({ cmd: 'arm', args: {} })],
   [/^(?:equip|hold|wear|put on) (?:the |your |a |an )?(.+)$/, (m, e) => { const item = itemOf(m[1], e.registry); return item && e.have(item) ? { cmd: 'equip', args: { item, dest: /helmet/.test(item) ? 'head' : /chestplate/.test(item) ? 'torso' : /leggings/.test(item) ? 'legs' : /boots/.test(item) ? 'feet' : 'hand' } } : null }],
   [/^(?:bring|get|fetch|gather|collect|find|grab|give|hunt|need|want)(?: over)?(?: (?:me|us))? (?:(\d+) (?:pieces? of )?|(?:some|any|all(?: of)?(?: the)?|the|more|some more|a bit of|a lot of|lots of) )?(?:cooked )?(food|meat|something to eat|things to eat)(?: (?:to|for) (?:me|us))?(?: here)?$/, (m, e) => ({ cmd: 'food', args: { player: e.player, ...(m[1] && { count: +m[1] }), ...(m[2] === 'meat' && { meat: true }) } })],
   [/^(?:cook|roast|grill|fry|smelt)(?: me| us)?(?: (?:some|all(?: of)?|the|your|my|this|these|that|it|them|everything|meat|food|raw))+(?:,? (?:and |then )*(?:bring|give|hand)(?: (?:it|them|me|this|that|back|to))*)?$/, (m, e) => /^smelt/.test(m[0]) ? null : { cmd: 'cook', args: { item: 'all', player: e.player } }],

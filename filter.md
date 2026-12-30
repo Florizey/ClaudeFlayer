@@ -5,7 +5,7 @@ applies them is `src/filter/policies.js`; its own answers are in `src/filter/cha
 
 ## Which messages count
 
-- Only messages that **start** with the prefix (`@claude`, see the bot's profile), `!stop`, `@cancel`, and answers to a
+- Only messages that **start** with the prefix (`@claude`, see the bot's profile), `!stop`, `@cancel`, `@arm`, and answers to a
   question the bot asked. Whispers count too.
 - `owners` in the profile: only they give orders. Empty: every player can.
 
@@ -25,7 +25,7 @@ From top to bottom, the first match decides. Everything above "order" never wake
 | **Question** | `@claude how many logs do you have?` | Facts about itself: answered at once. The rest: the agent. Never disturbs an order |
 | **Confirm: water** | `@claude catch a fish` | "I'm a really bad swimmer, are you sure you want to continue?" |
 | **Confirm: big job** | building a house, bosses, long trips, valuable things, deleting saved data | "A little too complex for me, you sure?" |
-| **Order** | `@claude bring me 3 wood` | Gets an ID and goes to the next step |
+| **Order** | `@claude bring me 3 wood`, `@arm` (iron armor, iron tools and a shield for itself) | Gets an ID and goes to the next step |
 
 Only obvious cases are decided by code. The agent applies the same rules to the rest.
 

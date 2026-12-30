@@ -447,6 +447,16 @@ const mineral = (ore, item, { group = 'minerals', many, before } = {}) => ({ lev
 const mountains = async s => { const m = /\((\d+) blocks/.exec(await s.rc(`execute positioned ${s.o.join(' ')} run locate biome #minecraft:is_mountain`)); if (!m || m[1] > 500) throw new Error('no mountains within 500 blocks of this place') }
 const MINERALS = { diamondFar: mineral('diamond', 'diamond'), goldFar: mineral('gold', 'raw_gold'), redstoneFar: mineral('redstone', 'redstone'), lapisFar: mineral('lapis', 'lapis_lazuli'), emeraldFar: mineral('emerald', 'emerald', { group: 'emeralds', many: [1, 3], before: mountains }) }
 
+// ---- @arm (topic 18): iron armor on, the shield in the off hand, the tools with it; with nothing, or with half of it already
+const KIT = ['iron_pickaxe', 'shield', 'iron_chestplate', 'iron_leggings', 'iron_helmet', 'iron_boots', 'iron_sword', 'iron_axe', 'iron_shovel', 'iron_hoe']
+const armed = async s => {
+  for (const [slot, item] of [['armor.head', 'iron_helmet'], ['armor.chest', 'iron_chestplate'], ['armor.legs', 'iron_leggings'], ['armor.feet', 'iron_boots'], ['weapon.offhand', 'shield']]) if (!await s.passed(`execute if items entity ${s.W} ${slot} minecraft:${item}`)) return `${item} is not on`
+  for (const item of KIT) { const n = await s.count(s.W, item); if (n !== 1) return `it has ${n} ${item}` }
+  return null
+}
+const arm = half => ({ level: 5, group: 'arm', sec: 1500, make: r => { const has = half ? KIT.filter(() => r() < 0.5) : []; return { tool: false, say: ['arm yourself'], setup: async s => { await s.wild(); await s.trees(4); for (const i of has) await s.give(s.W, i) }, check: all(armed, silent) } } })
+const ARM = { armNothing: arm(false), armHalf: arm(true), coal7s: bulk('coal', ['coal'], 7, [['stone_pickaxe'], []], 10, 'armed') } // coal7s: over 6 stacks, arms itself first
+
 // ---- water between player and bot: swims when the way round takes longer, stays dry when it is about as quick
 const across = (say, build, { dry = false, within = 5, ...more } = {}) => ({ level: 3, group: 'swim', sec: 90, make: r => ({
   say: say ? [say] : [], ...(say === 'come here' ? {} : { open: true }),
@@ -480,7 +490,7 @@ Object.assign(SWIM, { bankLow: bank([0, 1], 'dirt'), bankHigh: bank([2, 3, 5], '
 
 const KINDS = {
   ...SWIM,
-  ...BULK, ...BARE, ...MINERALS, woodSearch,
+  ...BULK, ...BARE, ...MINERALS, ...ARM, woodSearch,
   ...FOOD,
   ...SLEEP,
   mineIron: ores('iron', 'raw_iron'), mineCoal: ores('coal', 'coal'),

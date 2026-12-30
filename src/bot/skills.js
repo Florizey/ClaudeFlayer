@@ -44,6 +44,12 @@ function worldQueries (ctx) {
     const r = new RegExp(`^(${String(pattern).replace(/\*/g, '\\w*')})$`); return n => r.test(n)
   }
   const countItem = pattern => { const f = fits(pattern); return B().inventory.items().reduce((n, i) => n + (f(i.name) ? i.count : 0), 0) }
+  // what of its kit (tuning.js equipment) it neither carries nor wears, in iron or better
+  const unarmed = () => {
+    const { kit, armorTiers } = ctx.opt('equipment'); const bot = B(); const good = armorTiers.slice(0, armorTiers.indexOf('iron') + 1)
+    const names = new Set([...bot.inventory.items(), ...[5, 6, 7, 8, 45].map(i => bot.inventory.slots[i])].filter(Boolean).map(i => i.name))
+    return Object.keys(kit).filter(k => !(/^iron_/.test(k) ? good.map(t => k.replace('iron', t)) : [k]).some(n => names.has(n)))
+  }
   const carried = () => { const have = {}; for (const i of B().inventory.items()) have[i.name] = (have[i.name] || 0) + i.count; return have }
   // block → the item it gives; some drops do not exist in every version (raw iron came with 1.17; before, the ore drops itself)
   const itemOf = block => {
@@ -88,7 +94,7 @@ function worldQueries (ctx) {
   const isWater = b => !!b && (WATERY.test(b.name) || !!(b.getProperties && b.getProperties().waterlogged === true))
   const isAir = b => !!b && /^(cave_|void_)?air$/.test(b.name)
 
-  return { fits, carried, itemOf, isWater, isAir, DIRS, label, dist, isHostile, isBaby, nearestPlayer, pos, facing, countItem, invText, nearbyText, stateText, playerEntity, blockId, invItem }
+  return { fits, carried, unarmed, itemOf, isWater, isAir, DIRS, label, dist, isHostile, isBaby, nearestPlayer, pos, facing, countItem, invText, nearbyText, stateText, playerEntity, blockId, invItem }
 }
 
 // ================================================================ digging: digs one block and makes sure the server agrees that it is gone.
@@ -1162,6 +1168,30 @@ function itemCommands (ctx, actions, tasks) {
         }
         if (args.table) await takeTable(args.table, token)
         return `crafted ${item}; have ${ctx.countItem(item)}`
+      },
+      // Iron armor, iron tools and a shield for itself: digs all the iron that is missing at one time, melts it, makes one after the other.
+      // What it has of iron or better is not made again. before: part of a large order, which goes on also without it.
+      async arm (args, token) {
+        const { kit, kitWood } = S('equipment'); const bot = B()
+        const missing = () => ctx.unarmed(); const iron = () => missing().reduce((n, i) => n + kit[i], 0)
+        try {
+          if (iron() > ctx.countItem('iron_ingot')) {
+            const logs = Math.ceil(kitWood - ctx.countItem('*_log') - ctx.countItem('*_planks') / 4)
+            if (logs > 0 && !args.wood) await nested(args, token, 'wood for the kit', () => ({ block: 'wood', count: logs, looked: true }), job => tasks.mine(job, token))
+            args.wood = true
+            await getIngots(args, 'iron_ingot', iron() - ctx.countItem('iron_ingot'), token)
+          }
+          for (const item of missing()) {
+            check(token)
+            if (!ctx.countItem(item)) await nested(args, token, `kit ${item}`, () => ({ item, count: 1, tool: true }), job => tasks.craft(job, token))
+            await ctx.wearBest(true)
+          }
+        } catch (e) {
+          check(token); if (!args.before) throw e
+          ctx.log('items', `goes on without ${missing().join(', ')}: ${e.message}`)
+        }
+        await ctx.wearBest(true)
+        return `armed${missing().length ? `, but for ${missing().join(', ')}` : ''}`
       },
       // a chest named (place=, x y z, near player=) → that one. place=base → the player's base (asked if not known). No
       // chest named → the nearest one with room. A full chest is left for the next one, and remembered as full for a while.

@@ -136,6 +136,9 @@ module.exports = function createOrders (ctx) {
   // in: what the agent, the cache or the code thought of → checked, completed, with its check. Throws what is wrong
   function setPlan (o, { steps, check: own }, by) {
     const list = ctx.commands.complete(steps, o.player)
+    // much ore: arms itself first (@arm)
+    const ore = list.reduce((n, s) => n + (['bring', 'mine'].includes(s.cmd) && /_ore$|^ancient_debris$/.test(s.args.block) ? Number(s.args.count || 1) : 0), 0)
+    if (ore > ctx.opt('equipment').armAbove && !list.some(s => s.cmd === 'arm') && ctx.unarmed().length) list.unshift({ cmd: 'arm', args: { before: true } })
     const checks = own && own.length ? ctx.checks.valid(own) : ctx.checks.design(ctx, list)
     const again = ['problem', 'running', 'needs'].includes(o.state)
     if (!again) Object.assign(o, { steps: list, check: checks, by, state: 'planned' })

@@ -87,6 +87,7 @@ function classify (msg, { prefix = '@claude', players = [], botName = '' } = {})
   if (/^!stop$/i.test(msg)) return { kind: 'stop', how: '!stop' }
   const which = t => (/#?(\d+)/.exec(t) || /\b(all)\b/i.exec(t) || [])[1] // "@cancel 5", "@cancel all"
   if (/^@(cancel|cancle)\b/i.test(msg)) return { kind: 'cancel', which: which(msg) }
+  if (/^@arm[.!]*$/i.test(msg)) return { kind: 'order', text: 'arm yourself', playbooks: commands.match('armor') }
   const m = msg.match(new RegExp(`^${esc(prefix)}(?![\\w])[\\s,:]*`, 'i'))
   if (!m) return { kind: 'ignore' }
   const text = msg.slice(m[0].length).trim()

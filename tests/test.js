@@ -1333,6 +1333,11 @@ CASES['a tree behind a lake: around it and on in the old direction, not in circl
   t.is(Math.abs(Math.sin((turn(from, a) - turn(c, d)) / 2)) < 0.15, true)
 }
 CASES['looking for a tree, shut in deep down: up to the surface first, does not search on the spot'].tuning = CASES['a tree behind a lake: around it and on in the old direction, not in circles'].tuning = [['far: { steps: 5', 'far: { steps: 100']]
+CASES['redstone ore in the rock is no build; a redstone lamp, block, torch and dust are'] = async t => {
+  t.world({ blocks: [...row('redstone_ore', 4), [3, 64, 6, 'redstone_lamp']], inv: { iron_pickaxe: 1 } }); t.ask('bring me 3 redstone'); await t.idle(20000); t.is([t.got.redstone >= 3, t.said.at(-1)], [true, 'Done'])
+  const { artificial, natural } = require('../src/config/tuning.js').protection; const built = n => artificial.test(n) && !natural.test(n)
+  t.is(['redstone_ore', 'deepslate_redstone_ore', 'diamond_ore', 'redstone_lamp', 'redstone_block', 'redstone_wire', 'redstone_torch'].map(built), [false, false, false, true, true, true, true])
+}
 CASES['the bag is full: makes room before it crafts, else what it makes lies on the ground'] = async t => {
   t.world({ inv: { oak_log: 3, cobblestone: 64, diorite: 64, dirt: 64, tuff: 64, raw_iron: 64 }, set: { slots: 6 } }); t.ask('make me a stone pickaxe'); await t.asked('bagFull'); t.chat('P', 'yes')
   await t.idle(20000); t.is([t.got.stone_pickaxe, t.said.at(-1), (await t.info()).inv.raw_iron], [1, 'Done', 64])

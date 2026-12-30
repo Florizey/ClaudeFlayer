@@ -243,6 +243,7 @@ async function runOrder (con, pair, order, slot, dir) {
   return rec
 }
 
+const ASLEEP = 60000 // ms without a sign of life of this program
 // ================================================================ all orders, spread over as many pairs as the PC carries
 async function run (label, orders, { polite = false, giveUp, ...more } = {}) { // one at a time, see turn.js
   const release = await turn.take({ polite, giveUp }); if (!release) return { out: [], sec: 0, pairs: 0, worst: {} }
@@ -271,6 +272,7 @@ async function runAll (label, orders, { runs = 1, pairs = 'auto', root = ROOT, q
       const i = list.findIndex((o, i) => i >= next && !places.has(placeOf(o))); if (i < 0) { await sleep(1000); continue }
       const [o] = list.splice(i, 1); list.splice(next++, 0, o); places.add(placeOf(o)); pair.reverse()
       const rec = { ...await Promise.race([runOrder(con, pair, o, o.slot, dir), dead]), run: o.run, label, code }
+      if (slept >= rec.from && !rec.broke) Object.assign(rec, { ok: false, broke: true, why: 'training: the PC was asleep meanwhile' })
       places.delete(placeOf(o)); out.push(rec); fs.appendFileSync(file, JSON.stringify(rec) + '\n')
       if (!quiet) console.log(`${rec.ok ? 'ok  ' : rec.broke ? 'skip' : 'FAIL'} ${rec.kind.padEnd(8)} ${String(rec.sec).padStart(6)} s  ${rec.order.slice(0, 60)}${rec.why ? `  → ${rec.why}` : ''}${rec.left ? `  (${rec.left} left over)` : ''}`)
       if (rec.broke && !pair.every(b => b.proc.exitCode === null)) break
@@ -279,6 +281,8 @@ async function runAll (label, orders, { runs = 1, pairs = 'auto', root = ROOT, q
   }
   // a frozen or ended server: the run ends at once, its open orders are not counted
   let tellDead; const dead = new Promise((resolve, reject) => { tellDead = reject }); dead.catch(() => {})
+  let beat = Date.now(); let slept = 0 // the PC went to sleep: the time ran on, the bots did not. Those orders are not counted, whether they worked or not
+  const pulse = setInterval(() => { if (Date.now() - beat > ASLEEP) { slept = Date.now(); console.log(`       the PC was asleep for ${Math.round((slept - beat) / 1000)} s`) } beat = Date.now() }, 2000)
   const guard = setInterval(async () => {
     const t = await Promise.race([server.tps(admin).catch(() => null), sleep(25000).then(() => null)])
     if (t) worst = { mspt: Math.max(worst.mspt, t.mspt || 0), freeMB: Math.min(worst.freeMB, Math.round(freeMB())) }
@@ -293,7 +297,7 @@ async function runAll (label, orders, { runs = 1, pairs = 'auto', root = ROOT, q
     await Promise.all(jobs)
     if (missing === jobs.length) throw new Error('the bots cannot join')
     return { out, sec: Math.round((Date.now() - begin) / 1000), pairs: jobs.length, worst }
-  } finally { clearInterval(guard); bots.forEach(b => b.stop()); admin.close(); process.off('SIGTERM', off); process.off('SIGINT', off) }
+  } finally { clearInterval(guard); clearInterval(pulse); bots.forEach(b => b.stop()); admin.close(); process.off('SIGTERM', off); process.off('SIGINT', off) }
 }
 
 // ================================================================ numbers

@@ -320,9 +320,9 @@ const overEdge = { level: 2, sec: 40, group: 'edge', make: r => ({ say: ['come h
 
 // ---- mining (topic 12): natural land, no ore put there. far: also takes away what is within 34 blocks, so that it has to search.
 // kit: what it carries; it may need wood for a pickaxe first
-const ores = (ore, item, { far = false, kit = ['stone_pickaxe'], sec = 420 } = {}) => ({
+const ores = (ore, item, { far = false, kit = ['stone_pickaxe'], sec = 420, many = [3, 6] } = {}) => ({
   level: 4, sec, group: 'ores', make: r => {
-    const n = r.int(3, 6)
+    const n = r.int(...many)
     return {
       say: [r.pick([`bring me ${n} ${ore}`, `mine ${n} ${ore} for me`])], tool: false,
       setup: async s => {
@@ -442,8 +442,10 @@ const bare = (level, ore, item, sec, give = []) => ({ level, group: 'bare', sec,
 const BARE = { bareStone: bare(5, 'stone', ['cobblestone', 'stone'], 300), bareIron: bare(5, 'iron', 'raw_iron', 600), bareGold: bare(5, 'gold', 'raw_gold', 1200), bareDiamond: bare(5, 'diamond', 'diamond', 1200) }
 
 // ---- other minerals (topic 17): nothing of it within 34 blocks, a stone pickaxe or nothing. All but lapis need an iron pickaxe first
-const mineral = (ore, item) => ({ level: 5, group: 'minerals', sec: 1800, make: r => { const o = ores(ore, item, { far: true, kit: r.pick([['stone_pickaxe'], []]) }).make(r); return { ...o, check: all(o.check, silent) } } })
-const MINERALS = { diamondFar: mineral('diamond', 'diamond'), goldFar: mineral('gold', 'raw_gold'), redstoneFar: mineral('redstone', 'redstone'), lapisFar: mineral('lapis', 'lapis_lazuli') }
+const mineral = (ore, item, { group = 'minerals', many, before } = {}) => ({ level: 5, group, sec: 1800, make: r => { const o = ores(ore, item, { far: true, kit: r.pick([['stone_pickaxe'], []]), many }).make(r); return { ...o, setup: async s => { if (before) await before(s); await o.setup(s) }, check: all(o.check, silent) } } })
+// emeralds: single blocks, only in mountains
+const mountains = async s => { const m = /\((\d+) blocks/.exec(await s.rc(`execute positioned ${s.o.join(' ')} run locate biome #minecraft:is_mountain`)); if (!m || m[1] > 500) throw new Error('no mountains within 500 blocks of this place') }
+const MINERALS = { diamondFar: mineral('diamond', 'diamond'), goldFar: mineral('gold', 'raw_gold'), redstoneFar: mineral('redstone', 'redstone'), lapisFar: mineral('lapis', 'lapis_lazuli'), emeraldFar: mineral('emerald', 'emerald', { group: 'emeralds', many: [1, 3], before: mountains }) }
 
 // ---- water between player and bot: swims when the way round takes longer, stays dry when it is about as quick
 const across = (say, build, { dry = false, within = 5, ...more } = {}) => ({ level: 3, group: 'swim', sec: 90, make: r => ({
